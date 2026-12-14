@@ -4,6 +4,8 @@
 #include <string.h>
 #include <stdio.h>
 #include <time.h>
+#include <inttypes.h>
+#include "esp_random.h"
 #include <stdlib.h>
 
 #define EASTERN "EST5EDT,M3.2.0/2,M11.1.0/2"
@@ -509,6 +511,7 @@ esp_err_t test_start(void)
     probe_config_t sample = defaults;
     strcpy(sample.system.name,"PR1-C5-POWER-GB");
     strcpy(sample.region.country,"GB");
+    uint64_t run_id;
     if (phase == AUTOMATIC) {
         run_tests();
         test_malformed();
@@ -516,17 +519,21 @@ esp_err_t test_start(void)
         CHECK(probe_save(&sample) == ESP_OK && probe_dispatch(0));
         CHECK(probe_load() == ESP_OK);
         check_config(&sample);
+        esp_fill_random(&run_id,sizeof(run_id));
+        CHECK(nvs_set_u64(test_ns,"run_id",run_id) == ESP_OK);
         mark(POWER);
-        ESP_LOGI("test","POWER_CYCLE_REQUIRED");
+        ESP_LOGI("test","POWER_CYCLE_REQUIRED RUN_ID=%016" PRIx64,run_id);
     } else {
+        CHECK(nvs_get_u64(test_ns,"run_id",&run_id) == ESP_OK);
         CHECK(probe_info(&info) == ESP_OK && info.reset == ESP_RST_POWERON);
         CHECK(info.state == STANDBY && info.mode == NETWORK_STANDBY && info.mode_valid);
         CHECK(!info.running.scanning && !info.running.beacon_tx && probe_gate_required());
         check_config(&sample);
         CHECK(probe_restore() == ESP_OK && probe_load() == ESP_OK);
         check_config(&defaults);
+        CHECK(nvs_erase_key(test_ns,"run_id") == ESP_OK);
         mark(FIRST);
-        ESP_LOGI("test","POWER_CYCLE_PASS");
+        ESP_LOGI("test","POWER_CYCLE_PASS RUN_ID=%016" PRIx64,run_id);
     }
     nvs_close(test_ns);
     return ESP_OK;

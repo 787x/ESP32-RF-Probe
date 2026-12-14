@@ -8,7 +8,7 @@
 
 - A 为 56c9474271548570f48d89ce694dc672e727a210。
 - B 为 68c1bf93dfbac97d79ff164ea0d3173ff6173ec5，最终测试和正式固件均取自该提交。
-- 证据路径相对于验证机 D:\Projects\ESP32-C5-RF-Probe。日志和固件不入库，重复构建前应按日期和 SHA 另存。以下 C 指 build-test/complete.log，P 指 build-test/cold.log。
+- 证据路径相对于验证机 D:\Projects\ESP32-C5-RF-Probe。[Git 原始日志](evidence/2026-12-15/) 收录 complete.log、cold.log、device.log、health.log 和 failed-56c9474.log。其余采集尝试及构建日志只在本地保存。以下 C 指 build-test/complete.log，P 指 build-test/cold.log。
 
 ## 复现步骤
 
@@ -22,12 +22,22 @@ python -O tests/check_layout.py build-test
 python tests/check_layout.py build
 ```
 
-在匹配 PR1 引导程序、分区和 ota_0 的板上使用 `idf.py -B build-test -p COM6 app-flash`。本次用 esptool write-flash 仅更新 0x20000 的应用。空板首次使用 README 的完整 flash 步骤，选择对应构建目录。不得擦除整个 NVS。测试版只操作 probe_test 下的 snapshot 和 phase，首次测试删除测试快照。正式版使用 probe，不链接故障包装。二者共享物理分区。
+在匹配 PR1 引导程序、分区和 ota_0 的板上使用 `idf.py -B build-test -p COM6 app-flash`。本次用 esptool write-flash 仅更新 0x20000 的应用。空板首次使用 README 的完整 flash 步骤，选择对应构建目录。不得擦除整个 NVS。测试版只操作 probe_test 下的 snapshot、phase 和新增的 run_id，首次测试删除测试快照。正式版使用 probe，不链接故障包装。二者共享物理分区。
 
 1. 115200 波特，先打开串口采集再复位，跨三次自动软件重启保持记录。首次错误与回滚错误日志属于预期注入。若在 AUTOMATIC 阶段中断，非软件复位将重新开始。出现 TEST FAIL 暂停时保留完整日志。
 2. 等待 ALL PASS 后的 POWER_CYCLE_REQUIRED，保存 before.log。单独执行 `python tests/check_device.py before.log`。自动化到此结束，尚未验证断电。
 3. 完全断开 USB 和其他电源，记录人工确认与时间，重新接电并自动重连串口保存 after.log。不能用复位键代替。POWER 阶段要求 ESP_RST_POWERON，其他复位原因会触发断言。执行 `python tests/check_device.py before.log after.log`，两份必须来自同一轮。上电成功后测试自动恢复默认快照并移除 phase。不要再次复位测试版开启新一轮。
 4. 用 `idf.py -B build -p COM6 app-flash monitor` 恢复正式版，核对模式、无线状态和健康日志。端口按实测替换。
+
+## 日志配对
+
+新测试固件将随机 64 位 RUN_ID 存入测试命名空间，在 POWER_CYCLE_REQUIRED 和 POWER_CYCLE_PASS 行输出相同的 16 位十六进制值。检查器拒绝缺失或不匹配的编号。成功恢复时一并清理编号。编号只用于配对，仍需人工确认断电。升级前先用原版本完成正在等待的断电检查点。
+
+历史 B 版未生成编号。检查器仅按已记录的原始 SHA-256 兼容这对日志。仓库根目录可直接复核：
+
+```sh
+python tests/check_device.py docs/evidence/2026-12-15/complete.log docs/evidence/2026-12-15/cold.log
+```
 
 ## 运行记录
 
