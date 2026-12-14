@@ -1,0 +1,2 @@
+I (61886) probe: fw=0.1.0 idf=v5.5.4 chip=23 rev=102 reset=11 schema=2 flash=16777216 psram=8388608
+I (61886) probe: free/min internal=321908/321792 external=8386272/8386272 tasks=2 stack_min=6348 queue=0 lost=0

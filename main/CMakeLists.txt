@@ -1,0 +1,6 @@
+idf_component_register(SRCS "main.c" REQUIRES probe)
+if(PROBE_TEST)
+    target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=nvs_flash_init,--wrap=nvs_get_str,--wrap=nvs_set_str,--wrap=nvs_commit")
+    target_sources(${COMPONENT_LIB} PRIVATE ../tests/device.c)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PROBE_TEST)
+endif()
