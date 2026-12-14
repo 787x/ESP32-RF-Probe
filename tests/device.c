@@ -340,7 +340,7 @@ static void test_failed_save(bool confirmed)
     }
 }
 
-void run_tests(void)
+static void run_tests(void)
 {
     test_schema();
     probe_info_t s;
@@ -414,5 +414,120 @@ void run_tests(void)
     test_failed_save(false);
     test_failed_reload();
     test_failed_save(true);
-    ESP_LOGI("test","ALL PASS");
+
+}
+static nvs_handle_t test_ns;
+static char scratch[PROBE_TEXT_MAX + 1];
+
+static void check_config(const probe_config_t *expected)
+{
+    probe_config_t got;
+    probe_persistence_t p = probe_persistence_status();
+    CHECK(p.synchronized && !p.save_error && !p.rollback_error);
+    CHECK(probe_config_state() == CONFIG_READY && probe_get(&got) == ESP_OK);
+    CHECK(probe_encode(expected,text,sizeof(text)) == ESP_OK);
+    CHECK(probe_encode(&got,scratch,sizeof(scratch)) == ESP_OK && !strcmp(text,scratch));
+}
+
+static void check_invalid(probe_config_state_t state, esp_err_t error)
+{
+    probe_config_t got;
+    esp_err_t detail;
+    CHECK(probe_config_status(&detail) == state && detail == error);
+    CHECK(probe_get(&got) == ESP_ERR_INVALID_STATE);
+    CHECK(probe_export(text,sizeof(text)) == ESP_ERR_INVALID_STATE);
+    CHECK(probe_gate_required() && !probe_persistence_status().synchronized);
+}
+
+static void test_malformed(void)
+{
+    probe_config_t defaults = probe_defaults();
+    CHECK(nvs_set_u32(test_ns,"snapshot",12345) == ESP_OK && nvs_commit(test_ns) == ESP_OK);
+    CHECK(probe_load() == ESP_ERR_NVS_TYPE_MISMATCH);
+    check_invalid(CONFIG_INVALID,ESP_ERR_NVS_TYPE_MISMATCH);
+    uint32_t value;
+    CHECK(nvs_get_u32(test_ns,"snapshot",&value) == ESP_OK && value == 12345);
+    CHECK(probe_restore() == ESP_OK && probe_dispatch(0));
+    check_config(&defaults);
+    ESP_LOGI("test","TYPE_PASS");
+
+    memset(scratch,'X',PROBE_TEXT_MAX);
+    scratch[PROBE_TEXT_MAX] = 0;
+    CHECK(nvs_set_str(test_ns,"snapshot",scratch) == ESP_OK && nvs_commit(test_ns) == ESP_OK);
+    CHECK(probe_load() == ESP_ERR_NVS_INVALID_LENGTH);
+    check_invalid(CONFIG_INVALID,ESP_ERR_NVS_INVALID_LENGTH);
+    size_t len = sizeof(scratch);
+    CHECK(nvs_get_str(test_ns,"snapshot",scratch,&len) == ESP_OK);
+    CHECK(len == sizeof(scratch) && strspn(scratch,"X") == PROBE_TEXT_MAX);
+    CHECK(probe_restore() == ESP_OK && probe_dispatch(0));
+    check_config(&defaults);
+    ESP_LOGI("test","LENGTH_PASS");
+}
+
+enum { FIRST, AUTOMATIC, POWER };
+static void mark(uint8_t phase)
+{
+    esp_err_t err = phase ? nvs_set_u8(test_ns,"phase",phase) : nvs_erase_key(test_ns,"phase");
+    CHECK(err == ESP_OK && nvs_commit(test_ns) == ESP_OK);
+}
+
+esp_err_t test_start(void)
+{
+    test_nvs_init_errors();
+    CHECK(nvs_flash_init() == ESP_OK);
+    CHECK(nvs_open("probe_test",NVS_READWRITE,&test_ns) == ESP_OK);
+    uint8_t phase = FIRST;
+    esp_err_t err = nvs_get_u8(test_ns,"phase",&phase);
+    CHECK(err == ESP_ERR_NVS_NOT_FOUND || (err == ESP_OK && (phase == AUTOMATIC || phase == POWER)));
+    probe_config_t defaults = probe_defaults();
+    probe_info_t info;
+    size_t len = 0;
+    if (phase == FIRST) {
+        err = nvs_erase_key(test_ns,"snapshot");
+        CHECK(err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND);
+        CHECK(nvs_commit(test_ns) == ESP_OK);
+        CHECK(nvs_get_str(test_ns,"snapshot",NULL,&len) == ESP_ERR_NVS_NOT_FOUND);
+        fault.fail_set_at = 1;
+        CHECK(probe_start() == ESP_ERR_NVS_NOT_ENOUGH_SPACE);
+        check_invalid(CONFIG_IO_FAILED,ESP_ERR_NVS_NOT_ENOUGH_SPACE);
+        CHECK(probe_persistence_status().save_error == ESP_ERR_NVS_NOT_ENOUGH_SPACE);
+        CHECK(nvs_get_str(test_ns,"snapshot",NULL,&len) == ESP_ERR_NVS_NOT_FOUND);
+        CHECK(probe_subscribe(observe) == ESP_OK && probe_dispatch(0));
+        CHECK(!probe_dispatch(0) && !saves);
+        CHECK(probe_restore() == ESP_OK && probe_dispatch(0) && saves == 1);
+        check_config(&defaults);
+        CHECK(probe_gate_required() && probe_info(&info) == ESP_OK && info.state == DEGRADED);
+        CHECK(info.boot_config_error == ESP_ERR_NVS_NOT_ENOUGH_SPACE && !info.config_error);
+        mark(AUTOMATIC);
+        ESP_LOGI("test","FIRST_WRITE_PASS");
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        esp_restart();
+    }
+
+    CHECK(nvs_get_str(test_ns,"snapshot",NULL,&len) == ESP_OK);
+    CHECK(probe_start() == ESP_OK);
+    probe_config_t sample = defaults;
+    strcpy(sample.system.name,"PR1-C5-POWER-GB");
+    strcpy(sample.region.country,"GB");
+    if (phase == AUTOMATIC) {
+        run_tests();
+        test_malformed();
+        ESP_LOGI("test","ALL PASS");
+        CHECK(probe_save(&sample) == ESP_OK && probe_dispatch(0));
+        CHECK(probe_load() == ESP_OK);
+        check_config(&sample);
+        mark(POWER);
+        ESP_LOGI("test","POWER_CYCLE_REQUIRED");
+    } else {
+        CHECK(probe_info(&info) == ESP_OK && info.reset == ESP_RST_POWERON);
+        CHECK(info.state == STANDBY && info.mode == NETWORK_STANDBY && info.mode_valid);
+        CHECK(!info.running.scanning && !info.running.beacon_tx && probe_gate_required());
+        check_config(&sample);
+        CHECK(probe_restore() == ESP_OK && probe_load() == ESP_OK);
+        check_config(&defaults);
+        mark(FIRST);
+        ESP_LOGI("test","POWER_CYCLE_PASS");
+    }
+    nvs_close(test_ns);
+    return ESP_OK;
 }
