@@ -102,6 +102,13 @@ static esp_err_t load_snapshot(bool initialize)
     persistence.synchronized = false;
     size_t len = sizeof(buffer);
     esp_err_t err = nvs_get_str(handle,"snapshot",buffer,&len);
+    // IDF 5.5 Storage::findItem can hide a page-level type mismatch.
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        nvs_type_t type;
+        esp_err_t lookup = nvs_find_key(handle,"snapshot",&type);
+        if (lookup == ESP_OK && type != NVS_TYPE_STR) err = ESP_ERR_NVS_TYPE_MISMATCH;
+        else if (lookup != ESP_OK) err = lookup;
+    }
     if (initialize && err == ESP_ERR_NVS_NOT_FOUND) {
         probe_config_t defaults = probe_defaults();
         err = write_locked(&defaults);

@@ -482,7 +482,7 @@ esp_err_t test_start(void)
     probe_config_t defaults = probe_defaults();
     probe_info_t info;
     size_t len = 0;
-    if (phase == FIRST) {
+    if (phase == FIRST || (phase == AUTOMATIC && esp_reset_reason() != ESP_RST_SW)) {
         err = nvs_erase_key(test_ns,"snapshot");
         CHECK(err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND);
         CHECK(nvs_commit(test_ns) == ESP_OK);
