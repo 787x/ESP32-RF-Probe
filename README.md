@@ -48,7 +48,7 @@ COM6 是本次实测端口，请按实际连接替换。使用原生 USB Serial/
 
 - probe_get 复制完整快照，调用者修改副本后用 probe_validate 和 probe_save。保存使用互斥锁和一个 NVS 字符串 probe/snapshot，先验证，提交成功再替换内存快照。并发完整写入以最后一次成功为准。probe_load 重新读取，probe_restore 写回默认值。启动策略、日志等级、时区和健康周期在下次重启统一生效。配置读取和 RF Gate 查询立即使用最新提交值。
 - probe_export / probe_import 使用 NUL 结尾、LF 分行的 key=value 文本，最大 3072 字节含终止符。导入是整份替换，缺失可选字段回到默认值。version 必填，v1 不含 system.health_s，加载迁移到 v2，下次保存落盘。拒绝未知键、重复键和未知版本。数值为无符号十进制，开关用 0 或 1。仅导出 config.c 字段表列出的非敏感信息。probe_encode / probe_decode 可离线校验。
-- system.name 为 1–32 字节，时区支持 UTC0、CST-8、JST-9。日志等级 0–4，默认 3。健康周期 5–3600 秒，默认 60。region.country 支持 00（未指定）、CN、US、JP，只存偏好，不能据此授权任何信道。当前禁止改变无线信道等预留参数。各组默认值和范围见 probe_defaults 与 fields，FUTURE 和 FLAG 仅接受默认值，合法但未实现的变更返回 ESP_ERR_NOT_SUPPORTED。
+- system.name 为 1–32 字节。日志等级 0–4，默认 3。健康周期 5–3600 秒，默认 60。当前禁止改变无线信道等预留参数。各组默认值和范围见 probe_defaults 与 fields，FUTURE 和 FLAG 仅接受默认值，合法但未实现的变更返回 ESP_ERR_NOT_SUPPORTED。
 - beacon_test.enabled 固定关闭，auto_start 默认 0，rf_gate 默认 1。probe_gate_required 查询是否还需本次确认，probe_gate_confirm 只在 RAM 标记确认。关闭 Gate 跨重启保留，无额外解锁。count 为 0–2，每个 profiles[0] 或 profiles[1] 独立保存 ssid（1–32 字节）和 country_ie（三字节国家与环境前缀，如 JP 加空格、CNI、USO）。不含信道三元组，完整帧留到 PR5。此字段不写入设备监管区域。
 - probe_subscribe 在主任务分发前注册，最多 6 个监听器。任务上下文调用 probe_publish，16 项队列满时返回 ESP_ERR_TIMEOUT 并累计丢弃数。主任务 probe_dispatch 同步调用监听器，监听器应快速返回。配置已提交后通知失败不撤销提交。probe_record_meta_t 是内存元数据，不直接用作磁盘布局。
 
@@ -61,16 +61,33 @@ system.mode=2
 system.timezone=CST-8
 ```
 
+## 区域、Country IE 与时区
+
+`region.country` 默认 `00`（未指定），也接受全部 249 个正式分配的 ISO 3166-1 alpha-2 大写 ASCII 码。Schema 的 `choices` 包含默认值和完整国家码表。列表依据 [ISO 国家码数据集](https://github.com/datasets/country-list) 整理，可与 [IBAN 国家码表](https://www.iban.com/country-codes) 交叉核对。更新时只需维护 config.c 的 countries 和对应数量检查。
+
+启用的每个配置文件需要独立的三字节 `country_ie`。前两字节从上述列表排除 `00` 后选择，第三字节为空格（不指定）、`I`（室内）或 `O`（室外）。例如 `GBI`、`AUO` 和 `DE `。最后一个示例末尾的 ASCII 空格必须保留，编辑器或客户端不要 trim。未使用的槽位保持空字符串。修改设备区域或任一配置文件不会联动其他字段。设备区域是用户偏好，Country IE 是测试帧数据。实际信道、频段及发射权限还要由硬件、驱动与适用法规决定。PR1 不启动无线操作。
+
+`system.timezone` 是 4–63 字节的 POSIX TZ 文本，64 字节缓冲区包含 NUL。Schema 的 `choices` 为空，`format` 为 `posix-tz`。保存后下次启动应用。偏移量表示从本地时间换算到 UTC 要加的时间，符号与常见 UTC 偏移相反。
+
+| 值 | 含义 |
+|---|---|
+| `UTC0` | 默认 UTC |
+| `CST-8`、`JST-9` | UTC+8、UTC+9 |
+| `MST7` | 全年 UTC−7 |
+| `EST5EDT,M3.2.0/2,M11.1.0/2` | 冬季 UTC−5，夏季 UTC−4，3 月第二个星期日和 11 月第一个星期日当地 02 时切换 |
+
+按本工具链的 [Newlib tzset 实现](https://github.com/espressif/newlib-esp32/blob/9a0d3915/newlib/libc/time/tzset_r.c) 校验标准名和偏移，可追加夏令时名、可选偏移及一对逗号分隔的切换规则。名称限 3–10 个 ASCII 字母，尖括号内还可含数字和正负号。偏移可带正负号，时、分、秒范围分别为 0–24、0–59、0–59。规则支持 `Mm.w.d`（月 1–12、周 1–5、星期 0–6）、`J1` 至 `J365`（忽略闰日）或 0–365（含闰日），可附 `/时:分:秒`，分秒可省略。指定夏令时名但省略两条规则时沿用 Newlib 默认切换日期。不支持 IANA 地名。仍使用 v2 文本快照，旧时区值和 v1 迁移保持兼容，无须重置 NVS。
+
 ## Schema、启动诊断与恢复
 
 - 用 `probe_schema_count()` 和 `probe_schema_field(i, &field)` 枚举字段。结果复制到调用者提供的结构，字符串指针指向只读常量，无需释放。字符串默认值读 `initial.text`，其余读 `initial.number`。字符串范围按字节计，`choices` 用竖线分隔可选值，空指针表示未列举。数值提供 min、max、step 和可选 unit。跨字段约束仍由 `probe_validate` 检查，例如有效配置文件必须同时提供 SSID 和三字节 Country IE 前缀。
 - `implemented` 表示已实现该配置的处理，`writable` 表示允许修改。version 已实现且只读，预留参数两项均为假。保存启动意图或 Beacon 配置不代表服务可用。
 - `probe_info` 的 mode 记录启动选择。mode_valid 为假时 mode 只是回退值。STANDBY 和 MANUAL_IDLE 表示基础固件空闲。客户端检查 running 中的 network_management、commands、scanning、beacon_tx 判断实际活动，PR1 均为假。
 - hardware_error、boot_config_error、queue_error、listener_error、timezone_error 和 boot_event_error 保留各阶段启动错误码。启动状态保留到重启。config_state 和 config_error 是同一次查询的当前状态及原始错误码，也可通过 `probe_config_status(&error)` 获取。
-- CONFIG_UNSUPPORTED 表示配置合法但当前固件不支持，CONFIG_INVALID 表示快照损坏或不合法，CONFIG_SCHEMA_MISMATCH 表示配置版本不兼容。CONFIG_NVS_INIT_FAILED 和 CONFIG_NVS_INCOMPATIBLE 分别表示 NVS 初始化失败和 NVS 存储格式过新，CONFIG_IO_FAILED 表示配置存储访问或资源错误。普通 `probe_restore()` 只向已打开的命名空间写默认快照，未初始化返回 ESP_ERR_INVALID_STATE。初始化失败时保留分区，先备份再诊断，不提供自动擦除或降级转换。
+- CONFIG_MISSING 表示运行时重载找不到 snapshot，保留 ESP_ERR_NVS_NOT_FOUND，不会自动重建。CONFIG_UNSUPPORTED 表示配置合法但当前固件不支持，CONFIG_INVALID 表示快照损坏或不合法，CONFIG_SCHEMA_MISMATCH 表示配置版本不兼容。CONFIG_NVS_INIT_FAILED 和 CONFIG_NVS_INCOMPATIBLE 分别表示 NVS 初始化失败和 NVS 存储格式过新，CONFIG_IO_FAILED 表示配置存储访问或资源错误。普通 `probe_restore()` 只向已打开的命名空间写默认快照，未初始化返回 ESP_ERR_INVALID_STATE。初始化失败时保留分区，先备份再诊断，不提供自动擦除或降级转换。
 - FEATURE_WIFI_24 兼容旧 FEATURE_WIFI，FEATURE_WIFI_5 依据 C5 的 SOC_WIFI_SUPPORT_5G 单独判断。两者在 PR1 均为 CAP_NO_BUILD。PSRAM 初始化成功为 CAP_ON。在本项目封装内存方案下，初始化失败且 eFuse 确认无封装内存为 CAP_NO_HW，已装但不可用或无法确认时为 CAP_UNAVAILABLE。CAP_OFF 表示支持但关闭，例如日志等级低于 INFO 时的健康日志。
 
-只有初始化时发现快照不存在才创建默认值。运行时重载失败（包括快照消失）会立即停用旧快照，读取和导出返回 ESP_ERR_INVALID_STATE，配置能力暂不可用。即使本次启动已确认 RF Gate，失效期间仍返回需要确认。显式恢复、保存或重新加载有效快照后恢复 CONFIG_READY，继续沿用本次开机的确认状态。单独保存失败保留原有效运行配置。
+只有初始化时发现快照不存在才创建默认值。运行时重载失败（包括快照消失）会立即停用旧快照，读取和导出返回 ESP_ERR_INVALID_STATE，配置能力暂不可用。即使本次启动已确认 RF Gate，失效期间仍返回需要确认。显式恢复、保存或重新加载有效快照后恢复 CONFIG_READY，继续沿用本次开机的确认状态。单独保存失败保留原有效运行配置、确认状态和 RF Gate 行为，不发送 CONFIG_SAVED。ESP-IDF v5.5.4 的 NVS 可能在 set_str 时已写入。提交失败且存在有效运行配置时，固件尝试写回它并返回原错误码。若回写也失败会记录错误，持久化结果不确定；此机制不保证掉电原子性。
 
 ## 实机回归
 
@@ -79,6 +96,6 @@ idf.py -B build-test -DPROBE_TEST=ON build
 idf.py -B build-test -p COM6 flash monitor
 ```
 
-测试版使用链接器包装模拟 NVS 无空闲页和版本过新，正式版不链接该包装。测试会故意在测试命名空间写入一份非法配置，验证未被自动覆盖后显式恢复。断言失败时串口打印 TEST FAIL 和行号并暂停测试任务。用 `python tests/check_device.py capture.log` 检查一次完整串口记录，失败、缺失阶段或顺序异常均返回非零退出码。用 `python tests/check_layout.py build-test` 核对六个分区的类型、子类型、起始地址和容量。
+测试版使用链接器包装模拟 NVS 无空闲页、版本过新、快照缺失、读取错误、写入和提交失败，正式版不链接该包装。测试会故意在测试命名空间写入一份非法配置，验证未被自动覆盖后显式恢复。断言失败时串口打印 TEST FAIL 和行号并暂停测试任务。用 `python tests/check_device.py capture.log` 检查一次完整串口记录，失败、缺失阶段或顺序异常均返回非零退出码。用 `python tests/check_layout.py build-test` 核对六个分区的类型、子类型、起始地址和容量。
 
 测试写入独立命名空间 probe_test，正常从默认值开始，自动软件重启两次。检查 PASS mode 0、2、4 和 ALL PASS，结束时恢复测试默认值。覆盖 NVS、版本迁移、非法输入、事件、能力、内存、启动和 RF Gate。中途复位可能从已保存阶段继续。测试完成后使用上方 OFF 构建并重新烧录正式版。测试开关保存在 CMake 缓存，建议隔离构建目录。主机检查脚本读取实际生成的分区二进制与应用大小。软件复位不能替代物理断电、写入期间掉电、长期运行或 OTA 切换验证。

@@ -20,7 +20,7 @@ typedef struct {
 typedef struct {
     uint32_t version;
     struct {
-        char name[33], timezone[16];
+        char name[33], timezone[64];
         uint32_t mode, log_level, health_s;
     } system;
     struct { char country[3]; } region;
@@ -46,6 +46,7 @@ typedef struct {
     uint32_t min, max, step;
     union { uint32_t number; const char *text; } initial;
     bool writable, implemented;
+    const char *format;  // Optional string syntax hint, independent of choices.
 } probe_field_t;
 
 size_t probe_schema_count(void);
@@ -53,7 +54,7 @@ esp_err_t probe_schema_field(size_t index, probe_field_t *out);
 
 typedef enum {
     CONFIG_UNINITIALIZED, CONFIG_READY, CONFIG_INVALID, CONFIG_SCHEMA_MISMATCH,
-    CONFIG_NVS_INIT_FAILED, CONFIG_NVS_INCOMPATIBLE, CONFIG_IO_FAILED, CONFIG_UNSUPPORTED
+    CONFIG_NVS_INIT_FAILED, CONFIG_NVS_INCOMPATIBLE, CONFIG_IO_FAILED, CONFIG_UNSUPPORTED, CONFIG_MISSING
 } probe_config_state_t;
 probe_config_state_t probe_config_state(void);
 // Returns state and its original load error from the same snapshot.

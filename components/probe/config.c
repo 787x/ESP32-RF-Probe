@@ -1,4 +1,5 @@
 #include "probe_config.h"
+#include "posix_tz.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -19,11 +20,24 @@ typedef struct {
 #define FLAG(k) NUMBER(k,0,1,true,FIELD_BOOL,NULL)
 #define ENUM(k,b,r) NUMBER(k,0,b,r,FIELD_ENUM,NULL)
 #define MEASURE(k,a,b,u) NUMBER(k,a,b,true,FIELD_UINT,u)
-#define COUNTRIES "00|CN|US|JP"
+// ISO 3166-1 alpha-2, sorted. Source: https://github.com/datasets/country-list
+static const char countries[] = "00|"
+    "AD|AE|AF|AG|AI|AL|AM|AO|AQ|AR|AS|AT|AU|AW|AX|AZ|BA|BB|BD|BE|BF|BG|BH|BI|"
+    "BJ|BL|BM|BN|BO|BQ|BR|BS|BT|BV|BW|BY|BZ|CA|CC|CD|CF|CG|CH|CI|CK|CL|CM|CN|"
+    "CO|CR|CU|CV|CW|CX|CY|CZ|DE|DJ|DK|DM|DO|DZ|EC|EE|EG|EH|ER|ES|ET|FI|FJ|FK|"
+    "FM|FO|FR|GA|GB|GD|GE|GF|GG|GH|GI|GL|GM|GN|GP|GQ|GR|GS|GT|GU|GW|GY|HK|HM|"
+    "HN|HR|HT|HU|ID|IE|IL|IM|IN|IO|IQ|IR|IS|IT|JE|JM|JO|JP|KE|KG|KH|KI|KM|KN|"
+    "KP|KR|KW|KY|KZ|LA|LB|LC|LI|LK|LR|LS|LT|LU|LV|LY|MA|MC|MD|ME|MF|MG|MH|MK|"
+    "ML|MM|MN|MO|MP|MQ|MR|MS|MT|MU|MV|MW|MX|MY|MZ|NA|NC|NE|NF|NG|NI|NL|NO|NP|"
+    "NR|NU|NZ|OM|PA|PE|PF|PG|PH|PK|PL|PM|PN|PR|PS|PT|PW|PY|QA|RE|RO|RS|RU|RW|"
+    "SA|SB|SC|SD|SE|SG|SH|SI|SJ|SK|SL|SM|SN|SO|SR|SS|ST|SV|SX|SY|SZ|TC|TD|TF|"
+    "TG|TH|TJ|TK|TL|TM|TN|TO|TR|TT|TV|TW|TZ|UA|UG|UM|US|UY|UZ|VA|VC|VE|VG|VI|"
+    "VN|VU|WF|WS|YE|YT|ZA|ZM|ZW";
+_Static_assert(sizeof(countries) == 250*3, "check ISO code list");
 static const field_t fields[] = {
-    NUM(version,PROBE_SCHEMA,PROBE_SCHEMA,false), STR(system.name,1,NULL), STR(system.timezone,4,"UTC0|CST-8|JST-9"),
+    NUM(version,PROBE_SCHEMA,PROBE_SCHEMA,false), STR(system.name,1,NULL), STR(system.timezone,4,NULL),
     ENUM(system.mode,BEACON_AUTO,false), ENUM(system.log_level,4,false),
-    NUMBER(system.health_s,5,3600,false,FIELD_UINT,"s"), STR(region.country,2,COUNTRIES),
+    NUMBER(system.health_s,5,3600,false,FIELD_UINT,"s"), STR(region.country,2,countries),
     FLAG(wifi_monitor.enabled), FLAG(wifi_monitor.band24), FLAG(wifi_monitor.band5),
     MEASURE(wifi_monitor.dwell_ms,10,1000,"ms"), FLAG(wifi_monitor.management),
     FLAG(ble_monitor.enabled), MEASURE(ble_monitor.interval_ms,3,10240,"ms"),
@@ -81,6 +95,9 @@ esp_err_t probe_schema_field(size_t index, probe_field_t *out)
         .writable = !f->reserved && (f->type == FIELD_STRING || f->min != f->max),
         .implemented = !f->reserved
     };
+    if (f->offset == offsetof(probe_config_t,system.timezone)) out->format = "posix-tz";
+    if (f->offset == offsetof(probe_config_t,region.country)) out->format = "iso-alpha2-or-00";
+    if (strstr(f->key,".country_ie")) out->format = "country-ie";
     if (f->width) out->initial.text = value;
     else memcpy(&out->initial.number,value,sizeof(uint32_t));
     return ESP_OK;
@@ -120,6 +137,7 @@ esp_err_t probe_validate(const probe_config_t *c)
                 unsupported = true;
         }
     }
+    if (!probe_valid_tz(c->system.timezone)) return ESP_ERR_INVALID_ARG;
     if (c->ble_monitor.window_ms > c->ble_monitor.interval_ms ||
         (c->wifi_monitor.enabled && !(c->wifi_monitor.band24 || c->wifi_monitor.band5)) ||
         c->storage.quota_bytes % 4096) return ESP_ERR_INVALID_ARG;
@@ -131,8 +149,8 @@ esp_err_t probe_validate(const probe_config_t *c)
             continue;
         }
         char cc[] = {p->country_ie[0], p->country_ie[1], 0};
-        if (!*p->ssid || strlen(p->country_ie) != 3 || !listed(cc,COUNTRIES) ||
-            !strcmp(cc,"00") || !strchr(" IO", p->country_ie[2])) return ESP_ERR_INVALID_ARG;
+        if (!*p->ssid || strlen(p->country_ie) != 3 || !listed(cc,countries+3) ||
+             !strchr(" IO", p->country_ie[2])) return ESP_ERR_INVALID_ARG;
     }
     return unsupported ? ESP_ERR_NOT_SUPPORTED : ESP_OK;
 }

@@ -48,7 +48,16 @@ static esp_err_t write_locked(const probe_config_t *cfg)
 {
     esp_err_t err = probe_encode(cfg,buffer,sizeof(buffer));
     if (err == ESP_OK) err = nvs_set_str(handle,"snapshot",buffer);
-    if (err == ESP_OK) err = nvs_commit(handle);
+    if (err != ESP_OK) return err;
+    err = nvs_commit(handle);
+    // IDF 5.5 writes during set_str. A failed commit need not undo that write.
+    if (err != ESP_OK && loaded) {
+        esp_err_t rollback = probe_encode(&current,buffer,sizeof(buffer));
+        if (rollback == ESP_OK) rollback = nvs_set_str(handle,"snapshot",buffer);
+        if (rollback == ESP_OK) rollback = nvs_commit(handle);
+        if (rollback != ESP_OK)
+            ESP_LOGE(PROBE_TAG,"snapshot rollback failed: %s",esp_err_to_name(rollback));
+    }
     if (err == ESP_OK) {
         current = *cfg;
         loaded = true;
@@ -68,6 +77,8 @@ static esp_err_t load_snapshot(bool initialize)
         probe_config_t defaults = probe_defaults();
         err = write_locked(&defaults);
         if (err != ESP_OK) set_status(CONFIG_IO_FAILED,err);
+    } else if (err == ESP_ERR_NVS_NOT_FOUND) {
+        set_status(CONFIG_MISSING,err);
     } else if (err == ESP_OK) {
         probe_config_t candidate;
         err = !len || strnlen(buffer,len) != len-1 ? ESP_ERR_INVALID_SIZE :
