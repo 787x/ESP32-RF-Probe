@@ -61,11 +61,22 @@ system.mode=2
 system.timezone=CST-8
 ```
 
+## Schema、启动诊断与恢复
+
+- 用 `probe_schema_count()` 和 `probe_schema_field(i, &field)` 枚举字段。结果复制到调用者提供的结构，字符串指针指向只读常量，无需释放。字符串默认值读 `initial.text`，其余读 `initial.number`。字符串范围按字节计，`choices` 用竖线分隔可选值，空指针表示未列举。数值提供 min、max、step 和可选 unit。跨字段约束仍由 `probe_validate` 检查，例如有效配置文件必须同时提供 SSID 和三字节 Country IE 前缀。
+- `implemented` 表示已实现该配置的处理，`writable` 表示允许修改。version 已实现且只读，预留参数两项均为假。保存启动意图或 Beacon 配置不代表服务可用。
+- `probe_info` 的 mode 记录启动选择。mode_valid 为假时 mode 只是回退值。STANDBY 和 MANUAL_IDLE 表示基础固件空闲。客户端检查 running 中的 network_management、commands、scanning、beacon_tx 判断实际活动，PR1 均为假。
+- hardware_error、config_error、queue_error、listener_error、timezone_error 和 boot_event_error 保留各阶段启动错误码。启动状态保留到重启。config_state 和 `probe_config_state()` 反映当前快照状态，恢复成功后变为 CONFIG_READY。
+- CONFIG_INVALID 表示快照损坏或不合法，CONFIG_SCHEMA_MISMATCH 表示配置版本不兼容。CONFIG_NVS_INIT_FAILED 和 CONFIG_NVS_INCOMPATIBLE 分别表示 NVS 初始化失败和 NVS 存储格式过新，CONFIG_IO_FAILED 表示配置存储访问或资源错误。普通 `probe_restore()` 只向已打开的命名空间写默认快照，未初始化返回 ESP_ERR_INVALID_STATE。初始化失败时保留分区，先备份再诊断，不提供自动擦除或降级转换。
+- FEATURE_WIFI_24 兼容旧 FEATURE_WIFI，FEATURE_WIFI_5 依据 C5 的 SOC_WIFI_SUPPORT_5G 单独判断。两者在 PR1 均为 CAP_NO_BUILD。PSRAM 初始化成功为 CAP_ON。在本项目封装内存方案下，初始化失败且 eFuse 确认无封装内存为 CAP_NO_HW，已装但不可用或无法确认时为 CAP_UNAVAILABLE。CAP_OFF 表示支持但关闭，例如日志等级低于 INFO 时的健康日志。
+
 ## 实机回归
 
 ```sh
 idf.py -B build-test -DPROBE_TEST=ON build
 idf.py -B build-test -p COM6 flash monitor
 ```
+
+测试版使用链接器包装模拟 NVS 无空闲页和版本过新，正式版不链接该包装。测试会故意在测试命名空间写入一份非法配置，验证未被自动覆盖后显式恢复。断言失败时串口打印 TEST FAIL 和行号并暂停测试任务。用 `python tests/check_device.py capture.log` 检查一次完整串口记录，失败、缺失阶段或顺序异常均返回非零退出码。用 `python tests/check_layout.py build-test` 核对六个分区的类型、子类型、起始地址和容量。
 
 测试写入独立命名空间 probe_test，正常从默认值开始，自动软件重启两次。检查 PASS mode 0、2、4 和 ALL PASS，结束时恢复测试默认值。覆盖 NVS、版本迁移、非法输入、事件、能力、内存、启动和 RF Gate。中途复位可能从已保存阶段继续。测试完成后使用上方 OFF 构建并重新烧录正式版。测试开关保存在 CMake 缓存，建议隔离构建目录。主机检查脚本读取实际生成的分区二进制与应用大小。软件复位不能替代物理断电、写入期间掉电、长期运行或 OTA 切换验证。

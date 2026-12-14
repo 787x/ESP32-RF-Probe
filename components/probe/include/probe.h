@@ -8,7 +8,8 @@
 typedef enum { CAP_ON, CAP_OFF, CAP_NO_HW, CAP_NO_BUILD, CAP_UNAVAILABLE } probe_cap_t;
 typedef enum {
     FEATURE_CONFIG, FEATURE_PSRAM, FEATURE_HEALTH, FEATURE_HEALTH_LOG, FEATURE_WIFI, FEATURE_BLE,
-    FEATURE_154, FEATURE_STORAGE, FEATURE_TRANSPORT, FEATURE_BEACON, FEATURE_SCHEDULER
+    FEATURE_154, FEATURE_STORAGE, FEATURE_TRANSPORT, FEATURE_BEACON, FEATURE_SCHEDULER,
+    FEATURE_WIFI_5, FEATURE_WIFI_24 = FEATURE_WIFI
 } probe_feature_t;
 typedef enum { INITIALIZING, STANDBY, MANUAL_IDLE, MODE_UNAVAILABLE, DEGRADED } probe_state_t;
 typedef enum { CONFIG_SAVED, BOOT_READY, HEALTH_TICK } probe_event_t;
@@ -26,9 +27,16 @@ typedef struct {
     size_t internal_free, internal_min, external_free, external_min;
     unsigned tasks, stack_free, queued, dropped;
     int64_t uptime_us;
-    probe_mode_t mode;
+    probe_mode_t mode;  // Selected at boot, or fallback when mode_valid is false.
+    bool mode_valid;
+    // Actual service activity, independent of mode. All false in PR1.
+    struct {
+        bool network_management, commands, scanning, beacon_tx;
+    } running;
+    probe_config_state_t config_state;
     probe_state_t state;
     esp_err_t config_error, hardware_error;
+    esp_err_t queue_error, listener_error, timezone_error, boot_event_error;
 } probe_info_t;
 
 typedef void (*probe_listener_t)(probe_event_t event);

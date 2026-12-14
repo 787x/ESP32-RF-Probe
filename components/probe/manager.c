@@ -16,6 +16,13 @@ static nvs_handle_t handle;
 static probe_config_t current;
 static char buffer[PROBE_TEXT_MAX];
 static bool loaded;
+static atomic_int status = CONFIG_UNINITIALIZED;
+
+probe_config_state_t probe_config_state(void)
+{
+    return atomic_load(&status);
+}
+
 static atomic_bool confirmed;
 
 static esp_err_t write_locked(const probe_config_t *cfg)
@@ -24,6 +31,7 @@ static esp_err_t write_locked(const probe_config_t *cfg)
     if (err == ESP_OK) err = nvs_set_str(handle,"snapshot",buffer);
     if (err == ESP_OK) err = nvs_commit(handle);
     if (err == ESP_OK) {
+        atomic_store(&status,CONFIG_READY);
         current = *cfg;
         loaded = true;
     }
@@ -39,13 +47,20 @@ esp_err_t probe_load(void)
     if (err == ESP_ERR_NVS_NOT_FOUND) {
         probe_config_t defaults = probe_defaults();
         err = write_locked(&defaults);
+        if (err != ESP_OK) atomic_store(&status,CONFIG_IO_FAILED);
     } else if (err == ESP_OK) {
         probe_config_t candidate;
-        err = probe_decode(buffer,&candidate);
+        err = !len || strnlen(buffer,len) != len-1 ? ESP_ERR_INVALID_SIZE :
+              probe_decode(buffer,&candidate);
+        atomic_store(&status,err == ESP_OK ? CONFIG_READY :
+                     err == ESP_ERR_INVALID_VERSION ? CONFIG_SCHEMA_MISMATCH : CONFIG_INVALID);
         if (err == ESP_OK) {
             current = candidate;
             loaded = true;
         }
+    } else {
+        atomic_store(&status,err == ESP_ERR_NVS_TYPE_MISMATCH || err == ESP_ERR_NVS_INVALID_LENGTH
+                             ? CONFIG_INVALID : CONFIG_IO_FAILED);
     }
     xSemaphoreGive(lock);
     return err;
@@ -55,7 +70,12 @@ esp_err_t probe_config_init(void)
 {
     if (lock) return ESP_ERR_INVALID_STATE;
     esp_err_t err = nvs_flash_init();
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        atomic_store(&status,err == ESP_ERR_NVS_NEW_VERSION_FOUND ?
+                     CONFIG_NVS_INCOMPATIBLE : CONFIG_NVS_INIT_FAILED);
+        return err;
+    }
+    atomic_store(&status,CONFIG_IO_FAILED);
     err = nvs_open(CONFIG_NS,NVS_READWRITE,&handle);
     if (err != ESP_OK) return err;
     lock = xSemaphoreCreateMutex();
@@ -70,7 +90,7 @@ esp_err_t probe_config_init(void)
 esp_err_t probe_get(probe_config_t *out)
 {
     if (!out) return ESP_ERR_INVALID_ARG;
-    if (!lock) return ESP_ERR_INVALID_STATE;
+    if (!lock || !handle) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(lock,portMAX_DELAY);
     esp_err_t err = loaded ? ESP_OK : ESP_ERR_INVALID_STATE;
     if (loaded) *out = current;
@@ -80,7 +100,7 @@ esp_err_t probe_get(probe_config_t *out)
 
 esp_err_t probe_save(const probe_config_t *cfg)
 {
-    if (!lock) return ESP_ERR_INVALID_STATE;
+    if (!lock || !handle) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(lock,portMAX_DELAY);
     esp_err_t err = write_locked(cfg);
     xSemaphoreGive(lock);

@@ -4,11 +4,15 @@
 #include "freertos/task.h"
 
 #ifdef PROBE_TEST
+void test_nvs_init_errors(void);
 void run_tests(void);
 #endif
 
 void app_main(void)
 {
+#ifdef PROBE_TEST
+    test_nvs_init_errors();
+#endif
     esp_err_t err = probe_start();
     if (err) ESP_LOGE(PROBE_TAG,"degraded: %s",esp_err_to_name(err));
 #ifdef PROBE_TEST

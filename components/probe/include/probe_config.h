@@ -39,6 +39,24 @@ typedef struct {
     } beacon_test;
 } probe_config_t;
 
+typedef enum { FIELD_UINT, FIELD_BOOL, FIELD_ENUM, FIELD_STRING } probe_field_type_t;
+typedef struct {
+    const char *name, *unit, *choices;
+    probe_field_type_t type;
+    uint32_t min, max, step;
+    union { uint32_t number; const char *text; } initial;
+    bool writable, implemented;
+} probe_field_t;
+
+size_t probe_schema_count(void);
+esp_err_t probe_schema_field(size_t index, probe_field_t *out);
+
+typedef enum {
+    CONFIG_UNINITIALIZED, CONFIG_READY, CONFIG_INVALID, CONFIG_SCHEMA_MISMATCH,
+    CONFIG_NVS_INIT_FAILED, CONFIG_NVS_INCOMPATIBLE, CONFIG_IO_FAILED
+} probe_config_state_t;
+probe_config_state_t probe_config_state(void);
+
 probe_config_t probe_defaults(void);
 esp_err_t probe_validate(const probe_config_t *cfg);
 esp_err_t probe_encode(const probe_config_t *cfg, char *out, size_t size);
