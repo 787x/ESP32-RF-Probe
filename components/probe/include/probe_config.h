@@ -56,6 +56,12 @@ typedef enum {
     CONFIG_UNINITIALIZED, CONFIG_READY, CONFIG_INVALID, CONFIG_SCHEMA_MISMATCH,
     CONFIG_NVS_INIT_FAILED, CONFIG_NVS_INCOMPATIBLE, CONFIG_IO_FAILED, CONFIG_UNSUPPORTED, CONFIG_MISSING
 } probe_config_state_t;
+typedef struct {
+    bool synchronized;  // NVS is known to represent the current valid RAM snapshot.
+    esp_err_t save_error, rollback_error;
+} probe_persistence_t;
+
+probe_persistence_t probe_persistence_status(void);
 probe_config_state_t probe_config_state(void);
 // Returns state and its original load error from the same snapshot.
 probe_config_state_t probe_config_status(esp_err_t *error);

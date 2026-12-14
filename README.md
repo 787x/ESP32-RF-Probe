@@ -65,7 +65,7 @@ system.timezone=CST-8
 
 `region.country` 默认 `00`（未指定），也接受全部 249 个正式分配的 ISO 3166-1 alpha-2 大写 ASCII 码。Schema 的 `choices` 包含默认值和完整国家码表。列表依据 [ISO 国家码数据集](https://github.com/datasets/country-list) 整理，可与 [IBAN 国家码表](https://www.iban.com/country-codes) 交叉核对。更新时只需维护 config.c 的 countries 和对应数量检查。
 
-启用的每个配置文件需要独立的三字节 `country_ie`。前两字节从上述列表排除 `00` 后选择，第三字节为空格（不指定）、`I`（室内）或 `O`（室外）。例如 `GBI`、`AUO` 和 `DE `。最后一个示例末尾的 ASCII 空格必须保留，编辑器或客户端不要 trim。未使用的槽位保持空字符串。修改设备区域或任一配置文件不会联动其他字段。设备区域是用户偏好，Country IE 是测试帧数据。实际信道、频段及发射权限还要由硬件、驱动与适用法规决定。PR1 不启动无线操作。
+每个使用中的配置文件独立设置 `country_ie`。Schema 的 `format="country-ie"`、`min=max=3` 表示固定三个 ASCII 数据字节，不计末尾 NUL。`choices=NULL` 表示由客户端组合两个选择器，避免枚举全部组合。前两字节复用 `region.country` 的 `choices` 并排除 `00`，第三字节为空格（不指定）、`I`（室内）或 `O`（室外）。例如 `GBI`、`AUO` 和 `DE `。最后一个示例末尾的 ASCII 空格必须保留，编辑器或客户端不要 trim。未使用的槽位保持空字符串。修改设备区域或任一配置文件不会联动其他字段。设备区域是用户偏好，Country IE 是测试帧数据。实际信道、频段及发射权限还要由硬件、驱动与适用法规决定。PR1 不启动无线操作。
 
 `system.timezone` 是 4–63 字节的 POSIX TZ 文本，64 字节缓冲区包含 NUL。Schema 的 `choices` 为空，`format` 为 `posix-tz`。保存后下次启动应用。偏移量表示从本地时间换算到 UTC 要加的时间，符号与常见 UTC 偏移相反。
 
@@ -76,7 +76,7 @@ system.timezone=CST-8
 | `MST7` | 全年 UTC−7 |
 | `EST5EDT,M3.2.0/2,M11.1.0/2` | 冬季 UTC−5，夏季 UTC−4，3 月第二个星期日和 11 月第一个星期日当地 02 时切换 |
 
-按本工具链的 [Newlib tzset 实现](https://github.com/espressif/newlib-esp32/blob/9a0d3915/newlib/libc/time/tzset_r.c) 校验标准名和偏移，可追加夏令时名、可选偏移及一对逗号分隔的切换规则。名称限 3–10 个 ASCII 字母，尖括号内还可含数字和正负号。偏移可带正负号，时、分、秒范围分别为 0–24、0–59、0–59。规则支持 `Mm.w.d`（月 1–12、周 1–5、星期 0–6）、`J1` 至 `J365`（忽略闰日）或 0–365（含闰日），可附 `/时:分:秒`，分秒可省略。指定夏令时名但省略两条规则时沿用 Newlib 默认切换日期。不支持 IANA 地名。仍使用 v2 文本快照，旧时区值和 v1 迁移保持兼容，无须重置 NVS。
+按本工具链的 [Newlib tzset 实现](https://github.com/espressif/newlib-esp32/blob/9a0d3915/newlib/libc/time/tzset_r.c) 校验标准名和偏移，可追加夏令时名、可选偏移及一对逗号分隔的切换规则。名称限 3–10 个 ASCII 字母，尖括号内还可含数字和正负号。偏移可带正负号，时、分、秒范围分别为 0–24、0–59、0–59。规则支持 `Mm.w.d`（月 1–12、周 1–5、星期 0–6）、`J1` 至 `J365`（忽略闰日）或 0–365（含闰日），可附无符号的 `/时:分:秒`，小时 0–167（最多三位），分钟和秒各 0–59，分秒可省略。切换时间从规则日期的当地午夜算起，例如 `M3.2.0/25` 表示 3 月第二个星期日次日 01:00。UTC 偏移的小时仍限 0–24。指定夏令时名但省略两条规则时沿用 Newlib 默认切换日期。不支持 IANA 地名。仍使用 v2 文本快照，旧时区值和 v1 迁移保持兼容，无须重置 NVS。
 
 ## Schema、启动诊断与恢复
 
@@ -87,7 +87,21 @@ system.timezone=CST-8
 - CONFIG_MISSING 表示运行时重载找不到 snapshot，保留 ESP_ERR_NVS_NOT_FOUND，不会自动重建。CONFIG_UNSUPPORTED 表示配置合法但当前固件不支持，CONFIG_INVALID 表示快照损坏或不合法，CONFIG_SCHEMA_MISMATCH 表示配置版本不兼容。CONFIG_NVS_INIT_FAILED 和 CONFIG_NVS_INCOMPATIBLE 分别表示 NVS 初始化失败和 NVS 存储格式过新，CONFIG_IO_FAILED 表示配置存储访问或资源错误。普通 `probe_restore()` 只向已打开的命名空间写默认快照，未初始化返回 ESP_ERR_INVALID_STATE。初始化失败时保留分区，先备份再诊断，不提供自动擦除或降级转换。
 - FEATURE_WIFI_24 兼容旧 FEATURE_WIFI，FEATURE_WIFI_5 依据 C5 的 SOC_WIFI_SUPPORT_5G 单独判断。两者在 PR1 均为 CAP_NO_BUILD。PSRAM 初始化成功为 CAP_ON。在本项目封装内存方案下，初始化失败且 eFuse 确认无封装内存为 CAP_NO_HW，已装但不可用或无法确认时为 CAP_UNAVAILABLE。CAP_OFF 表示支持但关闭，例如日志等级低于 INFO 时的健康日志。
 
-只有初始化时发现快照不存在才创建默认值。运行时重载失败（包括快照消失）会立即停用旧快照，读取和导出返回 ESP_ERR_INVALID_STATE，配置能力暂不可用。即使本次启动已确认 RF Gate，失效期间仍返回需要确认。显式恢复、保存或重新加载有效快照后恢复 CONFIG_READY，继续沿用本次开机的确认状态。单独保存失败保留原有效运行配置、确认状态和 RF Gate 行为，不发送 CONFIG_SAVED。ESP-IDF v5.5.4 的 NVS 可能在 set_str 时已写入。提交失败且存在有效运行配置时，固件尝试写回它并返回原错误码。若回写也失败会记录错误，持久化结果不确定；此机制不保证掉电原子性。
+只有初始化时发现快照不存在才创建默认值。运行时重载失败（包括快照消失）会立即停用旧快照，读取和导出返回 ESP_ERR_INVALID_STATE，配置能力暂不可用。即使本次启动已确认 RF Gate，失效期间仍返回需要确认。显式恢复、保存或重新加载有效快照后恢复 CONFIG_READY，继续沿用本次开机的确认状态。单独保存失败保留原有效运行配置、确认状态和 RF Gate 行为，不发送 CONFIG_SAVED。
+
+### RAM 与持久化状态
+
+`probe_config_status()` 反映 RAM 快照是否有效。用 `probe_persistence_status()` 单独查询 NVS 是否已确认与运行配置一致。诊断仅保留在本次运行的 RAM 内。启动尚未加载或重载失败时，`synchronized=false`，此时没有有效快照可供比较。
+
+| 操作结果 | synchronized | save_error | rollback_error |
+|---|---|---|---|
+| 保存、恢复默认值或加载成功 | true | ESP_OK | ESP_OK |
+| 写入或提交失败，回写原配置成功 | true | 原始错误 | ESP_OK |
+| 回写原配置或回写提交失败 | false | 原始错误 | 回滚错误 |
+
+只有之前的快照已确认一致时才尝试回滚。回滚失败后，RAM 仍为 CONFIG_READY，已确认的 RF Gate 也保持原状态。不要据此推断重启后仍会加载同一配置。再次恢复失败会保留最初的故障信息，该次调用直接返回本次错误。成功保存或显式恢复会写入所选值，成功重载则采用实际读到的有效快照，可能是之前保存失败的新值。参数校验失败不会触发 NVS 操作或清除诊断。
+
+ESP-IDF v5.5.4 的 `nvs_set_str()` 在调用期间执行底层 `writeItem()`。有效句柄上的 `nvs_commit()` 当前为空操作，不提供撤销能力。
 
 ## 实机回归
 
@@ -96,6 +110,6 @@ idf.py -B build-test -DPROBE_TEST=ON build
 idf.py -B build-test -p COM6 flash monitor
 ```
 
-测试版使用链接器包装模拟 NVS 无空闲页、版本过新、快照缺失、读取错误、写入和提交失败，正式版不链接该包装。测试会故意在测试命名空间写入一份非法配置，验证未被自动覆盖后显式恢复。断言失败时串口打印 TEST FAIL 和行号并暂停测试任务。用 `python tests/check_device.py capture.log` 检查一次完整串口记录，失败、缺失阶段或顺序异常均返回非零退出码。用 `python tests/check_layout.py build-test` 核对六个分区的类型、子类型、起始地址和容量。
+测试版使用链接器包装模拟 NVS 无空闲页、版本过新、快照缺失、读取错误、写入和提交失败，正式版不链接该包装。测试通过指定调用次数，在首次或回滚阶段模拟 API 返回错误。被拦截的 set_str 调用不会进入底层写入，commit 错误为合成故障。测试重新打开 NVS 核对未拦截写入的实际结果；未模拟 writeItem 内部部分写入、Flash 驱动故障、写入期间复位或掉电，不能证明掉电原子性。测试会故意在测试命名空间写入一份非法配置，验证未被自动覆盖后显式恢复。断言失败时串口打印 TEST FAIL 和行号并暂停测试任务。用 `python tests/check_device.py capture.log` 检查一次完整串口记录，失败、缺失阶段或顺序异常均返回非零退出码。用 `python tests/check_layout.py build-test` 核对六个分区的类型、子类型、起始地址和容量。
 
 测试写入独立命名空间 probe_test，正常从默认值开始，自动软件重启两次。检查 PASS mode 0、2、4 和 ALL PASS，结束时恢复测试默认值。覆盖 NVS、版本迁移、非法输入、事件、能力、内存、启动和 RF Gate。中途复位可能从已保存阶段继续。测试完成后使用上方 OFF 构建并重新烧录正式版。测试开关保存在 CMake 缓存，建议隔离构建目录。主机检查脚本读取实际生成的分区二进制与应用大小。软件复位不能替代物理断电、写入期间掉电、长期运行或 OTA 切换验证。

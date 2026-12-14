@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <time.h>
+#include <stdlib.h>
 
 #define EASTERN "EST5EDT,M3.2.0/2,M11.1.0/2"
 #include "nvs_flash.h"
@@ -49,12 +50,15 @@ esp_err_t __wrap_nvs_get_str(nvs_handle_t ns, const char *key, char *out, size_t
     return __real_nvs_get_str(ns,key,out,len);
 }
 
-static bool fail_set, fail_commit;
+// API-level injections only. The real IDF commit is a no-op on a valid handle.
+static struct {
+    unsigned sets, commits, fail_set_at;
+    bool fail_first_commit, fail_second_commit;
+} fault;
 esp_err_t __real_nvs_set_str(nvs_handle_t ns, const char *key, const char *value);
 esp_err_t __wrap_nvs_set_str(nvs_handle_t ns, const char *key, const char *value)
 {
-    if (fail_set && !strcmp(key,"snapshot")) {
-        fail_set = false;
+    if (!strcmp(key,"snapshot") && ++fault.sets == fault.fail_set_at) {
         return ESP_ERR_NVS_NOT_ENOUGH_SPACE;
     }
     return __real_nvs_set_str(ns,key,value);
@@ -63,10 +67,9 @@ esp_err_t __wrap_nvs_set_str(nvs_handle_t ns, const char *key, const char *value
 esp_err_t __real_nvs_commit(nvs_handle_t ns);
 esp_err_t __wrap_nvs_commit(nvs_handle_t ns)
 {
-    if (fail_commit) {
-        fail_commit = false;
-        return ESP_ERR_NVS_INVALID_HANDLE;
-    }
+    ++fault.commits;
+    if (fault.commits == 1 && fault.fail_first_commit) return ESP_ERR_NVS_INVALID_HANDLE;
+    if (fault.commits == 2 && fault.fail_second_commit) return ESP_FAIL;
     return __real_nvs_commit(ns);
 }
 
@@ -96,13 +99,19 @@ static void test_schema(void)
         {"region.country",true,true}, {"system.health_s",true,true},
         {"wifi_monitor.enabled",false,false}, {"ieee802154.channel",false,false}
     };
-    size_t checked = 0;
+    size_t checked = 0, country_fields = 0;
     probe_field_t field;
     probe_config_t defaults = probe_defaults();
     CHECK(probe_encode(&defaults,text,sizeof(text)) == ESP_OK);
     const char *line = text;
     for (size_t i = 0; i < probe_schema_count(); ++i) {
         CHECK(probe_schema_field(i,&field) == ESP_OK);
+        if (strstr(field.name,".country_ie")) {
+            CHECK(field.type == FIELD_STRING && field.format && !strcmp(field.format,"country-ie"));
+            CHECK(field.min == 3 && field.max == 3 && field.step == 1 && !field.choices);
+            CHECK(!strcmp(field.unit,"bytes") && !*field.initial.text && field.writable);
+            ++country_fields;
+        }
         char expected[128];
         if (field.type == FIELD_STRING) {
             snprintf(expected,sizeof(expected),"%s=%s\n",field.name,field.initial.text);
@@ -132,6 +141,7 @@ static void test_schema(void)
         if (!strcmp(field.name,"wifi_monitor.enabled"))
             CHECK(!field.writable && !field.implemented && field.type == FIELD_BOOL);
     }
+    CHECK(country_fields == PROBE_PROFILES);
     CHECK(checked == sizeof(expected_fields)/sizeof(expected_fields[0]));
     CHECK(!*line && probe_schema_field(probe_schema_count(),&field) == ESP_ERR_INVALID_ARG);
 }
@@ -191,7 +201,7 @@ static void test_preferences(void)
         "ABC3DEF2,J60/1:30,J300/3","ABC0DEF,59,300","EST5EDT"};
     const char *invalid[] = {"UTC","A1","America/Phoenix","UTC-","UTC25","ABC0:60",
         "UTC0:00:60","EST5EDT,","EST5EDT,M0.1.0,M11.1.0","EST5EDT,M3.6.0,M11.1.0",
-        "EST5EDT,M3.2.7,M11.1.0","EST5EDT,M3.2.0/25,M11.1.0","EST5EDT,J0,J365",
+        "EST5EDT,M3.2.7,M11.1.0","EST5EDT,M3.2.0/168,M11.1.0","EST5EDT,J0,J365",
         "EST5EDT,1,366","EST5EDT,M3.2.0","UTC0\n","UTC0!","UTC99999","<A>0"};
     probe_config_t c;
     for (size_t i = 0; i < sizeof(valid)/sizeof(valid[0]); ++i) {
@@ -230,31 +240,104 @@ static void test_preferences(void)
     CHECK(probe_get(&c) == ESP_OK && !strcmp(c.region.country,"BR"));
 }
 
-static void test_failed_save(void)
+static void test_transition_times(void)
 {
+    static const char *accepted[] = {"24","25","167","25:30","167:59:59"};
+    static const char *rejected[] = {"168","25:60","25:00:60","","25:","25::00",
+                                     "25:30:","25x","-1","+2","0001"};
+    probe_config_t c = probe_defaults();
+    for (size_t i = 0; i < sizeof(accepted)/sizeof(*accepted); ++i) {
+        snprintf(c.system.timezone,sizeof(c.system.timezone),"EST5EDT,M3.2.0/%s,M11.1.0",accepted[i]);
+        CHECK(probe_validate(&c) == ESP_OK);
+    }
+    for (size_t i = 0; i < sizeof(rejected)/sizeof(*rejected); ++i) {
+        snprintf(c.system.timezone,sizeof(c.system.timezone),"EST5EDT,M3.2.0/%s,M11.1.0",rejected[i]);
+        CHECK(probe_validate(&c) == ESP_ERR_INVALID_ARG);
+    }
+    CHECK(!strcmp(getenv("TZ"),EASTERN));
+    // 2024-03-10 00:00 EST plus the unsigned transition time, in UTC.
+    static const struct { const char *tz; time_t instant; } limits[] = {
+        {"EST5EDT,M3.2.0/25,M11.1.0",1710136800},
+        {"EST5EDT,M3.2.0/167:59:59,M11.1.0",1710651599}
+    };
+    for (size_t i = 0; i < sizeof(limits)/sizeof(*limits); ++i) {
+        CHECK(setenv("TZ",limits[i].tz,1) == 0);
+        tzset();
+        struct tm local;
+        time_t before = limits[i].instant - 1;
+        CHECK(localtime_r(&before,&local) && local.tm_isdst == 0);
+        CHECK(localtime_r(&limits[i].instant,&local) && local.tm_isdst > 0);
+    }
+    CHECK(setenv("TZ",EASTERN,1) == 0);
+    tzset();
+    ESP_LOGI("test","extended DST boundaries verified");
+}
+
+static void test_failed_save(bool confirmed)
+{
+    enum { SAVE, RESTORE, LOAD };
+    static const struct {
+        unsigned fail_set_at;
+        bool fail_commit, fail_rollback_commit;
+        esp_err_t rollback;
+        unsigned recovery;
+    } cases[] = {
+        {1,false,false,ESP_OK,SAVE},
+        {0,true,false,ESP_OK,LOAD},
+        {2,true,false,ESP_ERR_NVS_NOT_ENOUGH_SPACE,LOAD},
+        {2,true,false,ESP_ERR_NVS_NOT_ENOUGH_SPACE,SAVE},
+        {0,true,true,ESP_FAIL,RESTORE}
+    };
     probe_config_t a = probe_defaults(), b = probe_defaults(), got;
     strcpy(a.system.name,"snapshot-A");
     strcpy(b.system.name,"snapshot-B");
     b.beacon_test.rf_gate = 0;
-    CHECK(probe_save(&a) == ESP_OK && probe_dispatch(0) && probe_gate_required());
     CHECK(probe_validate(&b) == ESP_OK);
-    unsigned before = saves;
-    for (int stage = 0; stage < 2; ++stage) {
-        fail_set = stage == 0;
-        fail_commit = stage == 1;
-        CHECK(probe_save(&b) == (stage ? ESP_ERR_NVS_INVALID_HANDLE : ESP_ERR_NVS_NOT_ENOUGH_SPACE));
-        CHECK(!fail_set && !fail_commit && !probe_dispatch(0) && saves == before);
+    for (size_t i = 0; i < sizeof(cases)/sizeof(*cases); ++i) {
+        CHECK(probe_save(&a) == ESP_OK && probe_dispatch(0));
+        CHECK(probe_gate_required() == !confirmed);
+        unsigned before = saves;
+        memset(&fault,0,sizeof(fault));
+        fault.fail_set_at = cases[i].fail_set_at;
+        fault.fail_first_commit = cases[i].fail_commit;
+        fault.fail_second_commit = cases[i].fail_rollback_commit;
+        esp_err_t original = cases[i].fail_commit ? ESP_ERR_NVS_INVALID_HANDLE : ESP_ERR_NVS_NOT_ENOUGH_SPACE;
+        CHECK(probe_save(&b) == original);
+        CHECK(fault.sets == 2 && fault.commits == (cases[i].fail_set_at ? 1 : 2));
+        CHECK(!probe_dispatch(0) && saves == before);
         CHECK(probe_config_state() == CONFIG_READY && probe_get(&got) == ESP_OK);
-        CHECK(!strcmp(got.system.name,a.system.name) && got.beacon_test.rf_gate && probe_gate_required());
+        CHECK(!strcmp(got.system.name,a.system.name) && got.beacon_test.rf_gate);
+        CHECK(probe_gate_required() == !confirmed && probe_capability(FEATURE_CONFIG) == CAP_ON);
+        probe_persistence_t p = probe_persistence_status();
+        CHECK(p.synchronized == (cases[i].rollback == ESP_OK));
+        CHECK(p.save_error == original && p.rollback_error == cases[i].rollback);
+
         nvs_handle_t ns;
         size_t len = sizeof(text);
         CHECK(nvs_open("probe_test",NVS_READONLY,&ns) == ESP_OK);
         CHECK(nvs_get_str(ns,"snapshot",text,&len) == ESP_OK);
         nvs_close(ns);
-        CHECK(probe_decode(text,&got) == ESP_OK && !strcmp(got.system.name,a.system.name));
-        CHECK(got.beacon_test.rf_gate && probe_load() == ESP_OK && probe_gate_required());
+        const probe_config_t *disk = cases[i].fail_set_at == 2 ? &b : &a;
+        CHECK(probe_decode(text,&got) == ESP_OK && !strcmp(got.system.name,disk->system.name));
+        CHECK(got.beacon_test.rf_gate == disk->beacon_test.rf_gate);
+        if (!p.synchronized) {
+            fault.fail_set_at = fault.sets + 1;
+            CHECK(probe_restore() == ESP_ERR_NVS_NOT_ENOUGH_SPACE);
+            p = probe_persistence_status();
+            CHECK(!p.synchronized && p.save_error == original && p.rollback_error == cases[i].rollback);
+            CHECK(!probe_dispatch(0) && saves == before && probe_gate_required() == !confirmed);
+        }
+        if (cases[i].recovery == LOAD) {
+            CHECK(probe_load() == ESP_OK && !probe_dispatch(0) && saves == before);
+            CHECK(probe_get(&got) == ESP_OK && !strcmp(got.system.name,disk->system.name));
+        } else {
+            CHECK((cases[i].recovery == RESTORE ? probe_restore() : probe_save(&a)) == ESP_OK);
+            CHECK(probe_dispatch(0) && saves == before+1);
+        }
+        p = probe_persistence_status();
+        CHECK(p.synchronized && !p.save_error && !p.rollback_error);
+        ESP_LOGI("test","NVS case %u confirmed=%d disk=%s recovered",(unsigned)i,confirmed,disk->system.name);
     }
-    CHECK(probe_restore() == ESP_OK && probe_dispatch(0));
 }
 
 void run_tests(void)
@@ -310,6 +393,7 @@ void run_tests(void)
         time_t winter = 1705320000, summer = 1721044800; // 12:00 UTC, January/July 2024
         CHECK(localtime_r(&winter,&local) && local.tm_hour == 7 && local.tm_isdst == 0);
         CHECK(localtime_r(&summer,&local) && local.tm_hour == 8 && local.tm_isdst > 0);
+        test_transition_times();
         c.system.mode = BEACON_AUTO;
         c.beacon_test.rf_gate = 1;
         CHECK(probe_save(&c) == ESP_OK && probe_gate_required());
@@ -327,7 +411,8 @@ void run_tests(void)
         esp_restart();
     }
     test_preferences();
-    test_failed_save();
+    test_failed_save(false);
     test_failed_reload();
+    test_failed_save(true);
     ESP_LOGI("test","ALL PASS");
 }

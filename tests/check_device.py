@@ -15,4 +15,10 @@ for line in log.splitlines():
 stages = re.findall(r"test: (PASS mode \d+|ALL PASS)", log)
 if stages != ["PASS mode 0", "PASS mode 2", "PASS mode 4", "ALL PASS"]:
     sys.exit(f"FAIL device: incomplete or unexpected sequence {stages}")
-print("PASS device: standby, manual, unavailable, recovery")
+if "test: extended DST boundaries verified" not in log:
+    sys.exit("FAIL device: missing extended DST checks")
+cases = re.findall(r"test: NVS case (\d+) confirmed=(\d) disk=snapshot-([AB]) recovered", log)
+expected = [(str(i), confirmed, disk) for confirmed in "01" for i, disk in enumerate("AABBA")]
+if cases != expected:
+    sys.exit(f"FAIL device: unexpected NVS recovery sequence {cases}")
+print("PASS device: standby, manual, unavailable, extended DST, NVS recovery and RF Gate")

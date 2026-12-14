@@ -38,13 +38,22 @@ static bool abbreviation(const char **p)
     return *p-start >= 3 && *p-start <= 10 && (!quoted || take(p,'>'));
 }
 
-static bool clock_value(const char **p, bool offset)
+static bool optional_minutes_seconds(const char **p)
 {
-    if (offset && (**p == '-' || **p == '+')) ++*p;
-    if (!number(p,0,24,2)) return false;
     if (!take(p,':')) return true;
     if (!number(p,0,59,2)) return false;
     return !take(p,':') || number(p,0,59,2);
+}
+
+static bool utc_offset(const char **p)
+{
+    if (**p == '-' || **p == '+') ++*p;
+    return number(p,0,24,2) && optional_minutes_seconds(p);
+}
+
+static bool transition_time(const char **p)
+{
+    return number(p,0,167,3) && optional_minutes_seconds(p);
 }
 
 static bool transition(const char **p)
@@ -56,16 +65,16 @@ static bool transition(const char **p)
         bool julian = take(p,'J');
         if (!number(p,julian ? 1 : 0,365,3)) return false;
     }
-    return !take(p,'/') || clock_value(p,false);
+    return !take(p,'/') || transition_time(p);
 }
 
 bool probe_valid_tz(const char *tz)
 {
     take(&tz,':');
-    if (!abbreviation(&tz) || !clock_value(&tz,true)) return false;
+    if (!abbreviation(&tz) || !utc_offset(&tz)) return false;
     if (!*tz) return true;
     if (!abbreviation(&tz)) return false;
-    if (*tz && *tz != ',' && !clock_value(&tz,true)) return false;
+    if (*tz && *tz != ',' && !utc_offset(&tz)) return false;
     // Omitted rules select Newlib's default DST dates. Otherwise require both.
     return !*tz || (take(&tz,',') && transition(&tz) &&
                     take(&tz,',') && transition(&tz) && !*tz);

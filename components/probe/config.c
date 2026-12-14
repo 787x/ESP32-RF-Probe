@@ -97,7 +97,11 @@ esp_err_t probe_schema_field(size_t index, probe_field_t *out)
     };
     if (f->offset == offsetof(probe_config_t,system.timezone)) out->format = "posix-tz";
     if (f->offset == offsetof(probe_config_t,region.country)) out->format = "iso-alpha2-or-00";
-    if (strstr(f->key,".country_ie")) out->format = "country-ie";
+    if (strstr(f->key,".country_ie")) {
+        // Empty is the unused-slot sentinel, not a selectable Country IE.
+        out->format = "country-ie";
+        out->min = out->max;
+    }
     if (f->width) out->initial.text = value;
     else memcpy(&out->initial.number,value,sizeof(uint32_t));
     return ESP_OK;

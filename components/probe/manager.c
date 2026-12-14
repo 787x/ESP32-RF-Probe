@@ -19,6 +19,16 @@ static bool loaded;
 // Only initialization runs before the mutex exists. All later updates hold it.
 static probe_config_state_t status = CONFIG_UNINITIALIZED;
 static esp_err_t load_error = ESP_ERR_INVALID_STATE;
+static probe_persistence_t persistence;
+
+probe_persistence_t probe_persistence_status(void)
+{
+    SemaphoreHandle_t mutex = lock;
+    if (mutex) xSemaphoreTake(mutex,portMAX_DELAY);
+    probe_persistence_t result = persistence;
+    if (mutex) xSemaphoreGive(mutex);
+    return result;
+}
 
 probe_config_state_t probe_config_status(esp_err_t *error)
 {
@@ -44,24 +54,42 @@ static esp_err_t set_status(probe_config_state_t state, esp_err_t error)
 
 static atomic_bool confirmed;
 
+static void adopt_locked(const probe_config_t *cfg)
+{
+    current = *cfg;
+    loaded = true;
+    set_status(CONFIG_READY,ESP_OK);
+    persistence = (probe_persistence_t){.synchronized = true};
+}
+
+static esp_err_t store_encoded_locked(void)
+{
+    esp_err_t err = nvs_set_str(handle,"snapshot",buffer);
+    return err == ESP_OK ? nvs_commit(handle) : err;
+}
+
 static esp_err_t write_locked(const probe_config_t *cfg)
 {
     esp_err_t err = probe_encode(cfg,buffer,sizeof(buffer));
-    if (err == ESP_OK) err = nvs_set_str(handle,"snapshot",buffer);
     if (err != ESP_OK) return err;
-    err = nvs_commit(handle);
-    // IDF 5.5 writes during set_str. A failed commit need not undo that write.
-    if (err != ESP_OK && loaded) {
+    err = store_encoded_locked();
+    if (err == ESP_OK) {
+        adopt_locked(cfg);
+        return ESP_OK;
+    }
+
+    // IDF writes in set_str. Only roll back a known prior snapshot. Preserve
+    // the original fault pair across failed attempts to recover unknown data.
+    if (loaded && persistence.synchronized) {
         esp_err_t rollback = probe_encode(&current,buffer,sizeof(buffer));
-        if (rollback == ESP_OK) rollback = nvs_set_str(handle,"snapshot",buffer);
-        if (rollback == ESP_OK) rollback = nvs_commit(handle);
+        if (rollback == ESP_OK) rollback = store_encoded_locked();
+        persistence = (probe_persistence_t){
+            .synchronized = rollback == ESP_OK, .save_error = err, .rollback_error = rollback
+        };
         if (rollback != ESP_OK)
             ESP_LOGE(PROBE_TAG,"snapshot rollback failed: %s",esp_err_to_name(rollback));
-    }
-    if (err == ESP_OK) {
-        current = *cfg;
-        loaded = true;
-        set_status(CONFIG_READY,ESP_OK);
+    } else if (persistence.save_error == ESP_OK) {
+        persistence.save_error = err;
     }
     return err;
 }
@@ -71,6 +99,7 @@ static esp_err_t load_snapshot(bool initialize)
     if (!lock || !handle) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(lock,portMAX_DELAY);
     loaded = false;
+    persistence.synchronized = false;
     size_t len = sizeof(buffer);
     esp_err_t err = nvs_get_str(handle,"snapshot",buffer,&len);
     if (initialize && err == ESP_ERR_NVS_NOT_FOUND) {
@@ -84,9 +113,7 @@ static esp_err_t load_snapshot(bool initialize)
         err = !len || strnlen(buffer,len) != len-1 ? ESP_ERR_INVALID_SIZE :
               probe_decode(buffer,&candidate);
         if (err == ESP_OK) {
-            current = candidate;
-            loaded = true;
-            set_status(CONFIG_READY,ESP_OK);
+            adopt_locked(&candidate);
         } else if (err == ESP_ERR_INVALID_VERSION) {
             set_status(CONFIG_SCHEMA_MISMATCH,err);
         } else if (err == ESP_ERR_NOT_SUPPORTED) {
