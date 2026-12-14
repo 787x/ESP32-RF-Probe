@@ -78,7 +78,7 @@ esp_err_t probe_schema_field(size_t index, probe_field_t *out)
         .name = f->key, .type = f->type, .unit = f->unit, .choices = f->choices,
         .min = f->min, .max = f->max,
         .step = f->offset == offsetof(probe_config_t,storage.quota_bytes) ? 4096 : 1,
-        .writable = !f->reserved && f->min != f->max,
+        .writable = !f->reserved && (f->type == FIELD_STRING || f->min != f->max),
         .implemented = !f->reserved
     };
     if (f->width) out->initial.text = value;

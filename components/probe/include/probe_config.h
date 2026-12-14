@@ -53,9 +53,11 @@ esp_err_t probe_schema_field(size_t index, probe_field_t *out);
 
 typedef enum {
     CONFIG_UNINITIALIZED, CONFIG_READY, CONFIG_INVALID, CONFIG_SCHEMA_MISMATCH,
-    CONFIG_NVS_INIT_FAILED, CONFIG_NVS_INCOMPATIBLE, CONFIG_IO_FAILED
+    CONFIG_NVS_INIT_FAILED, CONFIG_NVS_INCOMPATIBLE, CONFIG_IO_FAILED, CONFIG_UNSUPPORTED
 } probe_config_state_t;
 probe_config_state_t probe_config_state(void);
+// Returns state and its original load error from the same snapshot.
+probe_config_state_t probe_config_status(esp_err_t *error);
 
 probe_config_t probe_defaults(void);
 esp_err_t probe_validate(const probe_config_t *cfg);

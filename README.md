@@ -66,9 +66,11 @@ system.timezone=CST-8
 - 用 `probe_schema_count()` 和 `probe_schema_field(i, &field)` 枚举字段。结果复制到调用者提供的结构，字符串指针指向只读常量，无需释放。字符串默认值读 `initial.text`，其余读 `initial.number`。字符串范围按字节计，`choices` 用竖线分隔可选值，空指针表示未列举。数值提供 min、max、step 和可选 unit。跨字段约束仍由 `probe_validate` 检查，例如有效配置文件必须同时提供 SSID 和三字节 Country IE 前缀。
 - `implemented` 表示已实现该配置的处理，`writable` 表示允许修改。version 已实现且只读，预留参数两项均为假。保存启动意图或 Beacon 配置不代表服务可用。
 - `probe_info` 的 mode 记录启动选择。mode_valid 为假时 mode 只是回退值。STANDBY 和 MANUAL_IDLE 表示基础固件空闲。客户端检查 running 中的 network_management、commands、scanning、beacon_tx 判断实际活动，PR1 均为假。
-- hardware_error、config_error、queue_error、listener_error、timezone_error 和 boot_event_error 保留各阶段启动错误码。启动状态保留到重启。config_state 和 `probe_config_state()` 反映当前快照状态，恢复成功后变为 CONFIG_READY。
-- CONFIG_INVALID 表示快照损坏或不合法，CONFIG_SCHEMA_MISMATCH 表示配置版本不兼容。CONFIG_NVS_INIT_FAILED 和 CONFIG_NVS_INCOMPATIBLE 分别表示 NVS 初始化失败和 NVS 存储格式过新，CONFIG_IO_FAILED 表示配置存储访问或资源错误。普通 `probe_restore()` 只向已打开的命名空间写默认快照，未初始化返回 ESP_ERR_INVALID_STATE。初始化失败时保留分区，先备份再诊断，不提供自动擦除或降级转换。
+- hardware_error、boot_config_error、queue_error、listener_error、timezone_error 和 boot_event_error 保留各阶段启动错误码。启动状态保留到重启。config_state 和 config_error 是同一次查询的当前状态及原始错误码，也可通过 `probe_config_status(&error)` 获取。
+- CONFIG_UNSUPPORTED 表示配置合法但当前固件不支持，CONFIG_INVALID 表示快照损坏或不合法，CONFIG_SCHEMA_MISMATCH 表示配置版本不兼容。CONFIG_NVS_INIT_FAILED 和 CONFIG_NVS_INCOMPATIBLE 分别表示 NVS 初始化失败和 NVS 存储格式过新，CONFIG_IO_FAILED 表示配置存储访问或资源错误。普通 `probe_restore()` 只向已打开的命名空间写默认快照，未初始化返回 ESP_ERR_INVALID_STATE。初始化失败时保留分区，先备份再诊断，不提供自动擦除或降级转换。
 - FEATURE_WIFI_24 兼容旧 FEATURE_WIFI，FEATURE_WIFI_5 依据 C5 的 SOC_WIFI_SUPPORT_5G 单独判断。两者在 PR1 均为 CAP_NO_BUILD。PSRAM 初始化成功为 CAP_ON。在本项目封装内存方案下，初始化失败且 eFuse 确认无封装内存为 CAP_NO_HW，已装但不可用或无法确认时为 CAP_UNAVAILABLE。CAP_OFF 表示支持但关闭，例如日志等级低于 INFO 时的健康日志。
+
+只有初始化时发现快照不存在才创建默认值。运行时重载失败（包括快照消失）会立即停用旧快照，读取和导出返回 ESP_ERR_INVALID_STATE，配置能力暂不可用。即使本次启动已确认 RF Gate，失效期间仍返回需要确认。显式恢复、保存或重新加载有效快照后恢复 CONFIG_READY，继续沿用本次开机的确认状态。单独保存失败保留原有效运行配置。
 
 ## 实机回归
 

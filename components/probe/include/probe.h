@@ -37,6 +37,7 @@ typedef struct {
     probe_state_t state;
     esp_err_t config_error, hardware_error;
     esp_err_t queue_error, listener_error, timezone_error, boot_event_error;
+    esp_err_t boot_config_error;  // Preserved even after a successful recovery.
 } probe_info_t;
 
 typedef void (*probe_listener_t)(probe_event_t event);

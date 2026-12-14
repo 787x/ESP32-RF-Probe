@@ -39,8 +39,21 @@ void test_nvs_init_errors(void)
     injected_error = ESP_OK;
 }
 
+esp_err_t __real_nvs_get_str(nvs_handle_t ns, const char *key, char *out, size_t *len);
+esp_err_t __wrap_nvs_get_str(nvs_handle_t ns, const char *key, char *out, size_t *len)
+{
+    if (injected_error && !strcmp(key,"snapshot")) return injected_error;
+    return __real_nvs_get_str(ns,key,out,len);
+}
+
 static void test_schema(void)
 {
+    static const struct { const char *name; bool writable, implemented; } expected_fields[] = {
+        {"version",false,true}, {"system.name",true,true}, {"system.timezone",true,true},
+        {"region.country",true,true}, {"system.health_s",true,true},
+        {"wifi_monitor.enabled",false,false}, {"ieee802154.channel",false,false}
+    };
+    size_t checked = 0;
     probe_field_t field;
     probe_config_t defaults = probe_defaults();
     CHECK(probe_encode(&defaults,text,sizeof(text)) == ESP_OK);
@@ -56,28 +69,68 @@ static void test_schema(void)
         }
         CHECK(!strncmp(line,expected,strlen(expected)));
         line += strlen(expected);
-        if (!strcmp(field.name,"version")) CHECK(!field.writable && field.implemented);
+        for (size_t j = 0; j < sizeof(expected_fields)/sizeof(expected_fields[0]); ++j) {
+            if (strcmp(field.name,expected_fields[j].name)) continue;
+            CHECK(field.writable == expected_fields[j].writable);
+            CHECK(field.implemented == expected_fields[j].implemented);
+            ++checked;
+        }
+        if (!strcmp(field.name,"region.country"))
+            CHECK(field.type == FIELD_STRING && field.min == 2 && field.max == 2 &&
+                  !strcmp(field.choices,"00|CN|US|JP"));
         if (!strcmp(field.name,"system.health_s"))
             CHECK(field.writable && field.implemented && !strcmp(field.unit,"s"));
         if (!strcmp(field.name,"wifi_monitor.enabled"))
             CHECK(!field.writable && !field.implemented && field.type == FIELD_BOOL);
     }
+    CHECK(checked == sizeof(expected_fields)/sizeof(expected_fields[0]));
     CHECK(!*line && probe_schema_field(probe_schema_count(),&field) == ESP_ERR_INVALID_ARG);
 }
 
-static void test_invalid_snapshot(void)
+static void test_failed_reload(void)
 {
+    static const struct {
+        const char *snapshot;
+        esp_err_t error;
+        probe_config_state_t state;
+    } cases[] = {
+        {"version=2\nsystem.mode=99", ESP_ERR_INVALID_ARG, CONFIG_INVALID},
+        {"version=2\ntransport.usb=1", ESP_ERR_NOT_SUPPORTED, CONFIG_UNSUPPORTED},
+        {"version=3", ESP_ERR_INVALID_VERSION, CONFIG_SCHEMA_MISMATCH},
+        {"version=2", ESP_ERR_NVS_INVALID_HANDLE, CONFIG_IO_FAILED},
+        {"version=2", ESP_ERR_NVS_NOT_FOUND, CONFIG_IO_FAILED}
+    };
     nvs_handle_t ns;
+    probe_config_t cfg;
+    probe_info_t info;
     CHECK(nvs_open("probe_test",NVS_READWRITE,&ns) == ESP_OK);
-    CHECK(nvs_set_str(ns,"snapshot","version=2\nsystem.mode=99") == ESP_OK);
-    CHECK(nvs_commit(ns) == ESP_OK);
-    CHECK(probe_load() == ESP_ERR_INVALID_ARG && probe_config_state() == CONFIG_INVALID);
-    CHECK(probe_capability(FEATURE_CONFIG) == CAP_UNAVAILABLE);
-    size_t size = sizeof(text);
-    CHECK(nvs_get_str(ns,"snapshot",text,&size) == ESP_OK && strstr(text,"mode=99"));
+    CHECK(probe_load() == ESP_OK && probe_gate_required());
+    probe_gate_confirm();
+    for (size_t i = 0; i < sizeof(cases)/sizeof(cases[0]); ++i) {
+        CHECK(probe_get(&cfg) == ESP_OK && !probe_gate_required());
+        CHECK(nvs_set_str(ns,"snapshot",cases[i].snapshot) == ESP_OK);
+        CHECK(nvs_commit(ns) == ESP_OK);
+        if (cases[i].state == CONFIG_IO_FAILED) injected_error = cases[i].error;
+        esp_err_t result = probe_load();
+        injected_error = ESP_OK;
+        CHECK(result == cases[i].error && probe_config_state() == cases[i].state);
+        CHECK(probe_info(&info) == ESP_OK && info.config_state == cases[i].state);
+        CHECK(info.config_error == result && info.boot_config_error == ESP_OK);
+        CHECK(probe_capability(FEATURE_CONFIG) == CAP_UNAVAILABLE);
+        CHECK(probe_get(&cfg) == ESP_ERR_INVALID_STATE && probe_gate_required());
+        CHECK(probe_export(text,sizeof(text)) == ESP_ERR_INVALID_STATE);
+        size_t size = sizeof(text);
+        CHECK(nvs_get_str(ns,"snapshot",text,&size) == ESP_OK);
+        CHECK(size == strlen(cases[i].snapshot)+1 && !strcmp(text,cases[i].snapshot));
+        CHECK(probe_restore() == ESP_OK && probe_config_state() == CONFIG_READY);
+        CHECK(probe_get(&cfg) == ESP_OK && cfg.beacon_test.rf_gate == 1);
+        CHECK(probe_info(&info) == ESP_OK && info.config_error == ESP_OK);
+        CHECK(probe_capability(FEATURE_CONFIG) == CAP_ON && probe_dispatch(0));
+    }
     nvs_close(ns);
-    CHECK(probe_restore() == ESP_OK && probe_config_state() == CONFIG_READY);
-    CHECK(probe_dispatch(0));
+    cfg.transport.usb = 1;
+    CHECK(probe_save(&cfg) == ESP_ERR_NOT_SUPPORTED);
+    CHECK(probe_get(&cfg) == ESP_OK && !cfg.transport.usb && !probe_gate_required());
 }
 
 void run_tests(void)
@@ -144,6 +197,6 @@ void run_tests(void)
         vTaskDelay(pdMS_TO_TICKS(1800));
         esp_restart();
     }
-    test_invalid_snapshot();
+    test_failed_reload();
     ESP_LOGI("test","ALL PASS");
 }

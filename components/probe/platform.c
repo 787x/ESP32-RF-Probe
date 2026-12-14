@@ -114,6 +114,7 @@ esp_err_t probe_start(void)
     probe_config_t cfg = probe_defaults();
     if (boot.config_error == ESP_OK) boot.config_error = probe_get(&cfg);
     boot.mode = cfg.system.mode;
+    boot.boot_config_error = boot.config_error;
     boot.mode_valid = boot.config_error == ESP_OK;
     events = xQueueCreate(16,sizeof(probe_event_t));
     if (!events) boot.queue_error = ESP_ERR_NO_MEM;
@@ -146,7 +147,7 @@ esp_err_t probe_info(probe_info_t *out)
     if (!out) return ESP_ERR_INVALID_ARG;
     if (boot.state == INITIALIZING) return ESP_ERR_INVALID_STATE;
     *out = boot;
-    out->config_state = probe_config_state();
+    out->config_state = probe_config_status(&out->config_error);
     const uint32_t internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
     out->internal_free = heap_caps_get_free_size(internal);
     out->internal_min = heap_caps_get_minimum_free_size(internal);
