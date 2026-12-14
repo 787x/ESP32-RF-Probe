@@ -1,0 +1,5 @@
+idf_component_register(SRCS "main.c" REQUIRES probe)
+if(PROBE_TEST)
+    target_sources(${COMPONENT_LIB} PRIVATE ../tests/device.c)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PROBE_TEST)
+endif()
