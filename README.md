@@ -112,4 +112,4 @@ idf.py -B build-test -p COM6 flash monitor
 
 测试版使用链接器包装模拟 NVS 无空闲页、版本过新、快照缺失、读取错误、写入和提交失败，正式版不链接该包装。测试通过指定调用次数，在首次或回滚阶段模拟 API 返回错误。被拦截的 set_str 调用不会进入底层写入，commit 错误为合成故障。测试重新打开 NVS 核对未拦截写入的实际结果；未模拟 writeItem 内部部分写入、Flash 驱动故障、写入期间复位或掉电，不能证明掉电原子性。测试会故意在测试命名空间写入一份非法配置，验证未被自动覆盖后显式恢复。断言失败时串口打印 TEST FAIL 和行号并暂停测试任务。用 `python tests/check_device.py capture.log` 检查一次完整串口记录，失败、缺失阶段或顺序异常均返回非零退出码。用 `python tests/check_layout.py build-test` 核对六个分区的类型、子类型、起始地址和容量。
 
-测试写入独立命名空间 probe_test，正常从默认值开始，自动软件重启两次。检查 PASS mode 0、2、4 和 ALL PASS，结束时恢复测试默认值。覆盖 NVS、版本迁移、非法输入、事件、能力、内存、启动和 RF Gate。中途复位可能从已保存阶段继续。测试完成后使用上方 OFF 构建并重新烧录正式版。测试开关保存在 CMake 缓存，建议隔离构建目录。主机检查脚本读取实际生成的分区二进制与应用大小。软件复位不能替代物理断电、写入期间掉电、长期运行或 OTA 切换验证。
+完整步骤和证据见 [PR1 验证记录](docs/PR1_VALIDATION.md)。测试仅使用 probe_test，首次故障恢复后和模式 0、2 后分别软件重启。ALL PASS 后保存非默认配置并等待 POWER_CYCLE_REQUIRED。此时才完全断电再接电。用 `python tests/check_device.py before.log after.log` 核对两份日志，人工确认另记。测试固件清理检查点后下一次启动会重新测试。最后切回正式构建，注意隔离 CMake 缓存。
