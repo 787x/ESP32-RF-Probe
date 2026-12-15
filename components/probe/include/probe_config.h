@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "esp_err.h"
 
-#define PROBE_SCHEMA 2
+#define PROBE_SCHEMA 3
 #define PROBE_TEXT_MAX 3072
 #define PROBE_HISTORY_BYTES 0x7e0000
 #define PROBE_PROFILES 2
@@ -24,10 +24,18 @@ typedef struct {
         uint32_t mode, log_level, health_s;
     } system;
     struct { char country[3]; } region;
-    struct { uint32_t enabled, band24, band5, dwell_ms, management; } wifi_monitor;
-    struct { uint32_t enabled, interval_ms, window_ms, deduplicate; } ble_monitor;
-    struct { uint32_t enabled, channel, energy; } ieee802154;
-    struct { uint32_t policy, stats_s, scan_s, task_count; } scheduler;
+    struct { uint32_t enabled, band24, band5, dwell_ms, management, control, data, subtypes,
+        rssi_floor, csi, csi_hz, deduplicate, scan_s;
+        char channels[97], ssids[66], bssids[52]; } wifi_monitor;
+    struct { uint32_t enabled, interval_ms, window_ms, deduplicate, controller_dedup,
+        scan_duration_ms, active_scan, extended_scan, rssi_floor, records, scan_s;
+        char addresses[52], uuids[66], manufacturers[20]; } ble_monitor;
+    struct { uint32_t enabled, channel, energy, receive_enabled, ed_us, dwell_ms,
+        rssi_floor, frame_types, scan_s, ed_s;
+        char channels[48], ed_channels[48], pans[20], addresses[34]; } ieee802154;
+    struct { uint32_t policy, stats_s, scan_s, task_count, slice_ms, max_wait_ms,
+        wifi_weight, ble_weight, ieee_weight; } scheduler;
+    struct { uint32_t address; } privacy;
     struct {
         uint32_t enabled, mode, batch_s, quota_bytes, retention_days, overflow, compression;
     } storage;

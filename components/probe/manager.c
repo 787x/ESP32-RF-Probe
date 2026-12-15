@@ -1,4 +1,5 @@
 #include "probe.h"
+#include "monitor_internal.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "nvs_flash.h"
@@ -73,6 +74,9 @@ static esp_err_t write_locked(const probe_config_t *cfg)
     esp_err_t err = probe_encode(cfg,buffer,sizeof(buffer));
     if (err != ESP_OK) return err;
     err = store_encoded_locked();
+    // Keep clients on the previous snapshot until both the SDK and NVS agree.
+    // The radio worker never enters the configuration manager.
+    if (!err) err = monitor_commit_locked(cfg);
     if (err == ESP_OK) {
         adopt_locked(cfg);
         return ESP_OK;
@@ -119,6 +123,7 @@ static esp_err_t load_snapshot(bool initialize)
         probe_config_t candidate;
         err = !len || strnlen(buffer,len) != len-1 ? ESP_ERR_INVALID_SIZE :
               probe_decode(buffer,&candidate);
+        if (!err) err = monitor_commit_locked(&candidate);
         if (err == ESP_OK) {
             adopt_locked(&candidate);
         } else if (err == ESP_ERR_INVALID_VERSION) {
@@ -132,6 +137,20 @@ static esp_err_t load_snapshot(bool initialize)
         bool malformed = err == ESP_ERR_NVS_TYPE_MISMATCH || err == ESP_ERR_NVS_INVALID_LENGTH;
         set_status(malformed ? CONFIG_INVALID : CONFIG_IO_FAILED,err);
     }
+    if (err && !initialize) {
+        esp_err_t stop = monitor_commit_locked(NULL);
+        if (stop) ESP_LOGE(PROBE_TAG,"monitor shutdown failed: %s",esp_err_to_name(stop));
+    }
+    xSemaphoreGive(lock);
+    return err;
+}
+
+esp_err_t monitor_start(unsigned mask)
+{
+    if (!mask || (mask & ~MON_ALL)) return ESP_ERR_INVALID_ARG;
+    if (!lock) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(lock,portMAX_DELAY);
+    esp_err_t err = loaded ? monitor_start_locked(&current,mask) : ESP_ERR_INVALID_STATE;
     xSemaphoreGive(lock);
     return err;
 }

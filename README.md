@@ -1,21 +1,25 @@
-# ESP32-C5 RF Probe · PR1
+# ESP32-C5 RF Probe · PR2
 
-固件 0.1.0，ESP-IDF v5.5.4。当前只有基础服务。启动后通过 USB Serial/JTAG 输出诊断，未提供控制台命令、网络管理、扫描、历史写入或射频发射。
+固件 0.2.0，ESP-IDF v5.5.4。ESP32-C5 以互斥时间片执行双频 Wi-Fi 被动监听、可选 CSI、NimBLE 广播扫描、IEEE 802.15.4 混杂接收和能量检测。多个 C 调用方可独立读取实时事件和统计。默认不开启监测。当前没有控制台命令、历史写入、网络管理、OTA 或 Beacon 发射服务。
+
+- [无线架构、配置表和示例](docs/PR2_ARCHITECTURE.md)
+- [构建、实机验证及限制](docs/PR2_VALIDATION.md)
+- [PR1 基线记录](docs/PR1_VALIDATION.md)
 
 ## 构建和烧录
 
 安装 ESP-IDF v5.5.4 的 esp32c5 工具和 Python 环境，打开已执行 export 的 ESP-IDF 终端。使用全新工作区，或检查本地 sdkconfig 是否覆盖默认值。根 CMake 固定 esp32c5，使用最小组件集。
 
 ```sh
-idf.py -DPROBE_TEST=OFF build
-idf.py size
-python tests/check_layout.py
-idf.py -p COM6 flash monitor
+idf.py -B build-pr2 -DSDKCONFIG=build-pr2/sdkconfig -DPROBE_TEST=OFF build
+idf.py -B build-pr2 size
+python tests/check_layout.py build-pr2
+idf.py -B build-pr2 -p COM6 flash monitor
 ```
 
 COM6 是本次实测端口，请按实际连接替换。使用原生 USB Serial/JTAG，串口监视器可用 Ctrl+] 退出。不同板卡的 UART 桥不一定连到该接口。首次从其他分区布局迁入前先备份所有 Flash，确认目标容量及数据迁移方案。若旧数据占用新 NVS 区，在确认可以丢弃后才擦除 0x9000 起的 0x14000 字节。正常升级不要擦除 NVS。完整 flash 会重写 OTA 元数据，PR1 从 ota_0 启动。
 
-本次 esptool 识别 ESP32-C5HR8 v1.2、48 MHz 晶振、外置 16 MiB Flash、封装内 8 MiB PSRAM。无法仅凭芯片 ID 确定模组丝印、天线或开发板原理图。C5 的 Kconfig.spiram 仅列出 Quad，选用 40 MHz、自检、显式 MALLOC_CAP_SPIRAM 分配。Flash 使用 DIO 80 MHz。采用 IDF 默认单核 240 MHz、FreeRTOS 100 Hz、主任务栈 8192 B。缺少 PSRAM 时允许继续诊断，硬件检查将报告降级。Bootloader 无法引导的小容量 Flash 不能依赖应用层检查兜底。
+本次 esptool 识别 ESP32-C5HR8 v1.2、48 MHz 晶振、外置 16 MiB Flash、封装内 8 MiB PSRAM。无法仅凭芯片 ID 确定模组丝印、天线或开发板原理图。C5 的 Kconfig.spiram 仅列出 Quad，选用 40 MHz、自检、显式 MALLOC_CAP_SPIRAM 分配。Flash 使用 DIO 80 MHz。采用 IDF 默认单核 240 MHz、FreeRTOS 100 Hz、主任务栈 16384 B（含测试快照和诊断结构）。缺少 PSRAM 时允许继续诊断，硬件检查将报告降级。Bootloader 无法引导的小容量 Flash 不能依赖应用层检查兜底。
 
 ## 16 MiB 分区
 
@@ -34,38 +38,42 @@ COM6 是本次实测端口，请按实际连接替换。使用原生 USB Serial/
 
 ## 配置与启动
 
-公共头文件位于 components/probe/include。应用仅调用一次 probe_start，依次检测硬件、加载配置、建立事件队列、设置时区与日志、选择模式。probe_info 报告本次启动快照和实时资源，stack_free 是调用任务的历史最小剩余栈字节数，chip.revision 以主版本乘 100 加次版本表示。probe_capability 区分开启、关闭、硬件缺失、未编入、暂不可用。健康日志可因日志等级关闭。驱动未初始化，不依据配置推断无线运行状态。
+公共头文件位于 components/probe/include。应用仅调用一次 probe_start，依次检测硬件、加载配置、建立事件队列、设置时区与日志、选择模式。probe_info 报告本次启动快照和实时资源，stack_free 是调用任务的历史最小剩余栈字节数，chip.revision 以主版本乘 100 加次版本表示。probe_capability 区分开启、关闭、硬件缺失、未编入、暂不可用。健康日志可因日志等级关闭。通过 running 和 monitor 查询当前活动。驱动按需初始化，空闲时可保留已分配的资源。
 
 |system.mode|行为|
 |---|---|
 |0 NETWORK_STANDBY|默认 STANDBY，管理服务未实现|
-|1 MONITOR_AUTO|MODE_UNAVAILABLE|
-|2 MANUAL|MANUAL_IDLE|
+|1 MONITOR_AUTO|启动已启用的监测项。无可用配置或初始化失败时降级并返回错误|
+|2 MANUAL|MANUAL_IDLE，创建管理器，等待 monitor_start|
 |3 SCHEDULED|MODE_UNAVAILABLE|
 |4 BEACON_AUTO|MODE_UNAVAILABLE|
 
-状态值依次为 INITIALIZING=0、STANDBY=1、MANUAL_IDLE=2、MODE_UNAVAILABLE=3、DEGRADED=4。硬件或配置错误时保留错误码和诊断，不自动擦除损坏或高版本 NVS。
+状态值依次为 INITIALIZING=0、STANDBY=1、MANUAL_IDLE=2、MODE_UNAVAILABLE=3、DEGRADED=4、MONITOR_READY=5。硬件或配置错误时保留错误码和诊断，不自动擦除损坏或高版本 NVS。
 
 - probe_get 复制完整快照，调用者修改副本后用 probe_validate 和 probe_save。保存使用互斥锁和一个 NVS 字符串 probe/snapshot，先验证，提交成功再替换内存快照。并发完整写入以最后一次成功为准。probe_load 重新读取，probe_restore 写回默认值。启动策略、日志等级、时区和健康周期在下次重启统一生效。配置读取和 RF Gate 查询立即使用最新提交值。
-- probe_export / probe_import 使用 NUL 结尾、LF 分行的 key=value 文本，最大 3072 字节含终止符。导入是整份替换，缺失可选字段回到默认值。version 必填，v1 不含 system.health_s，加载迁移到 v2，下次保存落盘。拒绝未知键、重复键和未知版本。数值为无符号十进制，开关用 0 或 1。仅导出 config.c 字段表列出的非敏感信息。probe_encode / probe_decode 可离线校验。
-- system.name 为 1–32 字节。日志等级 0–4，默认 3。健康周期 5–3600 秒，默认 60。当前禁止改变无线信道等预留参数。各组默认值和范围见 probe_defaults 与 fields，FUTURE 和 FLAG 仅接受默认值，合法但未实现的变更返回 ESP_ERR_NOT_SUPPORTED。
+- probe_export / probe_import 使用 NUL 结尾、LF 分行的 key=value 文本，最大 3072 字节含终止符。导入是整份替换，缺失可选字段回到默认值。version 必填，v1 不含 system.health_s，先补 v2 默认值，再与 v2 一起迁移到 v3，下次保存落盘。拒绝未知键、重复键和未知版本。数值为无符号十进制，开关用 0 或 1。仅导出 config.c 字段表列出的非敏感信息。probe_encode / probe_decode 可离线校验。
+- system.name 为 1–32 字节。日志等级 0–4，默认 3。健康周期 5–3600 秒，默认 60。无线参数已开放，scheduler.task_count 仍为预留参数。各组默认值和范围见 probe_defaults 与 fields，FUTURE 和 FLAG 仅接受默认值，合法但未实现的变更返回 ESP_ERR_NOT_SUPPORTED。
 - beacon_test.enabled 固定关闭，auto_start 默认 0，rf_gate 默认 1。probe_gate_required 查询是否还需本次确认，probe_gate_confirm 只在 RAM 标记确认。关闭 Gate 跨重启保留，无额外解锁。count 为 0–2，每个 profiles[0] 或 profiles[1] 独立保存 ssid（1–32 字节）和 country_ie（三字节国家与环境前缀，如 JP 加空格、CNI、USO）。不含信道三元组，完整帧留到 PR5。此字段不写入设备监管区域。
 - probe_subscribe 在主任务分发前注册，最多 6 个监听器。任务上下文调用 probe_publish，16 项队列满时返回 ESP_ERR_TIMEOUT 并累计丢弃数。主任务 probe_dispatch 同步调用监听器，监听器应快速返回。配置已提交后通知失败不撤销提交。probe_record_meta_t 是内存元数据，不直接用作磁盘布局。
 
 最小导入示例（恢复其余默认值）：
 
 ```ini
-version=2
+version=3
 system.name=lab-c5
 system.mode=2
 system.timezone=CST-8
 ```
 
+### 启动监测
+
+用 probe_get 读取配置副本，设置 wifi_monitor.enabled、band24、band5 和 management 为 1，按需启用 ble_monitor.enabled、ieee802154.enabled 和对应的 receive_enabled 或 energy。调用 monitor_apply 保存整份快照。monitor_init 后可先 monitor_subscribe 再 monitor_start(MON_ALL)。需要重启后自动运行时保存 system.mode=1。空信道列表使用默认选台策略，BLE 默认被动，CSI 默认关闭。当前通过固件内 C API 配置，完整示例见架构文档。
+
 ## 区域、Country IE 与时区
 
 `region.country` 默认 `00`（未指定），也接受全部 249 个正式分配的 ISO 3166-1 alpha-2 大写 ASCII 码。Schema 的 `choices` 包含默认值和完整国家码表。列表依据 [ISO 国家码数据集](https://github.com/datasets/country-list) 整理，可与 [IBAN 国家码表](https://www.iban.com/country-codes) 交叉核对。更新时只需维护 config.c 的 countries 和对应数量检查。
 
-每个使用中的配置文件独立设置 `country_ie`。Schema 的 `format="country-ie"`、`min=max=3` 表示固定三个 ASCII 数据字节，不计末尾 NUL。`choices=NULL` 表示由客户端组合两个选择器，避免枚举全部组合。前两字节复用 `region.country` 的 `choices` 并排除 `00`，第三字节为空格（不指定）、`I`（室内）或 `O`（室外）。例如 `GBI`、`AUO` 和 `DE `。最后一个示例末尾的 ASCII 空格必须保留，编辑器或客户端不要 trim。未使用的槽位保持空字符串。修改设备区域或任一配置文件不会联动其他字段。设备区域是用户偏好，Country IE 是测试帧数据。实际信道、频段及发射权限还要由硬件、驱动与适用法规决定。PR1 不启动无线操作。
+每个使用中的配置文件独立设置 `country_ie`。Schema 的 `format="country-ie"`、`min=max=3` 表示固定三个 ASCII 数据字节，不计末尾 NUL。`choices=NULL` 表示由客户端组合两个选择器，避免枚举全部组合。前两字节复用 `region.country` 的 `choices` 并排除 `00`，第三字节为空格（不指定）、`I`（室内）或 `O`（室外）。例如 `GBI`、`AUO` 和 `DE `。最后一个示例末尾的 ASCII 空格必须保留，编辑器或客户端不要 trim。未使用的槽位保持空字符串。修改设备区域或任一配置文件不会联动其他字段。设备区域是用户偏好，Country IE 是测试帧数据。实际信道、频段及发射权限还要由硬件、驱动与适用法规决定。启用 Wi-Fi 后仅接受 v5.5.4 驱动支持的国家码。00 映射为 SDK 世界安全区域 01，额外限制候选集为 1–11 和 36、40、44、48，并继续执行驱动检查。
 
 `system.timezone` 是 4–63 字节的 POSIX TZ 文本，64 字节缓冲区包含 NUL。Schema 的 `choices` 为空，`format` 为 `posix-tz`。保存后下次启动应用。偏移量表示从本地时间换算到 UTC 要加的时间，符号与常见 UTC 偏移相反。
 
@@ -76,16 +84,16 @@ system.timezone=CST-8
 | `MST7` | 全年 UTC−7 |
 | `EST5EDT,M3.2.0/2,M11.1.0/2` | 冬季 UTC−5，夏季 UTC−4，3 月第二个星期日和 11 月第一个星期日当地 02 时切换 |
 
-按本工具链的 [Newlib tzset 实现](https://github.com/espressif/newlib-esp32/blob/9a0d3915/newlib/libc/time/tzset_r.c) 校验标准名和偏移，可追加夏令时名、可选偏移及一对逗号分隔的切换规则。名称限 3–10 个 ASCII 字母，尖括号内还可含数字和正负号。偏移可带正负号，时、分、秒范围分别为 0–24、0–59、0–59。规则支持 `Mm.w.d`（月 1–12、周 1–5、星期 0–6）、`J1` 至 `J365`（忽略闰日）或 0–365（含闰日），可附无符号的 `/时:分:秒`，小时 0–167（最多三位），分钟和秒各 0–59，分秒可省略。切换时间从规则日期的当地午夜算起，例如 `M3.2.0/25` 表示 3 月第二个星期日次日 01:00。UTC 偏移的小时仍限 0–24。指定夏令时名但省略两条规则时沿用 Newlib 默认切换日期。不支持 IANA 地名。仍使用 v2 文本快照，旧时区值和 v1 迁移保持兼容，无须重置 NVS。
+按本工具链的 [Newlib tzset 实现](https://github.com/espressif/newlib-esp32/blob/9a0d3915/newlib/libc/time/tzset_r.c) 校验标准名和偏移，可追加夏令时名、可选偏移及一对逗号分隔的切换规则。名称限 3–10 个 ASCII 字母，尖括号内还可含数字和正负号。偏移可带正负号，时、分、秒范围分别为 0–24、0–59、0–59。规则支持 `Mm.w.d`（月 1–12、周 1–5、星期 0–6）、`J1` 至 `J365`（忽略闰日）或 0–365（含闰日），可附无符号的 `/时:分:秒`，小时 0–167（最多三位），分钟和秒各 0–59，分秒可省略。切换时间从规则日期的当地午夜算起，例如 `M3.2.0/25` 表示 3 月第二个星期日次日 01:00。UTC 偏移的小时仍限 0–24。指定夏令时名但省略两条规则时沿用 Newlib 默认切换日期。不支持 IANA 地名。v3 兼容既有时区值，无须重置 NVS。
 
 ## Schema、启动诊断与恢复
 
 - 用 `probe_schema_count()` 和 `probe_schema_field(i, &field)` 枚举字段。结果复制到调用者提供的结构，字符串指针指向只读常量，无需释放。字符串默认值读 `initial.text`，其余读 `initial.number`。字符串范围按字节计，`choices` 用竖线分隔可选值，空指针表示未列举。数值提供 min、max、step 和可选 unit。跨字段约束仍由 `probe_validate` 检查，例如有效配置文件必须同时提供 SSID 和三字节 Country IE 前缀。
 - `implemented` 表示已实现该配置的处理，`writable` 表示允许修改。version 已实现且只读，预留参数两项均为假。保存启动意图或 Beacon 配置不代表服务可用。
-- `probe_info` 的 mode 记录启动选择。mode_valid 为假时 mode 只是回退值。STANDBY 和 MANUAL_IDLE 表示基础固件空闲。客户端检查 running 中的 network_management、commands、scanning、beacon_tx 判断实际活动，PR1 均为假。
+- `probe_info` 的 mode 记录启动选择。mode_valid 为假时 mode 只是回退值。STANDBY 和 MANUAL_IDLE 表示基础固件空闲。客户端检查 running 中的 network_management、commands、scanning、beacon_tx 判断实际活动，细分活动见 running.wifi、ble、ieee802154 和 monitor.owner。
 - hardware_error、boot_config_error、queue_error、listener_error、timezone_error 和 boot_event_error 保留各阶段启动错误码。启动状态保留到重启。config_state 和 config_error 是同一次查询的当前状态及原始错误码，也可通过 `probe_config_status(&error)` 获取。
 - CONFIG_MISSING 表示运行时重载找不到 snapshot，保留 ESP_ERR_NVS_NOT_FOUND，不会自动重建。CONFIG_UNSUPPORTED 表示配置合法但当前固件不支持，CONFIG_INVALID 表示快照损坏或不合法，CONFIG_SCHEMA_MISMATCH 表示配置版本不兼容。CONFIG_NVS_INIT_FAILED 和 CONFIG_NVS_INCOMPATIBLE 分别表示 NVS 初始化失败和 NVS 存储格式过新，CONFIG_IO_FAILED 表示配置存储访问或资源错误。普通 `probe_restore()` 只向已打开的命名空间写默认快照，未初始化返回 ESP_ERR_INVALID_STATE。初始化失败时保留分区，先备份再诊断，不提供自动擦除或降级转换。
-- FEATURE_WIFI_24 兼容旧 FEATURE_WIFI，FEATURE_WIFI_5 依据 C5 的 SOC_WIFI_SUPPORT_5G 单独判断。两者在 PR1 均为 CAP_NO_BUILD。PSRAM 初始化成功为 CAP_ON。在本项目封装内存方案下，初始化失败且 eFuse 确认无封装内存为 CAP_NO_HW，已装但不可用或无法确认时为 CAP_UNAVAILABLE。CAP_OFF 表示支持但关闭，例如日志等级低于 INFO 时的健康日志。
+- FEATURE_WIFI_24 兼容旧 FEATURE_WIFI，FEATURE_WIFI_5 依据 C5 的 SOC_WIFI_SUPPORT_5G 单独判断。两者默认均为 CAP_OFF。FEATURE_CSI、FEATURE_EXT_SCAN 和 FEATURE_ED 独立查询。PSRAM 初始化成功为 CAP_ON。在本项目封装内存方案下，初始化失败且 eFuse 确认无封装内存为 CAP_NO_HW，已装但不可用或无法确认时为 CAP_UNAVAILABLE。CAP_OFF 表示支持但关闭，例如日志等级低于 INFO 时的健康日志。
 
 只有初始化时发现快照不存在才创建默认值。运行时重载失败（包括快照消失）会立即停用旧快照，读取和导出返回 ESP_ERR_INVALID_STATE，配置能力暂不可用。即使本次启动已确认 RF Gate，失效期间仍返回需要确认。显式恢复、保存或重新加载有效快照后恢复 CONFIG_READY，继续沿用本次开机的确认状态。单独保存失败保留原有效运行配置、确认状态和 RF Gate 行为，不发送 CONFIG_SAVED。
 
@@ -106,10 +114,11 @@ ESP-IDF v5.5.4 的 `nvs_set_str()` 在调用期间执行底层 `writeItem()`。�
 ## 实机回归
 
 ```sh
-idf.py -B build-test -DPROBE_TEST=ON build
-idf.py -B build-test -p COM6 flash monitor
+idf.py -B build-pr2-test -DSDKCONFIG=build-pr2-test/sdkconfig -DPROBE_TEST=ON -DPROBE_SOAK=OFF build
+idf.py -B build-pr2-test -p COM6 flash monitor
+python tests/check_monitor.py capture.log
 ```
 
-测试版使用链接器包装模拟 NVS 无空闲页、版本过新、快照缺失、读取错误、写入和提交失败，正式版不链接该包装。测试通过指定调用次数，在首次或回滚阶段模拟 API 返回错误。被拦截的 set_str 调用不会进入底层写入，commit 错误为合成故障。测试重新打开 NVS 核对未拦截写入的实际结果；未模拟 writeItem 内部部分写入、Flash 驱动故障、写入期间复位或掉电，不能证明掉电原子性。测试会故意在测试命名空间写入一份非法配置，验证未被自动覆盖后显式恢复。断言失败时串口打印 TEST FAIL 和行号并暂停测试任务。用 `python tests/check_device.py capture.log` 检查一次完整串口记录，失败、缺失阶段或顺序异常均返回非零退出码。用 `python tests/check_layout.py build-test` 核对六个分区的类型、子类型、起始地址和容量。
+测试版使用链接器包装模拟 NVS 无空闲页、版本过新、快照缺失、读取错误、写入和提交失败，正式版不链接该包装。测试通过指定调用次数，在首次或回滚阶段模拟 API 返回错误。被拦截的 set_str 调用不会进入底层写入，commit 错误为合成故障。测试重新打开 NVS 核对未拦截写入的实际结果；未模拟 writeItem 内部部分写入、Flash 驱动故障、写入期间复位或掉电，不能证明掉电原子性。测试会故意在测试命名空间写入一份非法配置，验证未被自动覆盖后显式恢复。断言失败时串口打印 TEST FAIL 和行号并暂停测试任务。用 `python tests/check_device.py capture.log` 检查一次完整串口记录，失败、缺失阶段或顺序异常均返回非零退出码。用 `python tests/check_layout.py build-pr2-test` 核对六个分区的类型、子类型、起始地址和容量。
 
-完整步骤和证据见 [PR1 验证记录](docs/PR1_VALIDATION.md)。测试仅使用 probe_test，首次故障恢复后和模式 0、2 后分别软件重启。ALL PASS 后保存非默认配置并等待 POWER_CYCLE_REQUIRED。此时才完全断电再接电。用 `python tests/check_device.py before.log after.log` 核对两份日志，人工确认另记。测试固件清理检查点后下一次启动会重新测试。最后切回正式构建，注意隔离 CMake 缓存。
+配置测试使用 probe_test。首次故障恢复后和模式 0、2 后分别软件重启，模式 4 的恢复测试后再次重启进模式 1。测试固件会自动开启被动监测。短测为 12 秒，长测使用 -DPROBE_SOAK=ON，持续 1810 秒。ALL PASS 后保存非默认配置并等待 POWER_CYCLE_REQUIRED。此时才完全断电再接电。用 `python tests/check_device.py before.log after.log` 核对两份日志，人工确认另记。测试固件清理检查点后下一次启动会重新测试。最后切回正式构建，注意隔离 CMake 缓存。

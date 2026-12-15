@@ -1,0 +1,5 @@
+[mapping:probe_rx_release]
+archive: libieee802154.a
+entries:
+    esp_ieee802154: esp_ieee802154_receive_handle_done (noflash)
+    esp_ieee802154_dev: ieee802154_receive_handle_done (noflash)

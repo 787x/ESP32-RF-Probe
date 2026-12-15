@@ -1,0 +1,76 @@
+I (2037) esp_psram: SPI SRAM memory test OK
+I (2046) cpu_start: Pro cpu start user code
+I (2046) cpu_start: cpu freq: 240000000 Hz
+I (2046) app_init: Application information:
+I (2046) app_init: Project name:     peer_check
+I (2046) app_init: App version:      c8564b7-dirty
+I (2047) app_init: Compile time:     Dec 15 2026 12:16:30
+I (2047) app_init: ELF file SHA256:  5fa0469b1...
+I (2047) app_init: ESP-IDF:          v5.5.4
+I (2047) efuse_init: Min chip rev:     v1.0
+I (2047) efuse_init: Max chip rev:     v1.99 
+I (2048) efuse_init: Chip rev:         v1.2
+I (2048) heap_init: Initializing. RAM available for dynamic allocation:
+I (2048) heap_init: At 4082C890 len 0002FD10 (191 KiB): RAM
+I (2048) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2049) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2049) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2050) spi_flash: detected chip: boya
+I (2050) spi_flash: flash io: dio
+W (2050) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2051) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2051) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2053) main_task: Started on CPU0
+I (2053) main_task: Calling app_main()
+I (2083) BLE_INIT: Using main XTAL as clock source
+I (2083) BLE_INIT: ble controller commit:[bc223ab]
+I (2083) BLE_INIT: Bluetooth MAC: 10:bd:a3:f0:0a:3a
+I (2083) phy_init: phy_version 108,cdfe9643,Dec  2 2025,11:38:11
+I (2663) phy: libbtbb version: 980c3ee, Dec  2 2025, 11:38:24
+I (2673) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (3683) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (4693) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (5703) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (6483) peer: active=0 uuid=FFF0 manufacturer=FFFF adv=34 rsp=0 bad=0 filtered=780
+I (6483) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (7493) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (8503) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (9513) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (10293) peer: active=1 uuid=FFF0 manufacturer=FFFF adv=30 rsp=9 bad=0 filtered=908
+I (10293) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (11303) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (12313) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (13323) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (14103) peer: active=1 uuid=FFF1 manufacturer=FFFF adv=0 rsp=0 bad=0 filtered=993
+I (14103) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (15113) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (16123) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (17133) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (17913) peer: active=1 uuid=FFF0 manufacturer=FFFE adv=0 rsp=0 bad=0 filtered=919
+I (17913) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (18923) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (19933) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (20943) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (21723) peer: active=0 uuid=FFF0 manufacturer=FFFF adv=35 rsp=0 bad=0 filtered=727
+I (21723) peer: PASS passive / active / UUID / manufacturer / passive
+I (21723) main_task: Returned from app_main()

@@ -61,15 +61,41 @@ probe_cap_t probe_capability(probe_feature_t feature)
     case FEATURE_HEALTH_LOG: return !events || boot.listener_error ? CAP_UNAVAILABLE :
         (esp_log_level_get(PROBE_TAG) < ESP_LOG_INFO ? CAP_OFF : CAP_ON);
     case FEATURE_PSRAM: return psram_cap;
-    case FEATURE_WIFI_5:
-        return SOC_WIFI_SUPPORT_5G ? CAP_NO_BUILD : CAP_NO_HW;
-    case FEATURE_WIFI: case FEATURE_BEACON:
-        return boot.chip.features & CHIP_FEATURE_WIFI_BGN ? CAP_NO_BUILD : CAP_NO_HW;
-    case FEATURE_BLE:
-        return boot.chip.features & CHIP_FEATURE_BLE ? CAP_NO_BUILD : CAP_NO_HW;
-    case FEATURE_154:
-        return boot.chip.features & CHIP_FEATURE_IEEE802154 ? CAP_NO_BUILD : CAP_NO_HW;
-    case FEATURE_STORAGE: case FEATURE_TRANSPORT: case FEATURE_SCHEDULER: return CAP_NO_BUILD;
+    case FEATURE_BEACON: return boot.chip.features & CHIP_FEATURE_WIFI_BGN ? CAP_NO_BUILD : CAP_NO_HW;
+    case FEATURE_STORAGE: case FEATURE_TRANSPORT: return CAP_NO_BUILD;
+    case FEATURE_WIFI_5: case FEATURE_WIFI: case FEATURE_BLE: case FEATURE_154:
+    case FEATURE_CSI: case FEATURE_ED: case FEATURE_EXT_SCAN: case FEATURE_SCHEDULER: {
+        probe_config_t c;
+        if (probe_get(&c) || boot.hardware_error) return CAP_UNAVAILABLE;
+        if (feature==FEATURE_SCHEDULER) return CAP_ON;
+        bool on;
+        rf_id_t id;
+        if (feature==FEATURE_BLE || feature==FEATURE_EXT_SCAN) {
+            if (!(boot.chip.features & CHIP_FEATURE_BLE)) return CAP_NO_HW;
+            id=RF_BLE;
+            on=c.ble_monitor.enabled && (feature==FEATURE_BLE || c.ble_monitor.extended_scan);
+        } else if (feature==FEATURE_154 || feature==FEATURE_ED) {
+            if (!(boot.chip.features & CHIP_FEATURE_IEEE802154)) return CAP_NO_HW;
+            id=feature==FEATURE_ED ? RF_ED : RF_154;
+            on=c.ieee802154.enabled && (feature==FEATURE_154 || c.ieee802154.energy);
+        } else {
+            if (!(boot.chip.features & CHIP_FEATURE_WIFI_BGN) ||
+                (feature==FEATURE_WIFI_5 && !SOC_WIFI_SUPPORT_5G)) return CAP_NO_HW;
+#ifndef CONFIG_ESP_WIFI_CSI_ENABLED
+            if (feature==FEATURE_CSI) return CAP_NO_BUILD;
+#endif
+            id=RF_WIFI;
+            on=c.wifi_monitor.enabled && (feature==FEATURE_CSI ? c.wifi_monitor.csi :
+                feature==FEATURE_WIFI_5 ? c.wifi_monitor.band5 : c.wifi_monitor.band24);
+        }
+        monitor_status_t s;
+        monitor_status(&s);
+        if (!on) return CAP_OFF;
+        bool failed = s.failed_driver==id || (id==RF_ED && s.failed_driver==RF_154);
+        if (s.radio[id].error || s.phase==MON_FAULT || (s.plan_error && !s.mask && failed))
+            return CAP_UNAVAILABLE;
+        return CAP_ON;
+    }
     default: return CAP_UNAVAILABLE;
     }
 }
@@ -77,6 +103,7 @@ probe_cap_t probe_capability(probe_feature_t feature)
 probe_state_t probe_select(uint32_t mode)
 {
     if (mode == NETWORK_STANDBY) return STANDBY;
+    if (mode == MONITOR_AUTO) return MONITOR_READY;
     if (mode == MANUAL) return MANUAL_IDLE;
     return MODE_UNAVAILABLE;
 }
@@ -135,7 +162,10 @@ esp_err_t probe_start(void)
         }
     }
     boot.state = err ? DEGRADED : probe_select(boot.mode);
-    ESP_LOGI(PROBE_TAG,"mode=%u state=%u; network/management unavailable; scans=off beacon=off",
+    if (!err && boot.mode==MANUAL) err=monitor_init();
+    if (!err && boot.mode==MONITOR_AUTO) err=monitor_start(MON_ALL);
+    if (err) boot.state=DEGRADED;
+    ESP_LOGI(PROBE_TAG,"mode=%u state=%u; network/management unavailable; beacon=off",
              (unsigned)boot.mode,(unsigned)boot.state);
     if (boot.state == MODE_UNAVAILABLE) ESP_LOGW(PROBE_TAG,"requested mode not implemented");
     esp_log_level_set("*",cfg.system.log_level);
@@ -147,6 +177,11 @@ esp_err_t probe_info(probe_info_t *out)
     if (!out) return ESP_ERR_INVALID_ARG;
     if (boot.state == INITIALIZING) return ESP_ERR_INVALID_STATE;
     *out = boot;
+    monitor_status(&out->monitor);
+    out->running.scanning=out->monitor.phase==MON_ACTIVE;
+    out->running.wifi=out->running.scanning && out->monitor.owner==RF_WIFI;
+    out->running.ble=out->running.scanning && out->monitor.owner==RF_BLE;
+    out->running.ieee802154=out->running.scanning && out->monitor.owner>=RF_154;
     out->config_state = probe_config_status(&out->config_error);
     const uint32_t internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
     out->internal_free = heap_caps_get_free_size(internal);
@@ -168,6 +203,8 @@ void probe_log_health(probe_event_t event)
     ESP_LOGI(PROBE_TAG,"fw=%s idf=%s chip=%u rev=%u reset=%u schema=%lu flash=%lu psram=%lu",
         s.firmware,s.idf,(unsigned)s.chip.model,s.chip.revision,(unsigned)s.reset,
         (unsigned long)s.schema,(unsigned long)s.flash,(unsigned long)s.psram);
+    ESP_LOGI(PROBE_TAG,"phase=%d owner=%d channel=%u backlog=%lu reader_lost=%lu",
+        s.monitor.phase,s.monitor.owner,s.monitor.channel,s.monitor.backlog,s.monitor.subscriber_drops);
     ESP_LOGI(PROBE_TAG,"free/min internal=%zu/%zu external=%zu/%zu tasks=%u stack_min=%u queue=%u lost=%u",
         s.internal_free,s.internal_min,s.external_free,s.external_min,s.tasks,s.stack_free,s.queued,s.dropped);
 }

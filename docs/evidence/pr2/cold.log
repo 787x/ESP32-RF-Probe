@@ -1,0 +1,29 @@
+I (241) esp_image: segment 3: paddr=00147f4c vaddr=40803718 sizeI (2076) esp_psram: SPI SRAM memory test OK
+I (2097) cpu_start: Pro cpu start user code
+I (2097) cpu_start: cpu freq: 240000000 Hz
+I (2097) app_init: Application information:
+I (2097) app_init: Project name:     rf_probe
+I (2097) app_init: App version:      0.2.0
+I (2097) app_init: Compile time:     Dec 15 2026 10:15:35
+I (2098) app_init: ELF file SHA256:  beda72228...
+I (2098) app_init: ESP-IDF:          v5.5.4
+I (2098) efuse_init: Min chip rev:     v1.0
+I (2098) efuse_init: Max chip rev:     v1.99 
+I (2098) efuse_init: Chip rev:         v1.2
+I (2099) heap_init: Initializing. RAM available for dynamic allocation:
+I (2099) heap_init: At 408312A0 len 0002B300 (172 KiB): RAM
+I (2099) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2099) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2100) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2101) spi_flash: detected chip: boya
+I (2101) spi_flash: flash io: dio
+W (2101) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2102) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2102) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2103) main_task: Started on CPU0
+I (2103) main_task: Calling app_main()
+I (2113) probe: mode=0 state=1; network/management unavailable; beacon=off
+I (2163) test: POWER_CYCLE_PASS RUN_ID=06a6354cb2e47cd0
+I (2163) probe: fw=0.2.0 idf=v5.5.4 chip=23 rev=102 reset=1 schema=3 flash=16777216 psram=8388608
+I (2163) probe: phase=0 owner=0 channel=0 backlog=0 reader_lost=0
+I (2163) probe: free/min internal=174488/174212 external=8386156/8386156 tasks=3 stack_min=7736 queue=1 lost=0

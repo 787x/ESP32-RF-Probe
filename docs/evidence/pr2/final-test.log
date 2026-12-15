@@ -1,0 +1,597 @@
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0x15 (USB_UART_HPSYS),boot:0x10 (SPI_FAST_FLASH_BOOT)
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (21) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (21) boot: compile time Dec 14 2026 22:06:27
+I (22) boot: chip revision: v1.2
+I (22) boot: efuse block revision: v0.3
+I (23) boot.esp32c5: SPI Speed      : 80MHz
+I (23) boot.esp32c5: SPI Mode       : DIO
+I (23) boot.esp32c5: SPI Flash Size : 16MB
+I (23) boot: Enabling RNG early entropy source...
+I (24) boot: Partition Table:
+I (24) boot: ## Label            Usage          Type ST Offset   Length
+I (24) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (25) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (25) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (26) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (26) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (27) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (28) boot: End of partition table
+I (28) esp_image: segment 0: paddr=00020020 vaddr=42100020 size=2c8d8h (182488) map
+I (58) esp_image: segment 1: paddr=0004c900 vaddr=40800000 size=03718h ( 14104) load
+I (61) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=f7f24h (1015588) map
+I (221) esp_image: segment 3: paddr=00147f4c vaddr=40803718 size=1bbach (113580) load
+I (242) esp_image: segment 4: paddr=00163b00 vaddr=4081f300 size=0575ch ( 22364) load
+I (253) boot: Loaded app from partition at offset 0x20000
+I (254) boot: Disabling RNG early entropy source...
+I (255) MSPI Timing: Enter flash timing tuning
+I (256) esp_psram: Found 8MB PSRAM device
+I (256) esp_psram: Speed: 40MHz
+I (257) cpu_start: Unicore app
+I (2049) esp_psram: SPI SRAM memory test OK
+I (2057) cpu_start: Pro cpu start user code
+I (2058) cpu_start: cpu freq: 240000000 Hz
+I (2058) app_init: Application information:
+I (2058) app_init: Project name:     rf_probe
+I (2058) app_init: App version:      0.2.0
+I (2058) app_init: Compile time:     Dec 15 2026 10:15:35
+I (2059) app_init: ELF file SHA256:  beda72228...
+I (2059) app_init: ESP-IDF:          v5.5.4
+I (2059) efuse_init: Min chip rev:     v1.0
+I (2059) efuse_init: Max chip rev:     v1.99 
+I (2059) efuse_init: Chip rev:         v1.2
+I (2060) heap_init: Initializing. RAM available for dynamic allocation:
+I (2060) heap_init: At 408312A0 len 0002B300 (172 KiB): RAM
+I (2060) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2060) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2061) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2062) spi_flash: detected chip: boya
+I (2062) spi_flash: flash io: dio
+W (2062) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2063) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2063) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2064) main_task: Started on CPU0
+I (2064) main_task: Calling app_main()
+E (2064) probe: config: ESP_ERR_NVS_NOT_ENOUGH_SPACE
+I (2064) probe: mode=0 state=4; network/management unavailable; beacon=off
+I (2064) probe: fw=0.2.0 idf=v5.5.4 chip=23 rev=102 reset=11 schema=3 flash=16777216 psram=8388608
+I (2064) probe: phase=0 owner=0 channel=0 backlog=0 reader_lost=0
+I (2074) probe: free/min internal=174440/174368 external=8386156/8386156 tasks=3 stack_min=8476 queue=0 lost=0
+I (2114) test: FIRST_WRITE_PASS
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0xc (SW_CPU),boot:0x10 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x4081069e
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (22) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (23) boot: compile time Dec 14 2026 22:06:27
+I (24) boot: chip revision: v1.2
+I (24) boot: efuse block revision: v0.3
+I (24) boot.esp32c5: SPI Speed      : 80MHz
+I (25) boot.esp32c5: SPI Mode       : DIO
+I (25) boot.esp32c5: SPI Flash Size : 16MB
+I (26) boot: Enabling RNG early entropy source...
+I (26) boot: Partition Table:
+I (26) boot: ## Label            Usage          Type ST Offset   Length
+I (27) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (27) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (28) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (29) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (30) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (30) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (31) boot: End of partition table
+I (32) esp_image: segment 0: paddr=00020020 vaddr=42100020 size=2c8d8h (182488) map
+I (72) esp_image: segment 1: paddr=0004c900 vaddr=40800000 size=03718h ( 14104) load
+I (77) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=f7f24h (1015588) map
+I (291) esp_image: segment 3: paddr=00147f4c vaddr=40803718 size=1bbach (113580) load
+I (320) esp_image: segment 4: paddr=00163b00 vaddr=4081f300 size=0575ch ( 22364) load
+I (338) boot: Loaded app from partition at offset 0x20000
+I (338) boot: Disabling RNG early entropy source...
+I (340) MSPI Timing: Enter flash timing tuning
+I (341) esp_psram: Found 8MB PSRAM device
+I (342) esp_psram: Speed: 40MHz
+I (342) cpu_start: Unicore app
+I (2238) esp_psram: SPI SRAM memory test OK
+I (2247) cpu_start: Pro cpu start user code
+I (2247) cpu_start: cpu freq: 240000000 Hz
+I (2247) app_init: Application information:
+I (2247) app_init: Project name:     rf_probe
+I (2247) app_init: App version:      0.2.0
+I (2247) app_init: Compile time:     Dec 15 2026 10:15:35
+I (2248) app_init: ELF file SHA256:  beda72228...
+I (2248) app_init: ESP-IDF:          v5.5.4
+I (2248) efuse_init: Min chip rev:     v1.0
+I (2248) efuse_init: Max chip rev:     v1.99 
+I (2248) efuse_init: Chip rev:         v1.2
+I (2249) heap_init: Initializing. RAM available for dynamic allocation:
+I (2249) heap_init: At 408312A0 len 0002B300 (172 KiB): RAM
+I (2249) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2249) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2250) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2251) spi_flash: detected chip: boya
+I (2251) spi_flash: flash io: dio
+W (2251) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2252) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2252) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2253) main_task: Started on CPU0
+I (2253) main_task: Calling app_main()
+I (2263) probe: mode=0 state=1; network/management unavailable; beacon=off
+I (2363) probe: fw=0.2.0 idf=v5.5.4 chip=23 rev=102 reset=3 schema=3 flash=16777216 psram=8388608
+I (2363) probe: phase=0 owner=0 channel=0 backlog=0 reader_lost=0
+I (2363) probe: free/min internal=174308/174236 external=8386156/8386156 tasks=3 stack_min=6508 queue=0 lost=0
+I (2413) test: PASS mode 0
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0xc (SW_CPU),boot:0x10 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x4081069e
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (22) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (23) boot: compile time Dec 14 2026 22:06:27
+I (24) boot: chip revision: v1.2
+I (24) boot: efuse block revision: v0.3
+I (24) boot.esp32c5: SPI Speed      : 80MHz
+I (25) boot.esp32c5: SPI Mode       : DIO
+I (25) boot.esp32c5: SPI Flash Size : 16MB
+I (26) boot: Enabling RNG early entropy source...
+I (26) boot: Partition Table:
+I (26) boot: ## Label            Usage          Type ST Offset   Length
+I (27) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (28) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (28) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (29) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (30) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (30) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (31) boot: End of partition table
+I (32) esp_image: segment 0: paddr=00020020 vaddr=42100020 size=2c8d8h (182488) map
+I (72) esp_image: segment 1: paddr=0004c900 vaddr=40800000 size=03718h ( 14104) load
+I (77) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=f7f24h (1015588) map
+I (291) esp_image: segment 3: paddr=00147f4c vaddr=40803718 size=1bbach (113580) load
+I (320) esp_image: segment 4: paddr=00163b00 vaddr=4081f300 size=0575ch ( 22364) load
+I (338) boot: Loaded app from partition at offset 0x20000
+I (338) boot: Disabling RNG early entropy source...
+I (340) MSPI Timing: Enter flash timing tuning
+I (341) esp_psram: Found 8MB PSRAM device
+I (342) esp_psram: Speed: 40MHz
+I (342) cpu_start: Unicore app
+I (2238) esp_psram: SPI SRAM memory test OK
+I (2247) cpu_start: Pro cpu start user code
+I (2247) cpu_start: cpu freq: 240000000 Hz
+I (2247) app_init: Application information:
+I (2247) app_init: Project name:     rf_probe
+I (2247) app_init: App version:      0.2.0
+I (2248) app_init: Compile time:     Dec 15 2026 10:15:35
+I (2248) app_init: ELF file SHA256:  beda72228...
+I (2248) app_init: ESP-IDF:          v5.5.4
+I (2248) efuse_init: Min chip rev:     v1.0
+I (2248) efuse_init: Max chip rev:     v1.99 
+I (2248) efuse_init: Chip rev:         v1.2
+I (2249) heap_init: Initializing. RAM available for dynamic allocation:
+I (2249) heap_init: At 408312A0 len 0002B300 (172 KiB): RAM
+I (2249) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2249) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2250) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2251) spi_flash: detected chip: boya
+I (2251) spi_flash: flash io: dio
+W (2251) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2252) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2252) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2253) main_task: Started on CPU0
+I (2253) main_task: Calling app_main()
+I (2283) probe: mode=2 state=2; network/management unavailable; beacon=off
+I (2393) probe: fw=0.2.0 idf=v5.5.4 chip=23 rev=102 reset=3 schema=3 flash=16777216 psram=8388608
+I (2393) probe: phase=0 owner=0 channel=0 backlog=0 reader_lost=0
+I (2393) probe: free/min internal=130664/130592 external=8167360/8167360 tasks=5 stack_min=6428 queue=0 lost=0
+I (2403) test: extended DST boundaries verified
+I (2533) pr2: PASS synthetic queue overflow and duplicate aggregation (no RF)
+I (2533) test: PASS mode 2
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0xc (SW_CPU),boot:0x10 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x4081069e
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (22) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (23) boot: compile time Dec 14 2026 22:06:27
+I (24) boot: chip revision: v1.2
+I (24) boot: efuse block revision: v0.3
+I (24) boot.esp32c5: SPI Speed      : 80MHz
+I (25) boot.esp32c5: SPI Mode       : DIO
+I (25) boot.esp32c5: SPI Flash Size : 16MB
+I (26) boot: Enabling RNG early entropy source...
+I (26) boot: Partition Table:
+I (26) boot: ## Label            Usage          Type ST Offset   Length
+I (27) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (28) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (28) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (29) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (30) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (30) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (31) boot: End of partition table
+I (32) esp_image: segment 0: paddr=00020020 vaddr=42100020 size=2c8d8h (182488) map
+I (72) esp_image: segment 1: paddr=0004c900 vaddr=40800000 size=03718h ( 14104) load
+I (77) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=f7f24h (1015588) map
+I (291) esp_image: segment 3: paddr=00147f4c vaddr=40803718 size=1bbach (113580) load
+I (320) esp_image: segment 4: paddr=00163b00 vaddr=4081f300 size=0575ch ( 22364) load
+I (338) boot: Loaded app from partition at offset 0x20000
+I (338) boot: Disabling RNG early entropy source...
+I (340) MSPI Timing: Enter flash timing tuning
+I (341) esp_psram: Found 8MB PSRAM device
+I (342) esp_psram: Speed: 40MHz
+I (342) cpu_start: Unicore app
+I (2238) esp_psram: SPI SRAM memory test OK
+I (2247) cpu_start: Pro cpu start user code
+I (2247) cpu_start: cpu freq: 240000000 Hz
+I (2247) app_init: Application information:
+I (2247) app_init: Project name:     rf_probe
+I (2247) app_init: App version:      0.2.0
+I (2248) app_init: Compile time:     Dec 15 2026 10:15:35
+I (2248) app_init: ELF file SHA256:  beda72228...
+I (2248) app_init: ESP-IDF:          v5.5.4
+I (2248) efuse_init: Min chip rev:     v1.0
+I (2248) efuse_init: Max chip rev:     v1.99 
+I (2248) efuse_init: Chip rev:         v1.2
+I (2249) heap_init: Initializing. RAM available for dynamic allocation:
+I (2249) heap_init: At 408312A0 len 0002B300 (172 KiB): RAM
+I (2249) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2249) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2250) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2251) spi_flash: detected chip: boya
+I (2251) spi_flash: flash io: dio
+W (2251) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2252) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2252) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2254) main_task: Started on CPU0
+I (2254) main_task: Calling app_main()
+I (2264) probe: mode=4 state=3; network/management unavailable; beacon=off
+W (2264) probe: requested mode not implemented
+I (2364) probe: fw=0.2.0 idf=v5.5.4 chip=23 rev=102 reset=3 schema=3 flash=16777216 psram=8388608
+I (2364) probe: phase=0 owner=0 channel=0 backlog=0 reader_lost=0
+I (2364) probe: free/min internal=174140/174068 external=8386156/8386156 tasks=3 stack_min=6508 queue=0 lost=0
+I (2424) test: PASS mode 4
+I (2554) test: NVS case 0 confirmed=0 disk=snapshot-A recovered
+I (2624) test: NVS case 1 confirmed=0 disk=snapshot-A recovered
+E (2644) probe: snapshot rollback failed: ESP_ERR_NVS_NOT_ENOUGH_SPACE
+I (2654) test: NVS case 2 confirmed=0 disk=snapshot-B recovered
+E (2694) probe: snapshot rollback failed: ESP_ERR_NVS_NOT_ENOUGH_SPACE
+I (2734) test: NVS case 3 confirmed=0 disk=snapshot-B recovered
+E (2784) probe: snapshot rollback failed: ESP_FAIL
+I (2794) test: NVS case 4 confirmed=0 disk=snapshot-A recovered
+I (3044) test: NVS case 0 confirmed=1 disk=snapshot-A recovered
+I (3104) test: NVS case 1 confirmed=1 disk=snapshot-A recovered
+E (3154) probe: snapshot rollback failed: ESP_ERR_NVS_NOT_ENOUGH_SPACE
+I (3164) test: NVS case 2 confirmed=1 disk=snapshot-B recovered
+E (3224) probe: snapshot rollback failed: ESP_ERR_NVS_NOT_ENOUGH_SPACE
+I (3234) test: NVS case 3 confirmed=1 disk=snapshot-B recovered
+E (3304) probe: snapshot rollback failed: ESP_FAIL
+I (3344) test: NVS case 4 confirmed=1 disk=snapshot-A recovered
+I (3384) test: TYPE_PASS
+I (3464) test: LENGTH_PASS
+I (3484) pr2: schema maximum 2650 bytes
+I (3484) pr2: PASS parsing, configuration and 10000 arbiter transitions
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0xc (SW_CPU),boot:0x10 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x4081069e
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (22) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (23) boot: compile time Dec 14 2026 22:06:27
+I (24) boot: chip revision: v1.2
+I (24) boot: efuse block revision: v0.3
+I (24) boot.esp32c5: SPI Speed      : 80MHz
+I (25) boot.esp32c5: SPI Mode       : DIO
+I (25) boot.esp32c5: SPI Flash Size : 16MB
+I (26) boot: Enabling RNG early entropy source...
+I (26) boot: Partition Table:
+I (26) boot: ## Label            Usage          Type ST Offset   Length
+I (27) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (27) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (28) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (29) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (30) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (30) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (31) boot: End of partition table
+I (32) esp_image: segment 0: paddr=00020020 vaddr=42100020 size=2c8d8h (182488) map
+I (72) esp_image: segment 1: paddr=0004c900 vaddr=40800000 size=03718h ( 14104) load
+I (77) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=f7f24h (1015588) map
+I (291) esp_image: segment 3: paddr=00147f4c vaddr=40803718 size=1bbach (113580) load
+I (320) esp_image: segment 4: paddr=00163b00 vaddr=4081f300 size=0575ch ( 22364) load
+I (338) boot: Loaded app from partition at offset 0x20000
+I (338) boot: Disabling RNG early entropy source...
+I (340) MSPI Timing: Enter flash timing tuning
+I (341) esp_psram: Found 8MB PSRAM device
+I (342) esp_psram: Speed: 40MHz
+I (342) cpu_start: Unicore app
+I (2238) esp_psram: SPI SRAM memory test OK
+I (2247) cpu_start: Pro cpu start user code
+I (2247) cpu_start: cpu freq: 240000000 Hz
+I (2247) app_init: Application information:
+I (2247) app_init: Project name:     rf_probe
+I (2247) app_init: App version:      0.2.0
+I (2247) app_init: Compile time:     Dec 15 2026 10:15:35
+I (2248) app_init: ELF file SHA256:  beda72228...
+I (2248) app_init: ESP-IDF:          v5.5.4
+I (2248) efuse_init: Min chip rev:     v1.0
+I (2248) efuse_init: Max chip rev:     v1.99 
+I (2248) efuse_init: Chip rev:         v1.2
+I (2249) heap_init: Initializing. RAM available for dynamic allocation:
+I (2249) heap_init: At 408312A0 len 0002B300 (172 KiB): RAM
+I (2249) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2249) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2250) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2251) spi_flash: detected chip: boya
+I (2251) spi_flash: flash io: dio
+W (2251) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2252) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2252) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2253) main_task: Started on CPU0
+I (2253) main_task: Calling app_main()
+I (2293) pp: pp rom version: b025441
+I (2293) net80211: net80211 rom version: b025441
+I (2303) wifi:wifi driver task: 408450f4, prio:23, stack:6656, core=0
+I (2303) wifi:wifi firmware version: 0947e8b
+I (2303) wifi:wifi certification version: v7.0
+I (2303) wifi:config NVS flash: disabled
+I (2303) wifi:config nano formatting: disabled
+I (2303) wifi:mac_version:HAL_MAC_ESP32AX_752MP_ECO2,ut_version:N, band mode:0x3
+I (2303) wifi:Init data frame dynamic rx buffer num: 32
+I (2303) wifi:Init static rx mgmt buffer num: 5
+I (2303) wifi:Init management short buffer num: 32
+I (2303) wifi:Init dynamic tx buffer num: 32
+I (2303) wifi:Init static tx FG buffer num: 2
+I (2303) wifi:Init static rx buffer size: 2212 (rxctrl:64, csi:512)
+I (2303) wifi:Init static rx buffer num: 10
+I (2303) wifi:Init dynamic rx buffer num: 32
+I (2303) wifi_init: rx ba win: 6
+I (2303) wifi_init: accept mbox: 6
+I (2303) wifi_init: tcpip mbox: 32
+I (2303) wifi_init: udp mbox: 6
+I (2303) wifi_init: tcp mbox: 6
+I (2303) wifi_init: tcp tx win: 5760
+I (2303) wifi_init: tcp rx win: 5760
+I (2303) wifi_init: tcp mss: 1440
+I (2303) wifi_init: WiFi IRAM OP enabled
+I (2303) wifi_init: WiFi RX IRAM OP enabled
+I (2303) wifi_init: WiFi SLP IRAM OP enabled
+I (2303) phy_init: phy_version 108,cdfe9643,Dec  2 2025,11:38:11
+W (2873) wifi:WDEV_RXCCK_DELAY:960
+W (2883) wifi:WDEV_RXOFDM_DELAY:263
+W (2883) wifi:WDEV_RX_11G_OFDM_DELAY:264
+W (2883) wifi:WDEV_TXCCK_DELAY:630
+W (2883) wifi:WDEV_TXOFDM_DELAY:94
+W (2883) wifi:ACK_TAB0   :0x   90a0b, QAM16:0x9 (24Mbps), QPSK:0xa (12Mbps), BPSK:0xb (6Mbps)
+W (2883) wifi:CTS_TAB0   :0x   90a0b, QAM16:0x9 (24Mbps), QPSK:0xa (12Mbps), BPSK:0xb (6Mbps)
+W (2883) wifi:WDEVBEAMFORMCONF:0x61d7120, HE_BF_RPT_RA_SET_OPT:1
+W (2883) wifi:WDEVVHTBEAMFORMCONF: 0x61d7120, WDEV_VHT_BEAMFORMEE_ENA: 1, WDEV_VHT_NG_SEL: 0
+W (2883) wifi:(agc)0x600a7128:0xd21f0c20, min.avgNF:0xce->0xd2(dB), RCalCount:0x1f0, min.RRssi:0xc20(-62.00)
+W (2883) wifi:MODEM_SYSCON_WIFI_BB_CFG_REG(0x600a9c18):0x10003802
+W (2883) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (2883) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (2883) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (2883) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (2883) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (2883) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (2883) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (2883) wifi:(phy)rate:0x8(    48Mbps), pwr:17, txing:17
+W (2883) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (2883) wifi:(phy)rate:0xa(    12Mbps), pwr:19, txing:19
+W (2883) wifi:(phy)rate:0xb(     6Mbps), pwr:19, txing:19
+W (2883) wifi:(phy)rate:0xc(    54Mbps), pwr:17, txing:17
+W (2883) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (2883) wifi:(phy)rate:0xe(    18Mbps), pwr:19, txing:19
+W (2883) wifi:(phy)rate:0xf(     9Mbps), pwr:19, txing:19
+W (2883) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:19, bw40:18), txing:19, HE pwr(bw20:19), txing:19
+W (2883) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:19, bw40:18), txing:19, HE pwr(bw20:19), txing:19
+W (2883) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:18, bw40:17), txing:18, HE pwr(bw20:18), txing:18
+W (2883) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:18, bw40:17), txing:18, HE pwr(bw20:18), txing:18
+W (2883) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (2883) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (2883) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (2883) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (2883) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:19, bw40:16), txing:19, HE pwr(bw20:16), txing:16
+W (2883) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:18, bw40:16), txing:18, HE pwr(bw20:15), txing:15
+W (2883) wifi:(hal)co_hosted_bss:0, max_indicator:0, bitmask:0xff, mBSSIDsEnable:0
+I (2883) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (2883) wifi:mode : null
+I (2883) wifi:(2.4G)set country: cc=01  schan=1 nchan=11 policy=1
+
+I (2883) wifi:(5G)set country: cc=01 , wifi_5g_channel_mask=0x1fe, policy=1
+
+I (2893) BLE_INIT: Using main XTAL as clock source
+I (2893) BLE_INIT: ble controller commit:[bc223ab]
+I (2893) BLE_INIT: Bluetooth MAC: 10:bd:a3:f0:0a:3a
+I (2893) phy: libbtbb version: 980c3ee, Dec  2 2025, 11:38:24
+I (2903) wifi:ic_enable_sniffer
+I (2903) probe: mode=1 state=5; network/management unavailable; beacon=off
+I (2903) pr2: t=0 phase=3 owner=1 ch=1 beacon24=0 beacon5=0 ble=0 ext=0 mac=0 ed=0 stats=0 csi=0/0 heap=38400 psram=8167244
+I (2903) pr2: id=1 switches=1 err=0 start=0 stop=0 timeout=0 actual=0 rx=0 bad=0 drop=0 dup=0
+I (2903) pr2: id=2 switches=0 err=0 start=0 stop=0 timeout=0 actual=0 rx=0 bad=0 drop=0 dup=0
+I (2903) pr2: id=3 switches=0 err=0 start=0 stop=0 timeout=0 actual=0 rx=0 bad=0 drop=0 dup=0
+I (2903) pr2: id=4 switches=0 err=0 start=0 stop=0 timeout=0 actual=0 rx=0 bad=0 drop=0 dup=0
+I (3083) wifi:ic_disable_sniffer
+I (3083) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (3713) wifi:ic_enable_sniffer
+I (3893) wifi:ic_disable_sniffer
+I (4013) wifi:ic_enable_sniffer
+I (4193) wifi:ic_disable_sniffer
+I (4313) wifi:wifi set band, new band 2, old band 1
+I (4313) wifi:ic_enable_sniffer
+I (4493) wifi:ic_disable_sniffer
+I (4613) wifi:ic_enable_sniffer
+I (4793) wifi:ic_disable_sniffer
+I (4793) wifi:ic_enable_sniffer
+I (4913) pr2: t=2 phase=3 owner=1 ch=44 beacon24=16 beacon5=1 ble=23 ext=1 mac=0 ed=4 stats=1 csi=3/0 heap=38400 psram=8167244
+I (4913) pr2: id=1 switches=6 err=0 start=0 stop=0 timeout=0 actual=882460 rx=28 bad=0 drop=0 dup=0
+I (4913) pr2: id=2 switches=1 err=0 start=0 stop=0 timeout=0 actual=506505 rx=38 bad=0 drop=0 dup=15
+I (4913) pr2: id=3 switches=4 err=0 start=0 stop=0 timeout=0 actual=433657 rx=0 bad=0 drop=0 dup=0
+I (4913) pr2: id=4 switches=4 err=0 start=0 stop=0 timeout=0 actual=4514 rx=4 bad=0 drop=0 dup=0
+I (4973) wifi:ic_disable_sniffer
+I (4973) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (5603) wifi:ic_enable_sniffer
+I (5783) wifi:ic_disable_sniffer
+I (5903) wifi:wifi set band, new band 1, old band 2
+I (5903) wifi:ic_enable_sniffer
+I (6083) wifi:ic_disable_sniffer
+I (6203) wifi:ic_enable_sniffer
+I (6383) wifi:ic_disable_sniffer
+I (6503) wifi:ic_enable_sniffer
+I (6683) wifi:ic_disable_sniffer
+I (6683) wifi:wifi set band, new band 2, old band 1
+I (6683) wifi:ic_enable_sniffer
+I (6863) wifi:ic_disable_sniffer
+I (6863) wifi:ic_enable_sniffer
+I (6913) pr2: t=4 phase=3 owner=1 ch=40 beacon24=46 beacon5=2 ble=48 ext=3 mac=0 ed=8 stats=2 csi=6/0 heap=38400 psram=8167244
+I (6913) pr2: id=1 switches=12 err=0 start=0 stop=0 timeout=0 actual=1938993 rx=70 bad=0 drop=0 dup=0
+I (6913) pr2: id=2 switches=2 err=0 start=0 stop=0 timeout=0 actual=1012968 rx=79 bad=0 drop=0 dup=31
+I (6913) pr2: id=3 switches=8 err=0 start=0 stop=0 timeout=0 actual=867477 rx=0 bad=0 drop=0 dup=0
+I (6913) pr2: id=4 switches=8 err=0 start=0 stop=0 timeout=0 actual=9029 rx=8 bad=0 drop=0 dup=0
+I (7043) wifi:ic_disable_sniffer
+I (7043) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (7673) wifi:ic_enable_sniffer
+I (7853) wifi:ic_disable_sniffer
+I (7973) wifi:ic_enable_sniffer
+I (8153) wifi:ic_disable_sniffer
+I (8273) wifi:wifi set band, new band 1, old band 2
+I (8273) wifi:ic_enable_sniffer
+I (8453) wifi:ic_disable_sniffer
+I (8573) wifi:ic_enable_sniffer
+I (8753) wifi:ic_disable_sniffer
+I (8753) wifi:ic_enable_sniffer
+I (8913) pr2: t=6 phase=3 owner=1 ch=11 beacon24=70 beacon5=2 ble=76 ext=4 mac=0 ed=12 stats=3 csi=7/0 heap=38400 psram=8167244
+I (8913) pr2: id=1 switches=17 err=0 start=0 stop=0 timeout=0 actual=2820588 rx=114 bad=0 drop=0 dup=0
+I (8913) pr2: id=2 switches=3 err=0 start=0 stop=0 timeout=0 actual=1519589 rx=131 bad=0 drop=0 dup=55
+I (8913) pr2: id=3 switches=12 err=0 start=0 stop=0 timeout=0 actual=1301662 rx=0 bad=0 drop=0 dup=0
+I (8913) pr2: id=4 switches=12 err=0 start=0 stop=0 timeout=0 actual=13543 rx=12 bad=0 drop=0 dup=0
+I (8933) wifi:ic_disable_sniffer
+I (8933) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (9563) wifi:wifi set band, new band 2, old band 1
+I (9563) wifi:ic_enable_sniffer
+I (9743) wifi:ic_disable_sniffer
+I (9863) wifi:ic_enable_sniffer
+I (10043) wifi:ic_disable_sniffer
+I (10163) wifi:ic_enable_sniffer
+I (10343) wifi:ic_disable_sniffer
+I (10463) wifi:ic_enable_sniffer
+I (10643) wifi:ic_disable_sniffer
+I (10643) wifi:wifi set band, new band 1, old band 2
+I (10643) wifi:ic_enable_sniffer
+I (10823) wifi:ic_disable_sniffer
+I (10823) wifi:ic_enable_sniffer
+I (10913) pr2: t=8 phase=3 owner=1 ch=6 beacon24=80 beacon5=3 ble=96 ext=4 mac=0 ed=16 stats=4 csi=9/0 heap=38400 psram=8167244
+I (10913) pr2: id=1 switches=23 err=0 start=0 stop=0 timeout=0 actual=3877157 rx=140 bad=0 drop=0 dup=0
+I (10913) pr2: id=2 switches=4 err=0 start=0 stop=0 timeout=0 actual=2026373 rx=176 bad=0 drop=0 dup=79
+I (10913) pr2: id=3 switches=16 err=0 start=0 stop=0 timeout=0 actual=1735932 rx=0 bad=0 drop=0 dup=0
+I (10913) pr2: id=4 switches=16 err=0 start=0 stop=0 timeout=0 actual=18057 rx=16 bad=0 drop=0 dup=0
+I (11003) wifi:ic_disable_sniffer
+I (11003) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (11633) wifi:ic_enable_sniffer
+I (11813) wifi:ic_disable_sniffer
+I (11933) wifi:wifi set band, new band 2, old band 1
+I (11933) wifi:ic_enable_sniffer
+I (12113) wifi:ic_disable_sniffer
+I (12233) wifi:ic_enable_sniffer
+I (12413) wifi:ic_disable_sniffer
+I (12533) wifi:ic_enable_sniffer
+I (12713) wifi:ic_disable_sniffer
+I (12713) wifi:ic_enable_sniffer
+I (12893) wifi:ic_disable_sniffer
+I (12893) wifi:wifi set band, new band 1, old band 2
+I (12893) wifi:ic_enable_sniffer
+I (12913) pr2: t=10 phase=3 owner=1 ch=1 beacon24=110 beacon5=5 ble=117 ext=4 mac=0 ed=20 stats=5 csi=13/0 heap=38400 psram=8167244
+I (12913) pr2: id=1 switches=29 err=0 start=0 stop=0 timeout=0 actual=4935549 rx=183 bad=0 drop=0 dup=0
+I (12913) pr2: id=2 switches=5 err=0 start=0 stop=0 timeout=0 actual=2532901 rx=212 bad=0 drop=0 dup=94
+I (12913) pr2: id=3 switches=20 err=0 start=0 stop=0 timeout=0 actual=2169718 rx=0 bad=0 drop=0 dup=0
+I (12913) pr2: id=4 switches=20 err=0 start=0 stop=0 timeout=0 actual=22570 rx=20 bad=0 drop=0 dup=0
+I (13073) wifi:ic_disable_sniffer
+I (13073) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (13703) wifi:ic_enable_sniffer
+I (13883) wifi:ic_disable_sniffer
+I (14003) wifi:ic_enable_sniffer
+I (14183) wifi:ic_disable_sniffer
+I (14303) wifi:wifi set band, new band 2, old band 1
+I (14303) wifi:ic_enable_sniffer
+I (14483) wifi:ic_disable_sniffer
+I (14603) wifi:ic_enable_sniffer
+I (14783) wifi:ic_disable_sniffer
+I (14783) wifi:ic_enable_sniffer
+I (14913) wifi:ic_disable_sniffer
+I (14923) wifi:(2.4G)set country: cc=US  schan=1 nchan=11 policy=1
+
+I (14923) wifi:(5G)set country: cc=US , wifi_5g_channel_mask=0x1ffffffe, policy=1
+
+E (14923) scheduler: prepare radio=1 error=ESP_ERR_NOT_SUPPORTED
+I (14923) wifi:(2.4G)set country: cc=01  schan=1 nchan=11 policy=1
+
+I (14923) wifi:(5G)set country: cc=01 , wifi_5g_channel_mask=0x1fe, policy=1
+
+I (14963) wifi:(2.4G)set country: cc=01  schan=1 nchan=11 policy=1
+
+I (14973) wifi:(5G)set country: cc=01 , wifi_5g_channel_mask=0x1fe, policy=1
+
+I (14993) wifi:(2.4G)set country: cc=01  schan=1 nchan=11 policy=1
+
+I (14993) wifi:(5G)set country: cc=01 , wifi_5g_channel_mask=0x1fe, policy=1
+
+I (15003) wifi:wifi set band, new band 1, old band 2
+I (15003) wifi:ic_enable_sniffer
+I (15103) wifi:ic_disable_sniffer
+I (15103) wifi:ic_enable_sniffer
+I (15193) wifi:ic_disable_sniffer
+I (15193) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (15403) wifi:ic_enable_sniffer
+I (15503) wifi:ic_disable_sniffer
+I (15503) wifi:ic_enable_sniffer
+I (15593) wifi:ic_disable_sniffer
+I (15593) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (15723) wifi:ic_enable_sniffer
+I (15823) wifi:ic_disable_sniffer
+I (15823) wifi:ic_enable_sniffer
+I (15913) wifi:ic_disable_sniffer
+I (15913) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (16123) wifi:ic_enable_sniffer
+I (16223) wifi:ic_disable_sniffer
+I (16223) wifi:ic_enable_sniffer
+I (16313) wifi:ic_disable_sniffer
+I (16313) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (16443) wifi:ic_enable_sniffer
+I (16493) pr2: PASS live replan, region rollback, legacy scan and automatic channel selection
+I (16493) wifi:ic_disable_sniffer
+I (16493) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (16533) pr2: windows pass duration=12 slow_drops=959
+I (16533) test: ALL PASS
+I (16573) probe: fw=0.2.0 idf=v5.5.4 chip=23 rev=102 reset=3 schema=3 flash=16777216 psram=8388608
+I (16573) probe: phase=0 owner=0 channel=0 backlog=0 reader_lost=1060
+I (16573) probe: free/min internal=38400/35296 external=8167244/8167244 tasks=10 stack_min=6696 queue=2 lost=0
+I (16583) test: POWER_CYCLE_REQUIRED RUN_ID=06a6354cb2e47cd0
