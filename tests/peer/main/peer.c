@@ -19,13 +19,27 @@ static void window(bool active, const char *uuid, const char *manufacturer, bool
     strcpy(c.ble_monitor.manufacturers,manufacturer);
     monitor_status_t before,after;
     ESP_ERROR_CHECK(monitor_status(&before));
+    // STOP drains ingress into the subscriber after its timed read loop ends.
+    // Account for that tail before starting the next (possibly negative) case.
+    unsigned tail=0;
+    esp_err_t rc;
+    while((rc=monitor_read(reader,&e))==ESP_OK){
+        if(e.meta.type!=OBS_BLE) continue;
+        ESP_ERROR_CHECK(e.meta.session==before.session?ESP_OK:ESP_FAIL);
+        tail++;
+    }
+    ESP_ERROR_CHECK(rc==ESP_ERR_TIMEOUT?ESP_OK:rc);
+    ESP_LOGI("peer","previous session=%lu tail=%u",before.session,tail);
     // Single test task, no configuration manager or persistent test settings.
     ESP_ERROR_CHECK(monitor_start_locked(&c,MON_BLE));
+    ESP_ERROR_CHECK(monitor_status(&after));
+    ESP_ERROR_CHECK(after.session!=before.session?ESP_OK:ESP_FAIL);
     unsigned adv=0,rsp=0,bad=0;
     int64_t end=esp_timer_get_time()+3800000;
     while(esp_timer_get_time()<end){
         while(monitor_read(reader,&e)==ESP_OK){
             if(e.meta.type!=OBS_BLE) continue;
+            ESP_ERROR_CHECK(e.meta.session==after.session && e.meta.revision==after.revision?ESP_OK:ESP_FAIL);
             if(e.ble.manufacturer_len!=3||memcmp(e.ble.manufacturer,"PR2",3))continue;
             if(!e.ble.response)adv++;
             else if(e.ble.complete_name&&e.ble.name_len==7&&!memcmp(e.ble.name,"S3-RSP2",7))rsp++;

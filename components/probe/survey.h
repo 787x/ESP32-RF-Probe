@@ -3,6 +3,7 @@
 typedef struct {
     monitor_channel_stats_t channels[RF_COUNT][178];
     monitor_plan_entry_t plan[178];
+    uint16_t loads[178][128];
     uint64_t keys[178][128];
     int64_t since, until;
     rf_id_t owner;

@@ -10,6 +10,7 @@ typedef struct {
     monitor_options_t options;
     monitor_queue_t queue;
     uint16_t order[MAX_RECORDS], stride;
+    uint16_t index, expected;
     uint8_t *data;
 } reader_t;
 static reader_t readers[READERS];
@@ -77,7 +78,7 @@ esp_err_t monitor_subscribe_ex(const monitor_options_t *o, monitor_subscription_
 }
 esp_err_t monitor_subscribe(monitor_subscription_t *id)
 {
-    return monitor_subscribe_ex(&(monitor_options_t){.capacity = 16, .overflow = DROP_LOW}, id);
+    return monitor_subscribe_ex(&(monitor_options_t){.capacity = 96, .overflow = DROP_LOW}, id);
 }
 static monitor_event_t *at(reader_t *r, unsigned i)
 {
@@ -86,6 +87,8 @@ static monitor_event_t *at(reader_t *r, unsigned i)
 static void remove_entry(reader_t *r, unsigned i, bool lost)
 {
     if (lost) {
+        if (at(r,i)->meta.type == OBS_STATS || at(r,i)->meta.type == OBS_CHANNEL)
+            r->queue.lost_window = at(r,i)->window_id;
         r->queue.by_type[at(r, i)->meta.type]++;
         r->queue.dropped++;
         atomic_fetch_add(&drops, 1);
@@ -137,6 +140,33 @@ static unsigned priority(const monitor_event_t *e)
     if (e->meta.type == OBS_STATE) return e->state.error || e->state.phase == MON_FAULT ? 4 : 1;
     return 0;
 }
+// Five disjoint groups: Wi-Fi low/high, BLE, MAC, ED. Freeze membership
+// until the trailer is queued, so a new subscriber never joins mid-batch.
+void readers_batch(uint64_t window, const uint8_t counts[5])
+{
+    xSemaphoreTake(guard,portMAX_DELAY);
+    for (reader_t *r=readers;r<readers+READERS;r++) {
+        if (!r->id) continue;
+        monitor_options_t *o=&r->options;
+        unsigned n=!o->types || (o->types & (1u<<OBS_STATS));
+        if (!o->types || (o->types & (1u<<OBS_CHANNEL))) {
+            for (unsigned i=0;i<5;i++) {
+                unsigned protocol=i<2?1:i==2?2:4;
+                if (o->protocols && !(o->protocols & protocol)) continue;
+                if (i<2 && o->bands && !(o->bands & (1u<<i))) continue;
+                n+=counts[i];
+            }
+        }
+        r->index=0;
+        r->expected=n;
+        if (n) {
+            r->queue.closed_window=window;
+            r->queue.windows_expected++;
+            r->queue.last_expected=n;
+            if(n>r->options.capacity) r->queue.undersized++;
+        }
+    }
+}
 void readers_send(const monitor_event_t *e)
 {
     unsigned t = e->meta.type;
@@ -147,7 +177,8 @@ void readers_send(const monitor_event_t *e)
                  : t == OBS_BLE   ? RF_BLE
                                   : RF_154;
     unsigned mask = id == RF_WIFI ? 1 : id == RF_BLE ? 2 : id ? 4 : 0;
-    xSemaphoreTake(guard, portMAX_DELAY);
+    bool batch = e->generated && (t==OBS_CHANNEL || t==OBS_STATS);
+    if (!batch) xSemaphoreTake(guard, portMAX_DELAY);
     for (reader_t *r = readers; r < readers + READERS; r++) {
         monitor_options_t *o = &r->options;
         if (!r->id || (o->types && !(o->types & (1u << t))) ||
@@ -155,9 +186,11 @@ void readers_send(const monitor_event_t *e)
             (id == RF_WIFI && o->bands && !(o->bands & (e->channel > 14 ? 2 : 1))))
             continue;
         monitor_queue_t *q = &r->queue;
+        if (batch) r->index++;
         if (q->queued == q->capacity) {
             unsigned victim = q->capacity, level = priority(e);
-            for (unsigned i = 0; i < q->queued; i++) {
+            if(o->overflow==DROP_OLD) victim=0;
+            for (unsigned i = 0; o->overflow==DROP_LOW && i < q->queued; i++) {
                 unsigned p = priority(at(r, i));
                 if (p < level || (p == level && victim == q->capacity &&
                                   (o->overflow == DROP_OLD || (o->overflow == DROP_LOW && level)))) {
@@ -167,6 +200,7 @@ void readers_send(const monitor_event_t *e)
                 }
             }
             if (victim == q->capacity) {
+                if (batch) q->lost_window=e->window_id;
                 q->by_type[t]++;
                 q->dropped++;
                 atomic_fetch_add(&drops, 1);
@@ -174,10 +208,19 @@ void readers_send(const monitor_event_t *e)
             }
             remove_entry(r, victim, true);
         }
-        memcpy(at(r, q->queued++), e, size_of(t, o->metadata_only));
+        monitor_event_t *dst=at(r,q->queued++);
+        unsigned bytes=size_of(t,o->metadata_only);
+        memcpy(dst,e,bytes);
+        dst->payload_bytes=bytes - offsetof(monitor_event_t,wifi);
+        if(!dst->payload_bytes) dst->detail=0;
+        if(batch) {
+            dst->delivery_window=q->windows_expected;
+            dst->batch_index=r->index;
+            dst->batch_count=r->expected;
+        }
         if (q->queued > q->peak) q->peak = q->queued;
     }
-    xSemaphoreGive(guard);
+    if (!batch || t==OBS_STATS)     xSemaphoreGive(guard);
 }
 void readers_purge(void)
 {

@@ -104,34 +104,39 @@ static void analytics(void)
     monitor_stats_t *w = heap_caps_calloc(1, sizeof(*w), MALLOC_CAP_SPIRAM);
     monitor_event_t *e = heap_caps_calloc(1, sizeof(*e), MALLOC_CAP_SPIRAM);
     CHECK(v && w && e);
-    probe_config_t c = probe_defaults();
-    CHECK(c.scheduler.stats_s == 30);
+    probe_config_t *c=heap_caps_malloc(sizeof(*c),MALLOC_CAP_SPIRAM);
+    CHECK(c);
+    *c=probe_defaults();
+    CHECK(c->scheduler.stats_s == 30);
     for (unsigned i = 0; i <= LOW_DATA; i++)
-        CHECK(!probe_preset(i, &c) && c.system.mode == NETWORK_STANDBY);
-    CHECK(!probe_decode("version=3\nscheduler.stats_s=17", &c) && c.scheduler.stats_s == 17 &&
-          c.version == 4);
-    CHECK(!probe_decode("version=2", &c) && c.scheduler.stats_s == 10);
+        CHECK(!probe_preset(i, c) && c->system.mode == NETWORK_STANDBY);
+    CHECK(!probe_decode("version=3\nscheduler.stats_s=17", c) && c->scheduler.stats_s == 17 &&
+          c->version == PROBE_SCHEMA);
+    CHECK(!probe_decode("version=4\nscheduler.stats_s=23",c) && c->scheduler.stats_s==23);
+    CHECK(probe_decode("version=5\nregion.country=US\nwifi_monitor.band24=1\nwifi_monitor.channels=1,14",c));
+    CHECK(!probe_decode("version=5\nregion.country=US\nwifi_monitor.band24=1\nwifi_monitor.channels=1,14\nwifi_monitor.exclude=14",c));
+    CHECK(!probe_decode("version=2", c) && c->scheduler.stats_s == 10);
     CHECK(probe_decode("version=4\nregion.country=US\nwifi_monitor.band24=1\nwifi_monitor.channels=14",
-                       &c) == ESP_ERR_NOT_SUPPORTED);
+                       c) == ESP_ERR_NOT_SUPPORTED);
     CHECK(channel_bit(52) == 5 && channel_bit(100) == 9 && channel_bit(144) == 20);
     CHECK(region_candidate("US", 144) && !region_candidate("00", 100) && region_candidate("00", 64));
-    CHECK(!probe_preset(BALANCED, &c));
-    strcpy(c.wifi_monitor.dwell, "6:450,36:320");
-    c.wifi_monitor.dwell24_ms = 150;
-    CHECK(!probe_validate(&c) && wifi_dwell(&c, 6) == 450 && wifi_dwell(&c, 1) == 150 &&
-          wifi_dwell(&c, 40) == 100);
-    strcpy(c.wifi_monitor.dwell, "6:30,6:40");
-    CHECK(probe_validate(&c));
+    CHECK(!probe_preset(BALANCED, c));
+    strcpy(c->wifi_monitor.dwell, "6:450,36:320");
+    c->wifi_monitor.dwell24_ms = 150;
+    CHECK(!probe_validate(c) && wifi_dwell(c, 6) == 450 && wifi_dwell(c, 1) == 150 &&
+          wifi_dwell(c, 40) == 100);
+    strcpy(c->wifi_monitor.dwell, "6:30,6:40");
+    CHECK(probe_validate(c));
     v->owner = RF_WIFI;
     v->channel = 6;
     v->since = 750000;
     w->to_us = 1000000;
     monitor_channel_stats_t *a = &v->channels[RF_WIFI][6];
     a->planned_us = 900000;
-    survey_close(a, RF_WIFI, 6, w, &c, false);
+    survey_close(a, RF_WIFI, 6, w, c, false);
     CHECK(a->state == SAMPLE_NONE && isnan(a->frames_s));
     survey_charge(v, w, 1000000);
-    survey_close(a, RF_WIFI, 6, w, &c, false);
+    survey_close(a, RF_WIFI, 6, w, c, false);
     CHECK(a->listen_us == 250000 && a->coverage == 0.25f && a->state == SAMPLE_QUIET);
     e->meta.type = OBS_WIFI;
     e->channel = 6;
@@ -143,18 +148,18 @@ static void analytics(void)
     e->wifi.rate = 11;
     e->wifi.retry = true;
     CHECK(airtime_us(&e->wifi, 100, 36) == 160);
-    survey_observe(v, a, e, true, &c, 1);
+    survey_observe(v, a, e, true, c, 1);
     e->wifi.phy = 4;
     e->wifi.has_load = false;
     e->wifi.retry = false;
-    survey_observe(v, a, e, true, &c, 1);
-    survey_close(a, RF_WIFI, 6, w, &c, false);
+    survey_observe(v, a, e, true, c, 1);
+    survey_close(a, RF_WIFI, 6, w, c, false);
     CHECK(a->frames_s == 8 && a->bytes_s == 800 && a->estimated == 1 && a->unknown == 1 &&
-          a->airtime_us == 166);
+          a->airtime_us == 166 && a->estimated_bytes==100 && a->unknown_bytes==100);
     CHECK(a->bss_load.samples == 1 && a->bss_load.max == 200 && a->histogram[8] == 2 && a->retries == 1);
     CHECK(a->state == SAMPLE_ACTIVITY && a->estimate_coverage == 0.5f);
     a->dropped++;
-    survey_close(a, RF_WIFI, 6, w, &c, false);
+    survey_close(a, RF_WIFI, 6, w, c, false);
     CHECK(a->state == SAMPLE_INCOMPLETE);
     memset(a, 0, sizeof(*a));
     w->from_us = 1000000;
@@ -180,6 +185,7 @@ static void analytics(void)
         memset(e, 0, sizeof(*e));
         parse_mac(&e->mac, raw, n % 128);
     }
+    free(c);
     free(v);
     free(w);
     free(e);
@@ -208,14 +214,15 @@ void monitor_unit_tests(void)
     CHECK(!probe_decode("version=2\nsystem.name=PR1\nbeacon_test.rf_gate=0", &c) &&
           c.version == PROBE_SCHEMA && !c.beacon_test.rf_gate && !strcmp(c.system.name, "PR1"));
     CHECK(probe_decode("version=2\nble_monitor.active_scan=1", &c) == ESP_ERR_INVALID_VERSION);
-    static char encoded[PROBE_TEXT_MAX];
+    char *encoded=heap_caps_malloc(PROBE_TEXT_MAX,MALLOC_CAP_SPIRAM);
+    CHECK(encoded);
     c = probe_defaults();
     strcpy(c.ble_monitor.uuids, "180D,01234567");
     strcpy(c.wifi_monitor.ssids, "lab-one,lab-two");
     strcpy(c.wifi_monitor.bssids, "0123456789AB");
     c.scheduler.policy = 1;
     c.privacy.address = 1;
-    CHECK(!probe_encode(&c, encoded, sizeof(encoded)));
+    CHECK(!probe_encode(&c, encoded, PROBE_TEXT_MAX));
     CHECK(!probe_decode(encoded, &c) && c.privacy.address == 1 &&
           !strcmp(c.wifi_monitor.ssids, "lab-one,lab-two"));
     static monitor_event_t event;
@@ -241,6 +248,7 @@ void monitor_unit_tests(void)
         }
         bound += strlen(f.name) + width + 2;
     }
+    free(encoded);
     CHECK(bound <= PROBE_TEXT_MAX);
     ESP_LOGI("pr2", "schema maximum %zu bytes", bound);
     ESP_LOGI("pr2", "PASS parsing, configuration and 10000 arbiter transitions");
@@ -255,7 +263,31 @@ void pipeline_unit_tests(void)
     static monitor_event_t copy;
     static monitor_status_t status;
     uint32_t id;
+    monitor_subscription_t tiny,high;
     CHECK(!monitor_subscribe(&id));
+    CHECK(!monitor_subscribe_ex(&(monitor_options_t){.capacity=1,.overflow=DROP_NEW},&tiny));
+    CHECK(!monitor_subscribe_ex(&(monitor_options_t){.capacity=8,.bands=2,.types=1u<<OBS_CHANNEL},&high));
+    for(unsigned w=1;w<=2;w++) {
+        readers_batch(w,(uint8_t[]){11,4,1,16,16});
+        for(unsigned i=0;i<49;i++) {
+            copy.meta.type=i==48?OBS_STATS:OBS_CHANNEL;
+            copy.generated=49;
+            copy.window_id=w;
+            copy.channel=i<11?i+1:i<15?36+4*(i-11):i==15?0:11+(i%16);
+            copy.channel_stats.protocol=i<15?RF_WIFI:i==15?RF_BLE:i<32?RF_154:RF_ED;
+            readers_send(&copy);
+        }
+        for(unsigned i=1;i<=49;i++)
+            CHECK(!monitor_read(id,&copy) && copy.batch_count==49 && copy.batch_index==i &&
+                  copy.delivery_window==w);
+    }
+    monitor_queue_t missed;
+    CHECK(!monitor_queue(tiny,&missed) && missed.windows_expected==2 && missed.lost_window==2 &&
+          missed.undersized==2 && missed.by_type[OBS_STATS]==2 && missed.dropped==97);
+    // The band filter affects only Wi-Fi. Both batches exceed this subscriber's budget.
+    CHECK(!monitor_queue(high,&missed) && missed.last_expected==37 && missed.undersized==2);
+    CHECK(!monitor_unsubscribe(tiny) && !monitor_unsubscribe(high));
+    CHECK(!monitor_unsubscribe(id) && !monitor_subscribe(&id));
     int64_t stamp = esp_timer_get_time();
     vTaskSuspendAll();
     for (unsigned i = 0; i < 30; i++) {
@@ -310,7 +342,7 @@ void pipeline_unit_tests(void)
     vTaskDelay(pdMS_TO_TICKS(60));
     CHECK(!monitor_read(oldest, &copy) && copy.meta.timestamp_us == first && copy.ble.name_len == 2 &&
           !memcmp(copy.ble.name, "ab", 2));
-    CHECK(!monitor_read(newest, &copy) && copy.meta.timestamp_us == first + 1 && !copy.ble.name_len);
+    CHECK(!monitor_read(newest, &copy) && copy.meta.timestamp_us == first + 1 && !copy.ble.name_len && !copy.payload_bytes && !copy.detail);
     monitor_queue_t q;
     CHECK(!monitor_queue(oldest, &q) && q.by_type[OBS_BLE] == 1);
     CHECK(!monitor_unsubscribe(newest) && !monitor_unsubscribe(oldest));
@@ -362,7 +394,9 @@ void pipeline_unit_tests(void)
     unsigned windows = 0, wifi = 0;
     uint64_t measured = 0;
     while (!monitor_read(id, &copy)) {
+        CHECK(copy.window_id && copy.batch_index && copy.batch_count==copy.generated && copy.payload_bytes);
         if (copy.meta.type == OBS_STATS) {
+            CHECK(copy.batch_index==copy.batch_count);
             CHECK(copy.stats.counts[RF_WIFI].filtered == 1);
             CHECK(copy.stats.counts[RF_WIFI].received == (windows ? 1 : 2));
             CHECK(copy.stats.counts[RF_ED].received == (windows ? 0 : 1));

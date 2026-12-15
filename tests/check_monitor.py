@@ -59,7 +59,14 @@ seen = {k: last[k] for k in ("beacon24", "beacon5", "ble", "ext", "csi", "mac")}
 seen["dfs"] = sum(map(int, re.findall(r"DFS ch=\d+ state=5 err=0 tuned=[1-9]\d* frames=(\d+)", log)))
 filtered = re.search(r"fixed ch=\d+ CSI filtered=(\d+)", log)
 seen["csi-filter"] = int(filtered[1]) if filtered else 0
-if "schema=4 " in log:
+if "schema=5 " in log:
+    bound = re.search(r"schema maximum (\d+) bytes", log)
+    blob = re.search(r"blob roundtrip (\d+)", log)
+    require(bound and blob and 4000 < int(blob[1]) <= int(bound[1]) <= 8192,
+            "missing large NVS snapshot roundtrip or invalid schema bound")
+    if seen["beacon24"] or seen["beacon5"]:
+        require(re.search(r"AP slot samples=[1-9]\d*", log), "missing AP cache verification")
+if "schema=4 " in log or "schema=5 " in log:
     require("PASS scheduler faults, timeout, cancellation, late completion and rollback" in log,
             "missing isolated failure tests")
     require("PASS survey intervals, rates, IE suites" in log, "missing deterministic statistics tests")

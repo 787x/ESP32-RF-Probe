@@ -88,7 +88,7 @@ typedef struct {
     int64_t from_us, to_us;
     bool incomplete;
     uint8_t mask, phase;
-    uint32_t unassigned;
+    uint32_t unassigned, stale_callbacks;
     uint64_t listening_us[RF_COUNT];
     monitor_counts_t counts[RF_COUNT];
     uint32_t wifi_type[3], wifi_channel[178], unique_bssid, unique_ssid, overflow;
@@ -110,6 +110,12 @@ typedef struct {
     int64_t success_us, failure_us;
     esp_err_t error;
 } monitor_plan_entry_t;
+typedef struct {
+    uint64_t planned_us[RF_COUNT], total_us;
+    uint32_t records, stats_queue_bytes, pool_bytes;
+    bool cycle_risk;
+} monitor_estimate_t;
+esp_err_t monitor_estimate(const probe_config_t *config,monitor_estimate_t *out);
 esp_err_t monitor_preview(const probe_config_t *config, unsigned ch, monitor_plan_entry_t *out);
 esp_err_t monitor_channel(unsigned ch, monitor_plan_entry_t *out);
 typedef enum {
@@ -122,6 +128,8 @@ typedef enum {
 } sample_state_t;
 typedef struct {
     int64_t from_us, to_us, last_success_us;
+    uint64_t estimated_bytes, unknown_bytes, uncertain_us;
+    energy_stats_t bss_by_ap;
     uint64_t planned_us, listen_us, wait_us, bytes, airtime_us;
     rf_id_t protocol;
     sample_state_t state;
@@ -130,7 +138,7 @@ typedef struct {
         unique_bssid;
     uint32_t types[8], subtypes[3][16], histogram[16], phy[16], rates[32], estimated, unknown;
     energy_stats_t rssi, noise, bss_load, lqi, ed;
-    bool incomplete;
+    bool incomplete, unavailable;
     float coverage, frames_s, bytes_s, airtime_fraction, estimate_coverage;
 } monitor_channel_stats_t;
 typedef struct {
@@ -149,6 +157,16 @@ typedef struct {
     uint8_t rates[32], rates_len, country[3], vendor[16], vendor_len;
     uint32_t group_cipher, pairwise, akm;
 } wifi_obs_t;
+typedef struct {
+    wifi_obs_t latest;
+    int64_t first_us, last_us, load_us, changed_us;
+    energy_stats_t signal;
+    uint32_t beacons, responses;
+    uint8_t channel, utilization;
+    int8_t last_rssi;
+    uint16_t stations;
+} monitor_ap_t;
+esp_err_t monitor_ap_record(unsigned index, monitor_ap_t *out);
 typedef struct {
     uint8_t addr[6], addr_type, props, sid, status, adv_type, flags, name_len, name[64];
     bool extended, response, complete_name, has_flags, has_tx, has_company, truncated, changed;
@@ -170,7 +188,12 @@ typedef struct {
 #define CSI_MAX 1024
 typedef struct {
     probe_record_meta_t meta; // id stays zero until storage assigns it
-    uint64_t sequence;
+    uint64_t sequence, window_id;
+    uint32_t capture_id, delivery_window;
+    uint16_t dumped, copied;
+    uint16_t payload_bytes, batch_index, batch_count, generated;
+    uint8_t detail; // 0 omitted, 1 parsed, 2 summary, 3 IQ
+    bool partial, attribution_uncertain;
     uint16_t length;
     uint8_t channel;
     int8_t rssi;
@@ -210,6 +233,8 @@ esp_err_t monitor_apply(const probe_config_t *cfg); // validate, persist and rep
 esp_err_t monitor_status(monitor_status_t *out);
 typedef uint32_t monitor_subscription_t;
 typedef struct {
+    uint64_t closed_window, lost_window;
+    uint32_t windows_expected, last_expected, undersized;
     unsigned queued, capacity, dropped, peak, privacy_purged, bytes, by_type[OBS_COUNT];
 } monitor_queue_t;
 typedef enum { DROP_NEW, DROP_OLD, DROP_LOW } monitor_overflow_t;

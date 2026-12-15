@@ -19,7 +19,7 @@ typedef enum { START, STOP, PAUSE, RESUME, APPLY, SELECT_MASK } operation_t;
 static struct {
     plan_t plan;
     radio_t radio;
-    int64_t deadline, paused_at;
+    int64_t deadline, paused_at, confirmed;
     bool running, paused, cancelling, failed, early;
     uint64_t before;
 } worker;
@@ -30,7 +30,8 @@ static QueueHandle_t commands;
 static TaskHandle_t task;
 static monitor_command_t history[8];
 static uint32_t serial;
-static bool committing;
+static bool committing, detached;
+static atomic_uint wait_ms = 4000;
 static monitor_command_t *current(void)
 {
     return &history[serial % 8];
@@ -39,12 +40,19 @@ static bool busy(void)
 {
     return current()->state >= CMD_PENDING && current()->state <= CMD_CANCEL_REQUESTED;
 }
+#ifdef PROBE_TEST
+atomic_uint test_commit_delay;
+#endif
 static bool accept(void)
 {
     xSemaphoreTake(view, portMAX_DELAY);
     bool ok = current()->state != CMD_CANCEL_REQUESTED;
     committing = ok;
     xSemaphoreGive(view);
+#ifdef PROBE_TEST
+    unsigned delay=atomic_exchange(&test_commit_delay,0);
+    if(delay) vTaskDelay(pdMS_TO_TICKS(delay));
+#endif
     return ok;
 }
 esp_err_t monitor_command(uint32_t id, monitor_command_t *out)
@@ -169,7 +177,18 @@ static esp_err_t release_window(bool control)
         m->error = ESP_ERR_TIMEOUT;
         end = -1;
     }
+    if (end < 0 && end != -1) {
+        worker.early = true;
+        m->error = ESP_FAIL;
+        m->interrupted++;
+    }
     unsigned ch = r->status.channel;
+    if (id!=RF_ED && r->status.phase==MON_ACTIVE && (worker.early || (control && !driver_active(id)))) {
+        worker.early=true;
+        m->error=ESP_ERR_INVALID_STATE;
+        end=worker.confirmed > r->started ? worker.confirmed : r->started;
+        pipeline_uncertain(id,ch,end,esp_timer_get_time());
+    }
     esp_err_t err = radio_release(r, end);
     if (err) return err;
     scan_t *j = &worker.plan.scans[id];
@@ -197,7 +216,10 @@ static esp_err_t change(operation_t op)
         worker.cancelling = true;
     } else if (worker.cancelling)
         return ESP_ERR_INVALID_STATE;
-    TRY(release_window(true));
+    if (op == STOP) {
+        while (release_window(true))
+            vTaskDelay(pdMS_TO_TICKS(worker.plan.config.scheduler.recovery_ms ?: 100));
+    } else TRY(release_window(true));
     if (op == PAUSE || op == RESUME) {
         if (!accept()) return ESP_ERR_TIMEOUT;
     }
@@ -315,6 +337,7 @@ static TickType_t schedule(void)
         rf_id_t id = s->owner;
         int64_t end = id == RF_ED ? ed_finished() : 0;
         bool active = s->phase == MON_ACTIVE && driver_active(id);
+        if(active) worker.confirmed=now;
         if (active && !end && now < worker.deadline) return 1;
         // With no competitor, renew the fixed reservation without toggling promiscuous RX.
         if (active && id == RF_WIFI && c->wifi_monitor.order == 2 && worker.plan.enabled == MON_WIFI) {
@@ -349,7 +372,7 @@ static TickType_t schedule(void)
     now = esp_timer_get_time();
     for (int i = 1; i < RF_COUNT; i++) {
         scan_t *j = &worker.plan.scans[i];
-        ready[i] = j->count && now >= j->due;
+        ready[i] = j->count && now >= j->due && !(i == RF_ED && ed_pending_cancel());
         weights[i] = j->weight;
     }
     // Once a window has exceeded its budget, serve the oldest waiter before
@@ -391,7 +414,8 @@ static TickType_t schedule(void)
         if (!s->owner) advance(id, esp_timer_get_time(), true);
         return 1;
     }
-    worker.deadline = r->started + us + (id == RF_ED ? 100000 : 0);
+    worker.confirmed=r->started;
+    worker.deadline = r->started + us + (id == RF_ED ? c->scheduler.ed_grace_ms * 1000 : 0);
     return 1;
 }
 static void scheduler(void *arg)
@@ -406,6 +430,13 @@ static void scheduler(void *arg)
             xSemaphoreGive(view);
             esp_err_t result = cancelled ? ESP_ERR_TIMEOUT : change(op);
             xSemaphoreTake(view, portMAX_DELAY);
+            if (!result && (op == START || op == APPLY))
+                atomic_store(&wait_ms, request.config.scheduler.command_ms);
+            if (detached && op == APPLY) {
+                xSemaphoreGive(view);
+                probe_finish_pending(&request.config);
+                xSemaphoreTake(view, portMAX_DELAY);
+            }
             current()->result = result;
             current()->state =
                 current()->state == CMD_CANCEL_REQUESTED && result ? CMD_CANCELLED : CMD_FINISHED;
@@ -452,7 +483,7 @@ static esp_err_t command(operation_t op, const probe_config_t *c, unsigned mask)
                                      .state = CMD_PENDING,
                                      .submitted_us = esp_timer_get_time(),
                                      .result = ESP_ERR_NOT_FINISHED};
-    committing = false;
+    committing = detached = false;
     if (c) request.config = *c;
     request.mask = mask;
     if (!xQueueSend(commands, &op, 0)) {
@@ -460,12 +491,13 @@ static esp_err_t command(operation_t op, const probe_config_t *c, unsigned mask)
         current()->result = ESP_FAIL;
     }
     xSemaphoreGive(view);
-    xSemaphoreTake(done, pdMS_TO_TICKS(4000));
+    xSemaphoreTake(done, pdMS_TO_TICKS(atomic_load(&wait_ms)));
     xSemaphoreTake(view, portMAX_DELAY);
     // After the commit point only local, infallible plan publication remains.
     esp_err_t result =
-        busy() ? (committing ? (op == APPLY ? ESP_OK : ESP_ERR_NOT_FINISHED) : ESP_ERR_TIMEOUT)
+        busy() ? (committing ? ESP_ERR_NOT_FINISHED : ESP_ERR_TIMEOUT)
                : current()->result;
+    detached = busy() && committing;
     if (busy() && !committing) current()->state = CMD_CANCEL_REQUESTED;
     xSemaphoreGive(view);
     xSemaphoreGive(clients);

@@ -50,8 +50,8 @@ COM6 是本次实测端口，请按实际连接替换。使用原生 USB Serial/
 
 状态值依次为 INITIALIZING=0、STANDBY=1、MANUAL_IDLE=2、MODE_UNAVAILABLE=3、DEGRADED=4、MONITOR_READY=5。硬件或配置错误时保留错误码和诊断，不自动擦除损坏或高版本 NVS。
 
-- probe_get 复制完整快照，调用者修改副本后用 probe_validate 和 probe_save。保存使用互斥锁和一个 NVS 字符串 probe/snapshot，先验证，提交成功再替换内存快照。并发完整写入以最后一次成功为准。probe_load 重新读取，probe_restore 写回默认值。启动策略、日志等级、时区和健康周期在下次重启统一生效。配置读取和 RF Gate 查询立即使用最新提交值。
-- probe_export / probe_import 使用 NUL 结尾、LF 分行的 key=value 文本，最大 3950 字节含终止符。导入是整份替换，缺失可选字段回到默认值。version 必填，v1 不含 system.health_s，先补 v2 默认值，再与 v2、v3 一起迁移到 v4，下次保存落盘。拒绝未知键、重复键和未知版本。数值为无符号十进制，开关用 0 或 1。仅导出 config.c 字段表列出的非敏感信息。probe_encode / probe_decode 可离线校验。
+- probe_get 复制完整快照，调用者修改副本后用 probe_validate 和 probe_save。保存使用双槽 NVS Blob 和选择键 probe/snapshot。ESP_OK 表示运行计划切换已完成。若返回 ESP_ERR_NOT_FINISHED，用 probe_save_phase 和 monitor_command 查询，勿重发或回滚。并发完整写入以最后一次成功为准。probe_load 重新读取，probe_restore 写回默认值。启动策略、日志等级、时区和健康周期在下次重启统一生效。配置读取和 RF Gate 查询立即使用最新提交值。
+- probe_export / probe_import 使用 NUL 结尾、LF 分行的 key=value 文本，最大 8192 字节含终止符。导入是整份替换，缺失可选字段回到默认值。version 必填，v1 不含 system.health_s，先补 v2 默认值，再与 v2、v3、v4 一起迁移到 v5，下次保存落盘。拒绝未知键、重复键和未知版本。数值为无符号十进制，开关用 0 或 1。仅导出 config.c 字段表列出的非敏感信息。probe_encode / probe_decode 可离线校验。
 - system.name 为 1–32 字节。日志等级 0–4，默认 3。健康周期 5–3600 秒，默认 60。无线参数已开放，scheduler.task_count 仍为预留参数。各组默认值和范围见 probe_defaults 与 fields，FUTURE 和 FLAG 仅接受默认值，合法但未实现的变更返回 ESP_ERR_NOT_SUPPORTED。
 - beacon_test.enabled 固定关闭，auto_start 默认 0，rf_gate 默认 1。probe_gate_required 查询是否还需本次确认，probe_gate_confirm 只在 RAM 标记确认。关闭 Gate 跨重启保留，无额外解锁。count 为 0–2，每个 profiles[0] 或 profiles[1] 独立保存 ssid（1–32 字节）和 country_ie（三字节国家与环境前缀，如 JP 加空格、CNI、USO）。不含信道三元组，完整帧留到 PR5。此字段不写入设备监管区域。
 - probe_subscribe 在主任务分发前注册，最多 6 个监听器。任务上下文调用 probe_publish，16 项队列满时返回 ESP_ERR_TIMEOUT 并累计丢弃数。主任务 probe_dispatch 同步调用监听器，监听器应快速返回。配置已提交后通知失败不撤销提交。probe_record_meta_t 是内存元数据，不直接用作磁盘布局。
@@ -59,7 +59,7 @@ COM6 是本次实测端口，请按实际连接替换。使用原生 USB Serial/
 最小导入示例（恢复其余默认值）：
 
 ```ini
-version=4
+version=5
 system.name=lab-c5
 system.mode=2
 system.timezone=CST-8
@@ -88,7 +88,11 @@ system.timezone=CST-8
 | `MST7` | 全年 UTC−7 |
 | `EST5EDT,M3.2.0/2,M11.1.0/2` | 冬季 UTC−5，夏季 UTC−4，3 月第二个星期日和 11 月第一个星期日当地 02 时切换 |
 
-按本工具链的 [Newlib tzset 实现](https://github.com/espressif/newlib-esp32/blob/9a0d3915/newlib/libc/time/tzset_r.c) 校验标准名和偏移，可追加夏令时名、可选偏移及一对逗号分隔的切换规则。名称限 3–10 个 ASCII 字母，尖括号内还可含数字和正负号。偏移可带正负号，时、分、秒范围分别为 0–24、0–59、0–59。规则支持 `Mm.w.d`（月 1–12、周 1–5、星期 0–6）、`J1` 至 `J365`（忽略闰日）或 0–365（含闰日），可附无符号的 `/时:分:秒`，小时 0–167（最多三位），分钟和秒各 0–59，分秒可省略。切换时间从规则日期的当地午夜算起，例如 `M3.2.0/25` 表示 3 月第二个星期日次日 01:00。UTC 偏移的小时仍限 0–24。指定夏令时名但省略两条规则时沿用 Newlib 默认切换日期。不支持 IANA 地名。v4 兼容既有时区值，无须重置 NVS。
+按本工具链的 [Newlib tzset 实现](https://github.com/espressif/newlib-esp32/blob/9a0d3915/newlib/libc/time/tzset_r.c) 校验标准名和偏移，可追加夏令时名、可选偏移及一对逗号分隔的切换规则。名称限 3–10 个 ASCII 字母，尖括号内还可含数字和正负号。偏移可带正负号，时、分、秒范围分别为 0–24、0–59、0–59。规则支持 `Mm.w.d`（月 1–12、周 1–5、星期 0–6）、`J1` 至 `J365`（忽略闰日）或 0–365（含闰日），可附无符号的 `/时:分:秒`，小时 0–167（最多三位），分钟和秒各 0–59，分秒可省略。切换时间从规则日期的当地午夜算起，例如 `M3.2.0/25` 表示 3 月第二个星期日次日 01:00。UTC 偏移的小时仍限 0–24。指定夏令时名但省略两条规则时沿用 Newlib 默认切换日期。不支持 IANA 地名。v5 兼容既有时区值，无须重置 NVS。
+
+## PR2 数据接口
+
+事件 Schema 3 提供 capture_id、window_id、逐订阅批次编号及负载有效长度。默认队列 96 条。离线记录建议单独订阅 OBS_CHANNEL 和 OBS_STATS，用 monitor_estimate 预估计划时间与容量。通过 monitor_ap_record 和 monitor_ble_record 按槽读取当前设备。详见[事务、测量与完整性契约](docs/PR2_ARCHITECTURE.md#schema-5-事务与事件-schema-3)。
 
 ## Schema、启动诊断与恢复
 

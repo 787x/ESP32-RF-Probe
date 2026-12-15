@@ -158,7 +158,7 @@ static void test_failed_reload(void)
     } cases[] = {
         {"version=2\nsystem.mode=99", ESP_ERR_INVALID_ARG, CONFIG_INVALID},
         {"version=2\ntransport.usb=1", ESP_ERR_NOT_SUPPORTED, CONFIG_UNSUPPORTED},
-        {"version=5", ESP_ERR_INVALID_VERSION, CONFIG_SCHEMA_MISMATCH},
+        {"version=6", ESP_ERR_INVALID_VERSION, CONFIG_SCHEMA_MISMATCH},
         {"version=2", ESP_ERR_NVS_INVALID_HANDLE, CONFIG_IO_FAILED},
         {"version=2", ESP_ERR_NVS_NOT_FOUND, CONFIG_MISSING}
     };
@@ -321,7 +321,10 @@ static void test_failed_save(bool confirmed)
         nvs_handle_t ns;
         size_t len = PROBE_TEXT_MAX;
         CHECK(nvs_open("probe_test",NVS_READONLY,&ns) == ESP_OK);
-        CHECK(nvs_get_str(ns,"snapshot",text,&len) == ESP_OK);
+        char key[8];
+        size_t k=sizeof(key);
+        CHECK(!nvs_get_str(ns,"snapshot",key,&k));
+        CHECK(!nvs_get_blob(ns,key,text,&len));
         nvs_close(ns);
         const probe_config_t *disk = cases[i].fail_set_at == 2 ? b : a;
         CHECK(probe_decode(text,got) == ESP_OK && !strcmp(got->system.name,disk->system.name));
@@ -351,7 +354,9 @@ static void run_tests(void)
 {
     test_schema();
     probe_info_t s;
-    probe_config_t c, copy;
+    probe_config_t *work=heap_caps_calloc(2,sizeof(probe_config_t),MALLOC_CAP_SPIRAM);
+    CHECK(work);
+
     CHECK(probe_info(&s) == ESP_OK && s.chip.model == CHIP_ESP32C5);
     CHECK(s.mode_valid && s.config_state == CONFIG_READY);
     CHECK(!s.queue_error && !s.timezone_error && !s.listener_error && !s.boot_event_error);
@@ -363,53 +368,53 @@ static void run_tests(void)
     CHECK(probe_capability(FEATURE_CONFIG) == CAP_ON && probe_capability(FEATURE_PSRAM) == CAP_ON);
     for (int i = FEATURE_WIFI; i <= FEATURE_SCHEDULER; ++i)
         CHECK(probe_capability(i) == (i<=FEATURE_154 ? CAP_OFF : i==FEATURE_SCHEDULER ? CAP_ON : CAP_NO_BUILD));
-    CHECK(probe_get(&c) == ESP_OK && c.version == PROBE_SCHEMA);
+    CHECK(probe_get(&work[0]) == ESP_OK && work[0].version == PROBE_SCHEMA);
     CHECK(probe_subscribe(observe) == ESP_OK && probe_dispatch(0));
     CHECK(probe_publish((probe_event_t)99) == ESP_ERR_INVALID_ARG);
     CHECK(probe_info(NULL) == ESP_ERR_INVALID_ARG);
     CHECK(probe_select(MONITOR_AUTO) == MONITOR_READY && probe_select(99) == MODE_UNAVAILABLE);
     CHECK(probe_select(SCHEDULED) == MODE_UNAVAILABLE && probe_select(BEACON_AUTO) == MODE_UNAVAILABLE);
-    CHECK(probe_export(text,PROBE_TEXT_MAX) == ESP_OK && probe_decode(text,&copy) == ESP_OK);
-    CHECK(copy.system.mode == c.system.mode && copy.beacon_test.rf_gate == c.beacon_test.rf_gate);
-    CHECK(probe_import("version=5") == ESP_ERR_INVALID_VERSION);
+    CHECK(probe_export(text,PROBE_TEXT_MAX) == ESP_OK && probe_decode(text,&work[1]) == ESP_OK);
+    CHECK(work[1].system.mode == work[0].system.mode && work[1].beacon_test.rf_gate == work[0].beacon_test.rf_gate);
+    CHECK(probe_import("version=6") == ESP_ERR_INVALID_VERSION);
     CHECK(probe_import("version=2\ntransport.usb=1") == ESP_ERR_NOT_SUPPORTED);
     CHECK(probe_import("version=2\nsystem.mode=7") == ESP_ERR_INVALID_ARG);
     CHECK(probe_import("version=2\nsystem.mode=2\nsystem.mode=3") == ESP_ERR_INVALID_ARG);
     CHECK(probe_import("version=2\nsystem.timezone=UTC") == ESP_ERR_INVALID_ARG);
-    CHECK(probe_decode("version=2\nsystem.timezone=CST-8\nregion.country=CN",&copy) == ESP_OK);
+    CHECK(probe_decode("version=2\nsystem.timezone=CST-8\nregion.country=CN",&work[1]) == ESP_OK);
     CHECK(probe_import("version=2\nregion.country=XX") == ESP_ERR_INVALID_ARG);
     CHECK(probe_import("version=2\nieee802154.channel=27") == ESP_ERR_INVALID_ARG);
     CHECK(probe_import("version=2\nble_monitor.window_ms=101") == ESP_ERR_INVALID_ARG);
     CHECK(probe_import("version=2\nbeacon_test.count=3") == ESP_ERR_INVALID_ARG);
     CHECK(probe_import("version=2\nsystem.health_s=4294967301") == ESP_ERR_INVALID_ARG);
-    CHECK(probe_decode("version=1\nsystem.name=old",&copy) == ESP_OK &&
-          copy.version == PROBE_SCHEMA && copy.system.health_s == 60 && copy.beacon_test.rf_gate);
+    CHECK(probe_decode("version=1\nsystem.name=old",&work[1]) == ESP_OK &&
+          work[1].version == PROBE_SCHEMA && work[1].system.health_s == 60 && work[1].beacon_test.rf_gate);
     CHECK(probe_decode("version=2\nbeacon_test.count=1\nbeacon_test.profiles[0].ssid=lab\n"
-                       "beacon_test.profiles[0].country_ie=JP ",&copy) == ESP_OK);
-    CHECK(!strcmp(copy.region.country,"00"));
-    CHECK(probe_load() == ESP_OK && probe_get(&copy) == ESP_OK && copy.system.mode == c.system.mode);
+                       "beacon_test.profiles[0].country_ie=JP ",&work[1]) == ESP_OK);
+    CHECK(!strcmp(work[1].region.country,"00"));
+    CHECK(probe_load() == ESP_OK && probe_get(&work[1]) == ESP_OK && work[1].system.mode == work[0].system.mode);
     if (s.mode == NETWORK_STANDBY) {
-        CHECK(s.state == STANDBY && probe_gate_required() && !c.beacon_test.enabled &&
-              !c.wifi_monitor.enabled && !c.ble_monitor.enabled && !c.ieee802154.enabled);
+        CHECK(s.state == STANDBY && probe_gate_required() && !work[0].beacon_test.enabled &&
+              !work[0].wifi_monitor.enabled && !work[0].ble_monitor.enabled && !work[0].ieee802154.enabled);
         CHECK(probe_import("version=2\nsystem.mode=2\nsystem.timezone=" EASTERN "\nbeacon_test.rf_gate=0\nbeacon_test.auto_start=1") == ESP_OK);
         CHECK(!probe_gate_required());
     } else if (s.mode == MANUAL) {
-        CHECK(s.state == MANUAL_IDLE && !probe_gate_required() && c.beacon_test.auto_start);
-        CHECK(!strcmp(c.system.timezone,EASTERN));
+        CHECK(s.state == MANUAL_IDLE && !probe_gate_required() && work[0].beacon_test.auto_start);
+        CHECK(!strcmp(work[0].system.timezone,EASTERN));
         struct tm local;
         time_t winter = 1705320000, summer = 1721044800; // 12:00 UTC, January/July 2024
         CHECK(localtime_r(&winter,&local) && local.tm_hour == 7 && local.tm_isdst == 0);
         CHECK(localtime_r(&summer,&local) && local.tm_hour == 8 && local.tm_isdst > 0);
         test_transition_times();
-        c.system.mode = BEACON_AUTO;
-        c.beacon_test.rf_gate = 1;
-        CHECK(probe_save(&c) == ESP_OK && probe_gate_required());
+        work[0].system.mode = BEACON_AUTO;
+        work[0].beacon_test.rf_gate = 1;
+        CHECK(probe_save(&work[0]) == ESP_OK && probe_gate_required());
         probe_gate_confirm();
         CHECK(!probe_gate_required());
     } else {
         CHECK(s.mode == BEACON_AUTO && s.state == MODE_UNAVAILABLE && probe_gate_required());
         CHECK(probe_restore() == ESP_OK && probe_load() == ESP_OK);
-        CHECK(probe_get(&c) == ESP_OK && c.system.mode == NETWORK_STANDBY && !c.beacon_test.auto_start);
+        CHECK(probe_get(&work[0]) == ESP_OK && work[0].system.mode == NETWORK_STANDBY && !work[0].beacon_test.auto_start);
     }
     CHECK(probe_dispatch(0) && saves == 1);
     if (s.mode == MANUAL) {
@@ -428,6 +433,7 @@ static void run_tests(void)
     test_failed_reload();
     test_failed_save(true);
 
+    free(work);
 }
 static nvs_handle_t test_ns;
 static char *scratch;
@@ -464,14 +470,14 @@ static void test_malformed(void)
     check_config(&defaults);
     ESP_LOGI("test","TYPE_PASS");
 
-    memset(scratch,'X',PROBE_TEXT_MAX);
-    scratch[PROBE_TEXT_MAX] = 0;
+    memset(scratch,'X',3950);
+    scratch[3950] = 0;
     CHECK(nvs_set_str(test_ns,"snapshot",scratch) == ESP_OK && nvs_commit(test_ns) == ESP_OK);
     CHECK(probe_load() == ESP_ERR_NVS_INVALID_LENGTH);
     check_invalid(CONFIG_INVALID,ESP_ERR_NVS_INVALID_LENGTH);
-    size_t len = (PROBE_TEXT_MAX+1);
+    size_t len = (3950+1);
     CHECK(nvs_get_str(test_ns,"snapshot",scratch,&len) == ESP_OK);
-    CHECK(len == (PROBE_TEXT_MAX+1) && strspn(scratch,"X") == PROBE_TEXT_MAX);
+    CHECK(len == (3950+1) && strspn(scratch,"X") == 3950);
     CHECK(probe_restore() == ESP_OK && probe_dispatch(0));
     check_config(&defaults);
     ESP_LOGI("test","LENGTH_PASS");
@@ -535,6 +541,26 @@ esp_err_t test_start(void)
         test_malformed();
         extern void monitor_unit_tests(void);
         monitor_unit_tests();
+        *migrated=*defaults;
+        for(unsigned i=0;i<96;i++)
+            sprintf(migrated->wifi_monitor.bssids+13*i,"%012x%s",i,i==95?"":",");
+        strcpy(migrated->wifi_monitor.ssids,"01234567890123456789012345678901,01234567890123456789012345678902");
+        strcpy(migrated->ble_monitor.addresses,"000000000001,000000000002,000000000003,000000000004");
+        strcpy(migrated->ble_monitor.uuids,"0123456789abcdef0123456789abcdef,1123456789abcdef0123456789abcdef");
+        strcpy(migrated->ieee802154.channels,"11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26");
+        strcpy(migrated->ieee802154.ed_channels,migrated->ieee802154.channels);
+        CHECK(!probe_save(migrated) && !probe_load() && !probe_export(text,PROBE_TEXT_MAX));
+        ESP_LOGI("test","blob roundtrip %zu",strlen(text)+1);
+        CHECK(strlen(text)>4000);
+        check_config(migrated);
+        char key[8];
+        len=sizeof(key);
+        CHECK(!nvs_get_str(test_ns,"snapshot",key,&len));
+        len=PROBE_TEXT_MAX;
+        CHECK(!nvs_get_blob(test_ns,key,text,&len));
+        text[len-1]^=1;
+        CHECK(!nvs_set_blob(test_ns,key,text,len) && !nvs_commit(test_ns));
+        CHECK(probe_load()==ESP_ERR_INVALID_CRC && probe_config_state()==CONFIG_INVALID);
         CHECK(nvs_set_str(test_ns,"snapshot","version=2\nsystem.name=old-snapshot\nbeacon_test.rf_gate=0")==ESP_OK);
         CHECK(nvs_commit(test_ns)==ESP_OK && probe_load()==ESP_OK);
         CHECK(!probe_get(migrated)&&migrated->version==PROBE_SCHEMA&&!strcmp(migrated->system.name,"old-snapshot")&&!migrated->beacon_test.rf_gate);

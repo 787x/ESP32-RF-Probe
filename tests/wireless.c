@@ -34,6 +34,8 @@ void prepare_wireless(void)
     strcpy(c.ieee802154.channels, "11,15,20,25");
     c.scheduler.scan_s = c.scheduler.stats_s = 2;
     c.privacy.address = 2;
+    monitor_estimate_t estimate;
+    CHECK(!monitor_estimate(&c,&estimate) && estimate.records==17 && estimate.total_us==2094096);
     CHECK(probe_save(&c) == ESP_OK);
     CHECK(probe_load() == ESP_OK);
 }
@@ -50,6 +52,7 @@ void wireless_tests(void)
     CHECK(!monitor_subscribe_ex(&(monitor_options_t){.capacity = 96, .overflow = DROP_LOW}, &fast) &&
           !monitor_subscribe(&slow));
     uint64_t last = 0;
+    unsigned batch_index=0;
     uint64_t (*listened)[178] = heap_caps_calloc(RF_COUNT, sizeof(*listened), MALLOC_CAP_SPIRAM);
     unsigned (*frames)[178] = heap_caps_calloc(RF_COUNT, sizeof(*frames), MALLOC_CAP_SPIRAM);
     CHECK(listened && frames);
@@ -67,7 +70,15 @@ void wireless_tests(void)
             CHECK(event.sequence > last && !event.meta.id && event.meta.timestamp_us > 0);
             last = event.sequence;
             CHECK(event.meta.boot_id && event.meta.revision && event.meta.session &&
-                  event.meta.schema == 2);
+                  event.meta.schema == 3);
+            CHECK(event.payload_bytes && event.detail && event.window_id);
+            if(event.meta.type==OBS_CHANNEL || event.meta.type==OBS_STATS) {
+                CHECK(event.batch_index==++batch_index && event.generated==event.batch_count);
+                if(event.meta.type==OBS_STATS) {
+                    CHECK(batch_index==event.batch_count);
+                    batch_index=0;
+                }
+            }
             if (event.meta.type == OBS_CSI) {
                 CHECK(event.csi.summary && !event.csi.raw && !event.csi.size && event.length);
                 CHECK(!last_csi || event.meta.timestamp_us - last_csi >= 100000);
@@ -132,6 +143,12 @@ void wireless_tests(void)
             next += seconds > 20 ? 10000000 : 2000000;
         }
         vTaskDelay(1);
+    }
+    if(low || high) {
+        static monitor_ap_t ap;
+        CHECK(!monitor_ap_record(0,&ap) && ap.signal.samples==ap.beacons+ap.responses &&
+              ap.last_us>=ap.first_us);
+        ESP_LOGI("pr2","AP slot samples=%lu",ap.signal.samples);
     }
     CHECK(!monitor_pause());
     monitor_queue_t fast_queue;

@@ -36,12 +36,13 @@ esp_err_t ble_prepare(void)
 }
 static int advertisement(struct ble_gap_event *event, void *arg)
 {
+    unsigned capture=atomic_load(&ingress.capture);
     if (!atomic_load(&ingress.ble_epoch) || atomic_load(&ingress.ble_epoch) != (uintptr_t)arg) {
         if (event->type == BLE_GAP_EVENT_EXT_DISC || event->type == BLE_GAP_EVENT_DISC)
             atomic_fetch_add(&ingress.stale, 1);
         return 0;
     }
-    packet_t p = {.us = esp_timer_get_time(), .epoch = (uintptr_t)arg, .sid = 255, .tx = 127};
+    packet_t p = {.capture=capture,.us = esp_timer_get_time(), .epoch = (uintptr_t)arg, .sid = 255, .tx = 127};
     const uint8_t *data;
     if (event->type == BLE_GAP_EVENT_EXT_DISC) {
         const struct ble_gap_ext_disc_desc *d = &event->ext_disc;

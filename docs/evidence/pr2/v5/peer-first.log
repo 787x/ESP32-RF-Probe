@@ -1,0 +1,142 @@
+I (2041) esp_psram: SPI SRAM memory test OK
+I (2050) cpu_start: Pro cpu start user code
+I (2050) cpu_start: cpu freq: 240000000 Hz
+I (2050) app_init: Application information:
+I (2050) app_init: Project name:     peer_check
+I (2050) app_init: App version:      3ce499b-dirty
+I (2051) app_init: Compile time:     Dec 15 2026 22:39:44
+I (2051) app_init: ELF file SHA256:  19f22f488...
+I (2051) app_init: ESP-IDF:          v5.5.4
+I (2051) efuse_init: Min chip rev:     v1.0
+I (2051) efuse_init: Max chip rev:     v1.99 
+I (2052) efuse_init: Chip rev:         v1.2
+I (2052) heap_init: Initializing. RAM available for dynamic allocation:
+I (2052) heap_init: At 4082FFD0 len 0002C5D0 (177 KiB): RAM
+I (2052) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2053) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2053) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2054) spi_flash: detected chip: boya
+I (2054) spi_flash: flash io: dio
+W (2054) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2055) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2055) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2057) main_task: Started on CPU0
+I (2057) main_task: Calling app_main()
+I (2227) BLE_INIT: Using main XTAL as clock source
+I (2227) BLE_INIT: ble controller commit:[bc223ab]
+I (2227) BLE_INIT: Bluetooth MAC: 10:bd:a3:f0:0a:3a
+I (2227) phy_init: phy_version 108,cdfe9643,Dec  2 2025,11:38:11
+I (2797) phy: libbtbb version: 980c3ee, Dec  2 2025, 11:38:24
+I (2857) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (3867) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (4877) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (5887) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (6757) peer: active=0 uuid=FFF0 manufacturer=FFFF adv=35 rsp=0 bad=0 filtered=647
+I (6887) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (7897) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (8907) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (9917) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (10787) peer: active=1 uuid=FFF0 manufacturer=FFFF adv=35 rsp=16 bad=0 filtered=730
+I (10917) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (11927) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (12937) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (13947) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (14817) peer: active=1 uuid=FFF1 manufacturer=FFFF adv=1 rsp=0 bad=0 filtered=818
+ESP_ERROR_CHECK failed: esp_err_t 0xffffffff (ESP_FAIL) at 0x4200a8d2
+file: "./main/peer.c" line 42
+func: window
+expression: ESP_FAIL
+
+abort() was called at PC 0x40810613 on core 0
+Core  0 register dump:
+MEPC    : 0x4081065e  RA      : 0x4081061c  SP      : 0x40833e60  GP      : 0x4081fb84  
+TP      : 0x40835e60  T0      : 0x37363534  T1      : 0x7271706f  T2      : 0x33323130  
+S0/FP   : 0x00000004  S1      : 0x40833ec4  A0      : 0x40833e8c  A1      : 0x40833ec2  
+A2      : 0x00000000  A3      : 0x40833eb9  A4      : 0x00000001  A5      : 0x40830000  
+A6      : 0x00000000  A7      : 0x76757473  S2      : 0x00000000  S3      : 0x00c157a6  
+S4      : 0x00000001  S5      : 0x42103f50  S6      : 0x4210d1f0  S7      : 0x00000001  
+S8      : 0x00000000  S9      : 0x00000000  S10     : 0x00000000  S11     : 0x00000000  
+T3      : 0x6e6d6c6b  T4      : 0x6a696867  T5      : 0x66656463  T6      : 0x62613938  
+MSTATUS : 0x00001881  MTVEC   : 0x40800003  MCAUSE  : 0x00000002  MTVAL   : 0x00000000  
+MHARTID : 0x00000000  
+
+Stack memory:
+40833e60: 0x42103e3c 0x4200a8d6 0x40833ec0 0x4081863e 0x00000000 0x00000000 0x4085e1a4 0x40822794
+40833e80: 0x40833ec4 0x408227b0 0x40833ec0 0x726f6261 0x20292874 0x20736177 0x6c6c6163 0x61206465
+40833ea0: 0x43502074 0x34783020 0x30313830 0x20333136 0x63206e6f 0x2065726f 0x00000030 0x00000000
+40833ec0: 0x40820030 0x31383034 0x33313630 0x00c15700 0x00000000 0x00000001 0x00000332 0x40810616
+40833ee0: 0x42103ea4 0x00000001 0x42103f50 0x4200a8d6 0x00000001 0x00000000 0x00000000 0x00000332
+40833f00: 0xa5a5a5a5 0xa5a5a5a5 0x00000006 0x00000004 0x00000000 0x00000000 0x00c163c8 0x00000000
+40833f20: 0x00c2cb23 0x00000000 0x00000003 0x00000003 0x00000002 0x00001200 0x00000d50 0x00131f18
+40833f40: 0x00024c00 0x00000006 0x00000000 0x00000000 0x00000018 0x00000010 0x00000000 0x00000000
+40833f60: 0x00000001 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40833f80: 0x00000000 0x0000001e 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40833fa0: 0x00000000 0x00000000 0x00b58b92 0x00000000 0x00c1642d 0x00000000 0x00000000 0x00000000
+40833fc0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40833fe0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40834000: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40834020: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40834040: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00b6632d 0x00000000
+40834060: 0x00ad9602 0x00000000 0x0004c487 0x00000000 0x00005dc0 0x00000000 0x00003ece 0x00000000
+40834080: 0x0000000c 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+408340a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+408340c0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+408340e0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40834100: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40834120: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40834140: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40834160: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40834180: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+408341a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x000008ea
+408341c0: 0x000008ea 0x00000000 0x00000893 0x00000000 0x00000000 0x00000000 0x0083e124 0x00000000
+408341e0: 0xfffff34e 0xffffffff 0x0000dcd9 0x00000057 0x00000000 0x00000000 0x00000000 0x00000000
+40834200: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40834220: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+40834240: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+
+
+
+ELF file SHA256: 19f22f488
+
+Rebooting...
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0xc (SW_CPU),boot:0x10 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x40810796
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (22) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (23) boot: compile time Dec 14 2026 22:06:27
+I (24) boot: chip revision: v1.2
+I (24) boot: efuse block revision: v0.3
+I (24) boot.esp32c5: SPI Speed      : 80MHz
+I (25) boot.esp32c5: SPI Mode       : DIO
+I (25) boot.esp32c5: SPI Flash Size : 16MB
+I (26) boot: Enabling RNG early entropy source...
+I (26) boot: Partition Table:
+I (26) boot: ## Label            Usage          Type ST Offset   Length
+I (27) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (27) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (28) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (29) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (30) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (30) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (31) boot: End of partition table
+I (32) esp_image: segment 0: paddr=00020020 vaddr=42100020 size=28e40h (167488) map
+I (69) esp_image: segment 1: paddr=00048e68 vaddr=40800000 size=071b0h ( 29104) load
+I (77) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=f17dch (989148) map

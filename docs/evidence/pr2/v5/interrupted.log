@@ -1,0 +1,2538 @@
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0x15 (USB_UART_HPSYS),boot:0x10 (SPI_FAST_FLASH_BOOT)
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (21) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (21) boot: compile time Dec 14 2026 22:06:27
+I (22) boot: chip revision: v1.2
+I (22) boot: efuse block revision: v0.3
+I (23) boot.esp32c5: SPI Speed      : 80MHz
+I (23) boot.esp32c5: SPI Mode       : DIO
+I (23) boot.esp32c5: SPI Flash Size : 16MB
+I (23) boot: Enabling RNG early entropy source...
+I (24) boot: Partition Table:
+I (24) boot: ## Label            Usage          Type ST Offset   Length
+I (24) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (25) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (25) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (26) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (26) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (27) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (28) boot: End of partition table
+I (28) esp_image: segment 0: paddr=00020020 vaddr=42110020 size=2fa78h (195192) map
+I (60) esp_image: segment 1: paddr=0004faa0 vaddr=40800000 size=00578h (  1400) load
+I (61) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=1029e0h (1059296) map
+I (227) esp_image: segment 3: paddr=00152a08 vaddr=40800578 size=1ee44h (126532) load
+I (251) esp_image: segment 4: paddr=00171854 vaddr=4081f400 size=05804h ( 22532) load
+I (262) boot: Loaded app from partition at offset 0x20000
+I (263) boot: Disabling RNG early entropy source...
+I (264) MSPI Timing: Enter flash timing tuning
+I (265) esp_psram: Found 8MB PSRAM device
+I (265) esp_psram: Speed: 40MHz
+I (266) cpu_start: Unicore app
+I (2057) esp_psram: SPI SRAM memory test OK
+I (2066) cpu_start: Pro cpu start user code
+I (2066) cpu_start: cpu freq: 240000000 Hz
+I (2066) app_init: Application information:
+I (2066) app_init: Project name:     rf_probe
+I (2067) app_init: App version:      0.2.0
+I (2067) app_init: Compile time:     Dec 15 2026 11:26:18
+I (2067) app_init: ELF file SHA256:  939f438be...
+I (2067) app_init: ESP-IDF:          v5.5.4
+I (2067) efuse_init: Min chip rev:     v1.0
+I (2067) efuse_init: Max chip rev:     v1.99 
+I (2068) efuse_init: Chip rev:         v1.2
+I (2068) heap_init: Initializing. RAM available for dynamic allocation:
+I (2068) heap_init: At 40831970 len 0002AC30 (171 KiB): RAM
+I (2068) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2069) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2069) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2070) spi_flash: detected chip: boya
+I (2070) spi_flash: flash io: dio
+W (2070) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2071) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2071) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2073) main_task: Started on CPU0
+I (2073) main_task: Calling app_main()
+E (2133) probe: config: ESP_ERR_NVS_NOT_ENOUGH_SPACE
+I (2133) probe: mode=0 state=4; network/management unavailable; beacon=off
+I (2133) probe: fw=0.2.0 idf=v5.5.4 chip=23 rev=102 reset=11 schema=5 flash=16777216 psram=8388608
+I (2133) probe: phase=0 owner=0 channel=0 backlog=0 reader_lost=0
+I (2133) probe: free/min internal=172432/172360 external=8351040/8351040 tasks=3 stack_min=3404 queue=0 lost=0
+I (2203) test: FIRST_WRITE_PASS
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0xc (SW_CPU),boot:0x10 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x40810796
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (22) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (23) boot: compile time Dec 14 2026 22:06:27
+I (24) boot: chip revision: v1.2
+I (24) boot: efuse block revision: v0.3
+I (24) boot.esp32c5: SPI Speed      : 80MHz
+I (25) boot.esp32c5: SPI Mode       : DIO
+I (25) boot.esp32c5: SPI Flash Size : 16MB
+I (26) boot: Enabling RNG early entropy source...
+I (26) boot: Partition Table:
+I (26) boot: ## Label            Usage          Type ST Offset   Length
+I (27) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (27) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (28) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (29) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (30) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (30) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (31) boot: End of partition table
+I (32) esp_image: segment 0: paddr=00020020 vaddr=42110020 size=2fa78h (195192) map
+I (75) esp_image: segment 1: paddr=0004faa0 vaddr=40800000 size=00578h (  1400) load
+I (76) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=1029e0h (1059296) map
+I (299) esp_image: segment 3: paddr=00152a08 vaddr=40800578 size=1ee44h (126532) load
+I (332) esp_image: segment 4: paddr=00171854 vaddr=4081f400 size=05804h ( 22532) load
+I (350) boot: Loaded app from partition at offset 0x20000
+I (350) boot: Disabling RNG early entropy source...
+I (352) MSPI Timing: Enter flash timing tuning
+I (353) esp_psram: Found 8MB PSRAM device
+I (354) esp_psram: Speed: 40MHz
+I (354) cpu_start: Unicore app
+I (2249) esp_psram: SPI SRAM memory test OK
+I (2258) cpu_start: Pro cpu start user code
+I (2258) cpu_start: cpu freq: 240000000 Hz
+I (2258) app_init: Application information:
+I (2258) app_init: Project name:     rf_probe
+I (2259) app_init: App version:      0.2.0
+I (2259) app_init: Compile time:     Dec 15 2026 11:26:18
+I (2259) app_init: ELF file SHA256:  939f438be...
+I (2259) app_init: ESP-IDF:          v5.5.4
+I (2259) efuse_init: Min chip rev:     v1.0
+I (2260) efuse_init: Max chip rev:     v1.99 
+I (2260) efuse_init: Chip rev:         v1.2
+I (2260) heap_init: Initializing. RAM available for dynamic allocation:
+I (2260) heap_init: At 40831970 len 0002AC30 (171 KiB): RAM
+I (2260) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2261) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2261) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2262) spi_flash: detected chip: boya
+I (2262) spi_flash: flash io: dio
+W (2262) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2263) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2264) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2265) main_task: Started on CPU0
+I (2265) main_task: Calling app_main()
+I (2275) probe: mode=0 state=1; network/management unavailable; beacon=off
+I (2395) probe: fw=0.2.0 idf=v5.5.4 chip=23 rev=102 reset=3 schema=5 flash=16777216 psram=8388608
+I (2395) probe: phase=0 owner=0 channel=0 backlog=0 reader_lost=0
+I (2395) probe: free/min internal=172300/172228 external=8345780/8345780 tasks=3 stack_min=3432 queue=0 lost=0
+I (2435) test: PASS mode 0
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0xc (SW_CPU),boot:0x10 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x40810796
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (22) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (23) boot: compile time Dec 14 2026 22:06:27
+I (24) boot: chip revision: v1.2
+I (24) boot: efuse block revision: v0.3
+I (24) boot.esp32c5: SPI Speed      : 80MHz
+I (25) boot.esp32c5: SPI Mode       : DIO
+I (25) boot.esp32c5: SPI Flash Size : 16MB
+I (26) boot: Enabling RNG early entropy source...
+I (26) boot: Partition Table:
+I (26) boot: ## Label            Usage          Type ST Offset   Length
+I (27) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (27) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (28) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (29) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (30) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (30) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (31) boot: End of partition table
+I (32) esp_image: segment 0: paddr=00020020 vaddr=42110020 size=2fa78h (195192) map
+I (75) esp_image: segment 1: paddr=0004faa0 vaddr=40800000 size=00578h (  1400) load
+I (76) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=1029e0h (1059296) map
+I (300) esp_image: segment 3: paddr=00152a08 vaddr=40800578 size=1ee44h (126532) load
+I (332) esp_image: segment 4: paddr=00171854 vaddr=4081f400 size=05804h ( 22532) load
+I (350) boot: Loaded app from partition at offset 0x20000
+I (351) boot: Disabling RNG early entropy source...
+I (352) MSPI Timing: Enter flash timing tuning
+I (353) esp_psram: Found 8MB PSRAM device
+I (354) esp_psram: Speed: 40MHz
+I (354) cpu_start: Unicore app
+I (2250) esp_psram: SPI SRAM memory test OK
+I (2258) cpu_start: Pro cpu start user code
+I (2258) cpu_start: cpu freq: 240000000 Hz
+I (2258) app_init: Application information:
+I (2259) app_init: Project name:     rf_probe
+I (2259) app_init: App version:      0.2.0
+I (2259) app_init: Compile time:     Dec 15 2026 11:26:18
+I (2259) app_init: ELF file SHA256:  939f438be...
+I (2259) app_init: ESP-IDF:          v5.5.4
+I (2260) efuse_init: Min chip rev:     v1.0
+I (2260) efuse_init: Max chip rev:     v1.99 
+I (2260) efuse_init: Chip rev:         v1.2
+I (2260) heap_init: Initializing. RAM available for dynamic allocation:
+I (2261) heap_init: At 40831970 len 0002AC30 (171 KiB): RAM
+I (2261) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2261) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2261) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2262) spi_flash: detected chip: boya
+I (2262) spi_flash: flash io: dio
+W (2263) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2263) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2264) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2265) main_task: Started on CPU0
+I (2265) main_task: Calling app_main()
+I (2445) probe: mode=2 state=2; network/management unavailable; beacon=off
+I (2565) probe: fw=0.2.0 idf=v5.5.4 chip=23 rev=102 reset=3 schema=5 flash=16777216 psram=8388608
+I (2565) probe: phase=0 owner=0 channel=0 backlog=0 reader_lost=0
+I (2565) probe: free/min internal=154616/154544 external=7072764/7072764 tasks=5 stack_min=3432 queue=0 lost=0
+I (2625) test: extended DST boundaries verified
+I (4585) pr2: PASS reordered FIFO, loss attribution, filtered activity and 1200000 us split
+I (4595) pr2: PASS synthetic queue overflow and duplicate aggregation (no RF)
+W (4715) scheduler: radio=2 ch=0 start=ESP_FAIL
+E (5695) scheduler: prepare radio=2 error=ESP_FAIL
+E (10445) scheduler: prepare radio=2 error=ESP_FAIL
+E (10445) scheduler: prepare radio=2 error=ESP_FAIL
+I (13205) pr2: PASS scheduler faults, timeout, cancellation, late completion and rollback (no RF)
+I (13205) test: PASS mode 2
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0xc (SW_CPU),boot:0x10 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x40810796
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (22) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (23) boot: compile time Dec 14 2026 22:06:27
+I (24) boot: chip revision: v1.2
+I (24) boot: efuse block revision: v0.3
+I (24) boot.esp32c5: SPI Speed      : 80MHz
+I (25) boot.esp32c5: SPI Mode       : DIO
+I (25) boot.esp32c5: SPI Flash Size : 16MB
+I (26) boot: Enabling RNG early entropy source...
+I (26) boot: Partition Table:
+I (26) boot: ## Label            Usage          Type ST Offset   Length
+I (27) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (27) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (28) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (29) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (30) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (30) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (31) boot: End of partition table
+I (32) esp_image: segment 0: paddr=00020020 vaddr=42110020 size=2fa78h (195192) map
+I (75) esp_image: segment 1: paddr=0004faa0 vaddr=40800000 size=00578h (  1400) load
+I (76) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=1029e0h (1059296) map
+I (299) esp_image: segment 3: paddr=00152a08 vaddr=40800578 size=1ee44h (126532) load
+I (332) esp_image: segment 4: paddr=00171854 vaddr=4081f400 size=05804h ( 22532) load
+I (350) boot: Loaded app from partition at offset 0x20000
+I (350) boot: Disabling RNG early entropy source...
+I (352) MSPI Timing: Enter flash timing tuning
+I (353) esp_psram: Found 8MB PSRAM device
+I (354) esp_psram: Speed: 40MHz
+I (354) cpu_start: Unicore app
+I (2249) esp_psram: SPI SRAM memory test OK
+I (2258) cpu_start: Pro cpu start user code
+I (2258) cpu_start: cpu freq: 240000000 Hz
+I (2258) app_init: Application information:
+I (2258) app_init: Project name:     rf_probe
+I (2259) app_init: App version:      0.2.0
+I (2259) app_init: Compile time:     Dec 15 2026 11:26:18
+I (2259) app_init: ELF file SHA256:  939f438be...
+I (2259) app_init: ESP-IDF:          v5.5.4
+I (2260) efuse_init: Min chip rev:     v1.0
+I (2260) efuse_init: Max chip rev:     v1.99 
+I (2260) efuse_init: Chip rev:         v1.2
+I (2260) heap_init: Initializing. RAM available for dynamic allocation:
+I (2260) heap_init: At 40831970 len 0002AC30 (171 KiB): RAM
+I (2261) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2261) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2261) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2262) spi_flash: detected chip: boya
+I (2262) spi_flash: flash io: dio
+W (2262) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2263) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2264) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2265) main_task: Started on CPU0
+I (2265) main_task: Calling app_main()
+I (2275) probe: mode=4 state=3; network/management unavailable; beacon=off
+W (2275) probe: requested mode not implemented
+I (2395) probe: fw=0.2.0 idf=v5.5.4 chip=23 rev=102 reset=3 schema=5 flash=16777216 psram=8388608
+I (2395) probe: phase=0 owner=0 channel=0 backlog=0 reader_lost=0
+I (2395) probe: free/min internal=172132/172060 external=8345780/8345780 tasks=3 stack_min=3432 queue=0 lost=0
+I (2485) test: PASS mode 4
+I (2785) test: NVS case 0 confirmed=0 disk=snapshot-A recovered
+I (2895) test: NVS case 1 confirmed=0 disk=snapshot-A recovered
+E (3005) probe: snapshot rollback failed: ESP_ERR_NVS_NOT_ENOUGH_SPACE
+I (3085) test: NVS case 2 confirmed=0 disk=snapshot-B recovered
+E (3165) probe: snapshot rollback failed: ESP_ERR_NVS_NOT_ENOUGH_SPACE
+I (3285) test: NVS case 3 confirmed=0 disk=snapshot-B recovered
+E (3365) probe: snapshot rollback failed: ESP_FAIL
+I (3475) test: NVS case 4 confirmed=0 disk=snapshot-A recovered
+I (3775) test: NVS case 0 confirmed=1 disk=snapshot-A recovered
+I (3865) test: NVS case 1 confirmed=1 disk=snapshot-A recovered
+E (3945) probe: snapshot rollback failed: ESP_ERR_NVS_NOT_ENOUGH_SPACE
+I (4005) test: NVS case 2 confirmed=1 disk=snapshot-B recovered
+E (4075) probe: snapshot rollback failed: ESP_ERR_NVS_NOT_ENOUGH_SPACE
+I (4145) test: NVS case 3 confirmed=1 disk=snapshot-B recovered
+E (4265) probe: snapshot rollback failed: ESP_FAIL
+I (4375) test: NVS case 4 confirmed=1 disk=snapshot-A recovered
+I (4425) test: TYPE_PASS
+I (4535) test: LENGTH_PASS
+I (4685) pr2: PASS survey intervals, rates, IE suites, presets and 1024 parser inputs
+I (4715) pr2: schema maximum 5059 bytes
+I (4715) pr2: PASS parsing, configuration and 10000 arbiter transitions
+I (4785) test: blob roundtrip 4322
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0xc (SW_CPU),boot:0x10 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x40810796
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (22) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (23) boot: compile time Dec 14 2026 22:06:27
+I (24) boot: chip revision: v1.2
+I (24) boot: efuse block revision: v0.3
+I (24) boot.esp32c5: SPI Speed      : 80MHz
+I (25) boot.esp32c5: SPI Mode       : DIO
+I (25) boot.esp32c5: SPI Flash Size : 16MB
+I (26) boot: Enabling RNG early entropy source...
+I (26) boot: Partition Table:
+I (26) boot: ## Label            Usage          Type ST Offset   Length
+I (27) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (28) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (28) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (29) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (30) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (30) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (31) boot: End of partition table
+I (32) esp_image: segment 0: paddr=00020020 vaddr=42110020 size=2fa78h (195192) map
+I (75) esp_image: segment 1: paddr=0004faa0 vaddr=40800000 size=00578h (  1400) load
+I (76) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=1029e0h (1059296) map
+I (300) esp_image: segment 3: paddr=00152a08 vaddr=40800578 size=1ee44h (126532) load
+I (332) esp_image: segment 4: paddr=00171854 vaddr=4081f400 size=05804h ( 22532) load
+I (350) boot: Loaded app from partition at offset 0x20000
+I (351) boot: Disabling RNG early entropy source...
+I (352) MSPI Timing: Enter flash timing tuning
+I (354) esp_psram: Found 8MB PSRAM device
+I (354) esp_psram: Speed: 40MHz
+I (354) cpu_start: Unicore app
+I (2250) esp_psram: SPI SRAM memory test OK
+I (2258) cpu_start: Pro cpu start user code
+I (2258) cpu_start: cpu freq: 240000000 Hz
+I (2259) app_init: Application information:
+I (2259) app_init: Project name:     rf_probe
+I (2259) app_init: App version:      0.2.0
+I (2259) app_init: Compile time:     Dec 15 2026 11:26:18
+I (2259) app_init: ELF file SHA256:  939f438be...
+I (2259) app_init: ESP-IDF:          v5.5.4
+I (2260) efuse_init: Min chip rev:     v1.0
+I (2260) efuse_init: Max chip rev:     v1.99 
+I (2260) efuse_init: Chip rev:         v1.2
+I (2260) heap_init: Initializing. RAM available for dynamic allocation:
+I (2261) heap_init: At 40831970 len 0002AC30 (171 KiB): RAM
+I (2261) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2261) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2261) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2262) spi_flash: detected chip: boya
+I (2262) spi_flash: flash io: dio
+W (2263) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2263) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2264) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2265) main_task: Started on CPU0
+I (2265) main_task: Calling app_main()
+I (2445) pp: pp rom version: b025441
+I (2445) net80211: net80211 rom version: b025441
+I (2455) wifi:wifi driver task: 4085f378, prio:23, stack:6656, core=0
+I (2455) wifi:wifi firmware version: 0947e8b
+I (2455) wifi:wifi certification version: v7.0
+I (2455) wifi:config NVS flash: disabled
+I (2455) wifi:config nano formatting: disabled
+I (2455) wifi:mac_version:HAL_MAC_ESP32AX_752MP_ECO2,ut_version:N, band mode:0x3
+I (2455) wifi:Init data frame dynamic rx buffer num: 32
+I (2455) wifi:Init static rx mgmt buffer num: 5
+I (2455) wifi:Init management short buffer num: 32
+I (2455) wifi:Init dynamic tx buffer num: 32
+I (2455) wifi:Init static tx FG buffer num: 2
+I (2455) wifi:Init static rx buffer size: 2212 (rxctrl:64, csi:512)
+I (2455) wifi:Init static rx buffer num: 10
+I (2455) wifi:Init dynamic rx buffer num: 32
+I (2455) wifi_init: rx ba win: 6
+I (2455) wifi_init: accept mbox: 6
+I (2455) wifi_init: tcpip mbox: 32
+I (2455) wifi_init: udp mbox: 6
+I (2455) wifi_init: tcp mbox: 6
+I (2455) wifi_init: tcp tx win: 5760
+I (2455) wifi_init: tcp rx win: 5760
+I (2455) wifi_init: tcp mss: 1440
+I (2455) wifi_init: WiFi IRAM OP enabled
+I (2455) wifi_init: WiFi RX IRAM OP enabled
+I (2455) wifi_init: WiFi SLP IRAM OP enabled
+I (2455) phy_init: phy_version 108,cdfe9643,Dec  2 2025,11:38:11
+W (3025) wifi:WDEV_RXCCK_DELAY:960
+W (3025) wifi:WDEV_RXOFDM_DELAY:262
+W (3025) wifi:WDEV_RX_11G_OFDM_DELAY:263
+W (3025) wifi:WDEV_TXCCK_DELAY:630
+W (3025) wifi:WDEV_TXOFDM_DELAY:94
+W (3025) wifi:ACK_TAB0   :0x   90a0b, QAM16:0x9 (24Mbps), QPSK:0xa (12Mbps), BPSK:0xb (6Mbps)
+W (3025) wifi:CTS_TAB0   :0x   90a0b, QAM16:0x9 (24Mbps), QPSK:0xa (12Mbps), BPSK:0xb (6Mbps)
+W (3025) wifi:WDEVBEAMFORMCONF:0x61d7120, HE_BF_RPT_RA_SET_OPT:1
+W (3025) wifi:WDEVVHTBEAMFORMCONF: 0x61d7120, WDEV_VHT_BEAMFORMEE_ENA: 1, WDEV_VHT_NG_SEL: 0
+W (3025) wifi:(agc)0x600a7128:0xd21f0c20, min.avgNF:0xce->0xd2(dB), RCalCount:0x1f0, min.RRssi:0xc20(-62.00)
+W (3025) wifi:MODEM_SYSCON_WIFI_BB_CFG_REG(0x600a9c18):0x10003802
+W (3025) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (3025) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (3025) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (3025) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (3025) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (3025) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (3025) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (3025) wifi:(phy)rate:0x8(    48Mbps), pwr:17, txing:17
+W (3025) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (3025) wifi:(phy)rate:0xa(    12Mbps), pwr:19, txing:19
+W (3025) wifi:(phy)rate:0xb(     6Mbps), pwr:19, txing:19
+W (3025) wifi:(phy)rate:0xc(    54Mbps), pwr:17, txing:17
+W (3025) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (3025) wifi:(phy)rate:0xe(    18Mbps), pwr:19, txing:19
+W (3025) wifi:(phy)rate:0xf(     9Mbps), pwr:19, txing:19
+W (3025) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:19, bw40:18), txing:19, HE pwr(bw20:19), txing:19
+W (3025) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:19, bw40:18), txing:19, HE pwr(bw20:19), txing:19
+W (3025) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:18, bw40:17), txing:18, HE pwr(bw20:18), txing:18
+W (3025) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:18, bw40:17), txing:18, HE pwr(bw20:18), txing:18
+W (3025) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (3025) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (3025) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (3025) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (3025) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:19, bw40:16), txing:19, HE pwr(bw20:16), txing:16
+W (3025) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:18, bw40:16), txing:18, HE pwr(bw20:15), txing:15
+W (3025) wifi:(hal)co_hosted_bss:0, max_indicator:0, bitmask:0xff, mBSSIDsEnable:0
+I (3025) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (3035) wifi:mode : null
+I (3035) wifi:(2.4G)set country: cc=01  schan=1 nchan=11 policy=1
+
+I (3035) wifi:(5G)set country: cc=01 , wifi_5g_channel_mask=0x1fe, policy=1
+
+I (3035) plan: cc=01 mask=000001fe candidates=7
+I (3035) BLE_INIT: Using main XTAL as clock source
+I (3035) BLE_INIT: ble controller commit:[bc223ab]
+I (3035) BLE_INIT: Bluetooth MAC: 10:bd:a3:f0:0a:3a
+I (3035) phy: libbtbb version: 980c3ee, Dec  2 2025, 11:38:24
+I (3085) wifi:ic_enable_sniffer
+I (3085) probe: mode=1 state=5; network/management unavailable; beacon=off
+I (3085) pr2: t=0 phase=3 owner=1 ch=1 beacon24=0 beacon5=0 ble=0 ext=0 mac=0 ed=0 stats=0 csi=0/0 heap=62340 psram=6754716
+I (3085) pr2: id=1 switches=1 err=0 start=0 stop=0 timeout=0 actual=3716 rx=0 bad=0 drop=0 dup=0
+I (3085) pr2: id=2 switches=0 err=0 start=0 stop=0 timeout=0 actual=0 rx=0 bad=0 drop=0 dup=0
+I (3085) pr2: id=3 switches=0 err=0 start=0 stop=0 timeout=0 actual=0 rx=0 bad=0 drop=0 dup=0
+I (3085) pr2: id=4 switches=0 err=0 start=0 stop=0 timeout=0 actual=0 rx=0 bad=0 drop=0 dup=0
+I (3085) pr2: mem min=62240 largest=45056 psmin=6754716 pslargest=6684672 parser=4864 radio=3264 pool=1253144 readers=301056 peaks=0/0/0 channels=0 published=0 limited=0 filtered=0 stale=0 unassigned=0
+I (3265) wifi:ic_disable_sniffer
+I (3265) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (3895) wifi:ic_enable_sniffer
+I (4075) wifi:ic_disable_sniffer
+I (4195) wifi:ic_enable_sniffer
+I (4375) wifi:ic_disable_sniffer
+I (4495) wifi:wifi set band, new band 2, old band 1
+I (4495) wifi:ic_enable_sniffer
+I (4675) wifi:ic_disable_sniffer
+I (4795) wifi:ic_enable_sniffer
+I (4975) wifi:ic_disable_sniffer
+I (4975) wifi:ic_enable_sniffer
+I (5155) wifi:ic_disable_sniffer
+I (5155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (5785) wifi:ic_enable_sniffer
+I (5965) wifi:ic_disable_sniffer
+I (6085) wifi:wifi set band, new band 1, old band 2
+I (6085) wifi:ic_enable_sniffer
+I (6265) wifi:ic_disable_sniffer
+I (6385) wifi:ic_enable_sniffer
+I (6565) wifi:ic_disable_sniffer
+I (6685) wifi:ic_enable_sniffer
+I (6865) wifi:ic_disable_sniffer
+I (6865) wifi:wifi set band, new band 2, old band 1
+I (6865) wifi:ic_enable_sniffer
+I (7045) wifi:ic_disable_sniffer
+I (7135) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (7775) wifi:ic_enable_sniffer
+I (7955) wifi:ic_disable_sniffer
+I (8075) wifi:ic_enable_sniffer
+I (8255) wifi:ic_disable_sniffer
+I (8375) wifi:ic_enable_sniffer
+I (8555) wifi:ic_disable_sniffer
+I (8675) wifi:wifi set band, new band 1, old band 2
+I (8675) wifi:ic_enable_sniffer
+I (8855) wifi:ic_disable_sniffer
+I (8855) wifi:ic_enable_sniffer
+I (9035) wifi:ic_disable_sniffer
+I (9035) wifi:ic_enable_sniffer
+I (9215) wifi:ic_disable_sniffer
+I (9215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (9845) wifi:wifi set band, new band 2, old band 1
+I (9845) wifi:ic_enable_sniffer
+I (10025) wifi:ic_disable_sniffer
+I (10145) wifi:ic_enable_sniffer
+I (10325) wifi:ic_disable_sniffer
+I (10445) wifi:ic_enable_sniffer
+I (10625) wifi:ic_disable_sniffer
+I (10745) wifi:ic_enable_sniffer
+I (10925) wifi:ic_disable_sniffer
+I (10925) wifi:wifi set band, new band 1, old band 2
+I (10925) wifi:ic_enable_sniffer
+I (11155) wifi:ic_disable_sniffer
+I (11155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (11785) wifi:ic_enable_sniffer
+I (11965) wifi:ic_disable_sniffer
+I (12085) wifi:ic_enable_sniffer
+I (12265) wifi:ic_disable_sniffer
+I (12385) wifi:wifi set band, new band 2, old band 1
+I (12385) wifi:ic_enable_sniffer
+I (12565) wifi:ic_disable_sniffer
+I (12685) wifi:ic_enable_sniffer
+I (12865) wifi:ic_disable_sniffer
+I (12865) wifi:ic_enable_sniffer
+I (13045) wifi:ic_disable_sniffer
+I (13045) wifi:ic_enable_sniffer
+I (13145) pr2: t=10 phase=3 owner=1 ch=48 beacon24=204 beacon5=23 ble=137 ext=4 mac=0 ed=20 stats=5 csi=138/0 heap=62340 psram=6754716
+I (13145) pr2: id=1 switches=28 err=0 start=0 stop=0 timeout=0 actual=4863665 rx=281 bad=0 drop=4 dup=0
+I (13145) pr2: id=2 switches=5 err=0 start=0 stop=0 timeout=0 actual=2530567 rx=249 bad=0 drop=0 dup=112
+I (13145) pr2: id=3 switches=20 err=0 start=0 stop=0 timeout=0 actual=2163689 rx=0 bad=0 drop=0 dup=0
+I (13145) pr2: id=4 switches=20 err=0 start=0 stop=0 timeout=0 actual=22565 rx=20 bad=0 drop=0 dup=0
+I (13145) pr2: mem min=59296 largest=45056 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=18 limited=120 filtered=0 stale=0 unassigned=0
+I (13225) wifi:ic_disable_sniffer
+I (13225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (13855) wifi:wifi set band, new band 1, old band 2
+I (13855) wifi:ic_enable_sniffer
+I (14035) wifi:ic_disable_sniffer
+I (14155) wifi:ic_enable_sniffer
+I (14335) wifi:ic_disable_sniffer
+I (14455) wifi:ic_enable_sniffer
+I (14635) wifi:ic_disable_sniffer
+I (14755) wifi:wifi set band, new band 2, old band 1
+I (14755) wifi:ic_enable_sniffer
+I (14935) wifi:ic_disable_sniffer
+I (14935) wifi:ic_enable_sniffer
+I (15145) wifi:ic_disable_sniffer
+I (15145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (15775) wifi:ic_enable_sniffer
+I (15955) wifi:ic_disable_sniffer
+I (16075) wifi:ic_enable_sniffer
+I (16255) wifi:ic_disable_sniffer
+I (16375) wifi:wifi set band, new band 1, old band 2
+I (16375) wifi:ic_enable_sniffer
+I (16555) wifi:ic_disable_sniffer
+I (16675) wifi:ic_enable_sniffer
+I (16855) wifi:ic_disable_sniffer
+I (16855) wifi:ic_enable_sniffer
+I (17035) wifi:ic_disable_sniffer
+I (17035) wifi:wifi set band, new band 2, old band 1
+I (17035) wifi:ic_enable_sniffer
+I (17215) wifi:ic_disable_sniffer
+I (17215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (17845) wifi:ic_enable_sniffer
+I (18025) wifi:ic_disable_sniffer
+I (18145) wifi:ic_enable_sniffer
+I (18325) wifi:ic_disable_sniffer
+I (18445) wifi:ic_enable_sniffer
+I (18625) wifi:ic_disable_sniffer
+I (18745) wifi:wifi set band, new band 1, old band 2
+I (18745) wifi:ic_enable_sniffer
+I (18925) wifi:ic_disable_sniffer
+I (18925) wifi:ic_enable_sniffer
+I (19145) wifi:ic_disable_sniffer
+I (19145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (19775) wifi:ic_enable_sniffer
+I (19955) wifi:ic_disable_sniffer
+I (20075) wifi:wifi set band, new band 2, old band 1
+I (20075) wifi:ic_enable_sniffer
+I (20255) wifi:ic_disable_sniffer
+I (20375) wifi:ic_enable_sniffer
+I (20555) wifi:ic_disable_sniffer
+I (20675) wifi:ic_enable_sniffer
+I (20855) wifi:ic_disable_sniffer
+I (20855) wifi:ic_enable_sniffer
+I (21035) wifi:ic_disable_sniffer
+I (21035) wifi:wifi set band, new band 1, old band 2
+I (21035) wifi:ic_enable_sniffer
+I (21215) wifi:ic_disable_sniffer
+I (21215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (21845) wifi:ic_enable_sniffer
+I (22025) wifi:ic_disable_sniffer
+I (22145) wifi:ic_enable_sniffer
+I (22325) wifi:ic_disable_sniffer
+I (22445) wifi:wifi set band, new band 2, old band 1
+I (22445) wifi:ic_enable_sniffer
+I (22625) wifi:ic_disable_sniffer
+I (22745) wifi:ic_enable_sniffer
+I (22925) wifi:ic_disable_sniffer
+I (22925) wifi:ic_enable_sniffer
+I (23145) wifi:ic_disable_sniffer
+I (23145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (23155) pr2: t=20 phase=3 owner=2 ch=0 beacon24=388 beacon5=43 ble=263 ext=9 mac=0 ed=40 stats=10 csi=246/0 heap=59644 psram=6754716
+I (23155) pr2: id=1 switches=55 err=0 start=0 stop=0 timeout=0 actual=9709868 rx=503 bad=0 drop=4 dup=0
+I (23155) pr2: id=2 switches=11 err=0 start=0 stop=0 timeout=0 actual=5054716 rx=449 bad=0 drop=0 dup=186
+I (23155) pr2: id=3 switches=40 err=0 start=0 stop=0 timeout=0 actual=4326053 rx=0 bad=0 drop=0 dup=0
+I (23155) pr2: id=4 switches=40 err=0 start=0 stop=0 timeout=0 actual=45133 rx=40 bad=0 drop=0 dup=0
+I (23155) pr2: mem min=59296 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=32 limited=214 filtered=0 stale=2 unassigned=0
+I (23775) wifi:ic_enable_sniffer
+I (23955) wifi:ic_disable_sniffer
+I (24075) wifi:wifi set band, new band 1, old band 2
+I (24075) wifi:ic_enable_sniffer
+I (24255) wifi:ic_disable_sniffer
+I (24375) wifi:ic_enable_sniffer
+I (24555) wifi:ic_disable_sniffer
+I (24675) wifi:ic_enable_sniffer
+I (24855) wifi:ic_disable_sniffer
+I (24855) wifi:wifi set band, new band 2, old band 1
+I (24855) wifi:ic_enable_sniffer
+I (25035) wifi:ic_disable_sniffer
+I (25035) wifi:ic_enable_sniffer
+I (25215) wifi:ic_disable_sniffer
+I (25215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (25845) wifi:ic_enable_sniffer
+I (26025) wifi:ic_disable_sniffer
+I (26145) wifi:ic_enable_sniffer
+I (26325) wifi:ic_disable_sniffer
+I (26445) wifi:wifi set band, new band 1, old band 2
+I (26445) wifi:ic_enable_sniffer
+I (26625) wifi:ic_disable_sniffer
+I (26745) wifi:ic_enable_sniffer
+I (26925) wifi:ic_disable_sniffer
+I (26925) wifi:ic_enable_sniffer
+I (27155) wifi:ic_disable_sniffer
+I (27155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (27795) wifi:wifi set band, new band 2, old band 1
+I (27795) wifi:ic_enable_sniffer
+I (27975) wifi:ic_disable_sniffer
+I (28095) wifi:ic_enable_sniffer
+I (28275) wifi:ic_disable_sniffer
+I (28395) wifi:ic_enable_sniffer
+I (28575) wifi:ic_disable_sniffer
+I (28695) wifi:ic_enable_sniffer
+I (28875) wifi:ic_disable_sniffer
+I (28875) wifi:wifi set band, new band 1, old band 2
+I (28875) wifi:ic_enable_sniffer
+I (29055) wifi:ic_disable_sniffer
+I (29145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (29785) wifi:ic_enable_sniffer
+I (29965) wifi:ic_disable_sniffer
+I (30085) wifi:ic_enable_sniffer
+I (30265) wifi:ic_disable_sniffer
+I (30385) wifi:wifi set band, new band 2, old band 1
+I (30385) wifi:ic_enable_sniffer
+I (30565) wifi:ic_disable_sniffer
+I (30685) wifi:ic_enable_sniffer
+I (30865) wifi:ic_disable_sniffer
+I (30865) wifi:ic_enable_sniffer
+I (31045) wifi:ic_disable_sniffer
+I (31045) wifi:ic_enable_sniffer
+I (31225) wifi:ic_disable_sniffer
+I (31225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (31855) wifi:wifi set band, new band 1, old band 2
+I (31855) wifi:ic_enable_sniffer
+I (32035) wifi:ic_disable_sniffer
+I (32155) wifi:ic_enable_sniffer
+I (32335) wifi:ic_disable_sniffer
+I (32455) wifi:ic_enable_sniffer
+I (32635) wifi:ic_disable_sniffer
+I (32755) wifi:wifi set band, new band 2, old band 1
+I (32755) wifi:ic_enable_sniffer
+I (32935) wifi:ic_disable_sniffer
+I (32935) wifi:ic_enable_sniffer
+I (33145) wifi:ic_disable_sniffer
+I (33145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (33155) pr2: t=30 phase=3 owner=2 ch=0 beacon24=616 beacon5=64 ble=394 ext=14 mac=0 ed=60 stats=15 csi=416/0 heap=59644 psram=6754716
+I (33155) pr2: id=1 switches=82 err=0 start=0 stop=0 timeout=0 actual=14476256 rx=800 bad=0 drop=4 dup=0
+I (33155) pr2: id=2 switches=16 err=0 start=0 stop=0 timeout=0 actual=7585769 rx=665 bad=0 drop=0 dup=271
+I (33155) pr2: id=3 switches=60 err=0 start=0 stop=0 timeout=0 actual=6487835 rx=0 bad=0 drop=0 dup=0
+I (33155) pr2: id=4 switches=60 err=0 start=0 stop=0 timeout=0 actual=67706 rx=60 bad=0 drop=0 dup=0
+I (33155) pr2: mem min=59296 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=49 limited=367 filtered=0 stale=4 unassigned=0
+I (33775) wifi:ic_enable_sniffer
+I (33955) wifi:ic_disable_sniffer
+I (34075) wifi:ic_enable_sniffer
+I (34255) wifi:ic_disable_sniffer
+I (34375) wifi:wifi set band, new band 1, old band 2
+I (34375) wifi:ic_enable_sniffer
+I (34555) wifi:ic_disable_sniffer
+I (34675) wifi:ic_enable_sniffer
+I (34855) wifi:ic_disable_sniffer
+I (34855) wifi:ic_enable_sniffer
+I (35035) wifi:ic_disable_sniffer
+I (35035) wifi:wifi set band, new band 2, old band 1
+I (35035) wifi:ic_enable_sniffer
+I (35215) wifi:ic_disable_sniffer
+I (35215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (35845) wifi:ic_enable_sniffer
+I (36025) wifi:ic_disable_sniffer
+I (36145) wifi:ic_enable_sniffer
+I (36325) wifi:ic_disable_sniffer
+I (36445) wifi:ic_enable_sniffer
+I (36625) wifi:ic_disable_sniffer
+I (36745) wifi:wifi set band, new band 1, old band 2
+I (36745) wifi:ic_enable_sniffer
+I (36925) wifi:ic_disable_sniffer
+I (36925) wifi:ic_enable_sniffer
+I (37145) wifi:ic_disable_sniffer
+I (37145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (37785) wifi:ic_enable_sniffer
+I (37965) wifi:ic_disable_sniffer
+I (38085) wifi:wifi set band, new band 2, old band 1
+I (38085) wifi:ic_enable_sniffer
+I (38265) wifi:ic_disable_sniffer
+I (38385) wifi:ic_enable_sniffer
+I (38565) wifi:ic_disable_sniffer
+I (38685) wifi:ic_enable_sniffer
+I (38865) wifi:ic_disable_sniffer
+I (38865) wifi:ic_enable_sniffer
+I (39045) wifi:ic_disable_sniffer
+I (39045) wifi:wifi set band, new band 1, old band 2
+I (39045) wifi:ic_enable_sniffer
+I (39225) wifi:ic_disable_sniffer
+I (39225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (39855) wifi:ic_enable_sniffer
+I (40035) wifi:ic_disable_sniffer
+I (40155) wifi:ic_enable_sniffer
+I (40335) wifi:ic_disable_sniffer
+I (40455) wifi:wifi set band, new band 2, old band 1
+I (40455) wifi:ic_enable_sniffer
+I (40635) wifi:ic_disable_sniffer
+I (40755) wifi:ic_enable_sniffer
+I (40935) wifi:ic_disable_sniffer
+I (40935) wifi:ic_enable_sniffer
+I (41145) wifi:ic_disable_sniffer
+I (41145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (41775) wifi:ic_enable_sniffer
+I (41955) wifi:ic_disable_sniffer
+I (42075) wifi:wifi set band, new band 1, old band 2
+I (42075) wifi:ic_enable_sniffer
+I (42255) wifi:ic_disable_sniffer
+I (42375) wifi:ic_enable_sniffer
+I (42555) wifi:ic_disable_sniffer
+I (42675) wifi:ic_enable_sniffer
+I (42855) wifi:ic_disable_sniffer
+I (42855) wifi:wifi set band, new band 2, old band 1
+I (42855) wifi:ic_enable_sniffer
+I (43035) wifi:ic_disable_sniffer
+I (43035) wifi:ic_enable_sniffer
+I (43145) pr2: t=40 phase=3 owner=1 ch=40 beacon24=842 beacon5=85 ble=531 ext=18 mac=0 ed=80 stats=20 csi=572/0 heap=62340 psram=6754716
+I (43145) pr2: id=1 switches=110 err=0 start=0 stop=0 timeout=0 actual=19357087 rx=1096 bad=0 drop=4 dup=0
+I (43145) pr2: id=2 switches=20 err=0 start=0 stop=0 timeout=0 actual=10106920 rx=880 bad=0 drop=0 dup=349
+I (43145) pr2: id=3 switches=80 err=0 start=0 stop=0 timeout=0 actual=8651482 rx=0 bad=0 drop=0 dup=0
+I (43145) pr2: id=4 switches=80 err=0 start=0 stop=0 timeout=0 actual=90282 rx=80 bad=0 drop=0 dup=0
+I (43155) pr2: mem min=59296 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=65 limited=507 filtered=0 stale=4 unassigned=0
+I (43215) wifi:ic_disable_sniffer
+I (43215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (43845) wifi:ic_enable_sniffer
+I (44025) wifi:ic_disable_sniffer
+I (44145) wifi:ic_enable_sniffer
+I (44325) wifi:ic_disable_sniffer
+I (44445) wifi:wifi set band, new band 1, old band 2
+I (44445) wifi:ic_enable_sniffer
+I (44625) wifi:ic_disable_sniffer
+I (44745) wifi:ic_enable_sniffer
+I (44925) wifi:ic_disable_sniffer
+I (44925) wifi:ic_enable_sniffer
+I (45145) wifi:ic_disable_sniffer
+I (45155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (45785) wifi:wifi set band, new band 2, old band 1
+I (45785) wifi:ic_enable_sniffer
+I (45965) wifi:ic_disable_sniffer
+I (46085) wifi:ic_enable_sniffer
+I (46265) wifi:ic_disable_sniffer
+I (46385) wifi:ic_enable_sniffer
+I (46565) wifi:ic_disable_sniffer
+I (46685) wifi:ic_enable_sniffer
+I (46865) wifi:ic_disable_sniffer
+I (46865) wifi:wifi set band, new band 1, old band 2
+I (46865) wifi:ic_enable_sniffer
+I (47045) wifi:ic_disable_sniffer
+I (47135) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (47765) wifi:ic_enable_sniffer
+I (47945) wifi:ic_disable_sniffer
+I (48065) wifi:ic_enable_sniffer
+I (48245) wifi:ic_disable_sniffer
+I (48365) wifi:wifi set band, new band 2, old band 1
+I (48365) wifi:ic_enable_sniffer
+I (48545) wifi:ic_disable_sniffer
+I (48665) wifi:ic_enable_sniffer
+I (48845) wifi:ic_disable_sniffer
+I (48845) wifi:ic_enable_sniffer
+I (49025) wifi:ic_disable_sniffer
+I (49025) wifi:ic_enable_sniffer
+I (49205) wifi:ic_disable_sniffer
+I (49205) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (49835) wifi:wifi set band, new band 1, old band 2
+I (49835) wifi:ic_enable_sniffer
+I (50015) wifi:ic_disable_sniffer
+I (50135) wifi:ic_enable_sniffer
+I (50315) wifi:ic_disable_sniffer
+I (50435) wifi:ic_enable_sniffer
+I (50615) wifi:ic_disable_sniffer
+I (50735) wifi:wifi set band, new band 2, old band 1
+I (50735) wifi:ic_enable_sniffer
+I (50915) wifi:ic_disable_sniffer
+I (50915) wifi:ic_enable_sniffer
+I (51145) wifi:ic_disable_sniffer
+I (51145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (51775) wifi:ic_enable_sniffer
+I (51955) wifi:ic_disable_sniffer
+I (52075) wifi:ic_enable_sniffer
+I (52255) wifi:ic_disable_sniffer
+I (52375) wifi:wifi set band, new band 1, old band 2
+I (52375) wifi:ic_enable_sniffer
+I (52555) wifi:ic_disable_sniffer
+I (52675) wifi:ic_enable_sniffer
+I (52855) wifi:ic_disable_sniffer
+I (52855) wifi:ic_enable_sniffer
+I (53035) wifi:ic_disable_sniffer
+I (53035) wifi:wifi set band, new band 2, old band 1
+I (53035) wifi:ic_enable_sniffer
+I (53155) pr2: t=50 phase=3 owner=1 ch=36 beacon24=1023 beacon5=98 ble=668 ext=20 mac=0 ed=100 stats=25 csi=677/0 heap=62340 psram=6754716
+I (53155) pr2: id=1 switches=137 err=0 start=0 stop=0 timeout=0 actual=24125479 rx=1335 bad=0 drop=4 dup=0
+I (53155) pr2: id=2 switches=25 err=0 start=0 stop=0 timeout=0 actual=12620869 rx=1104 bad=0 drop=0 dup=436
+I (53155) pr2: id=3 switches=100 err=0 start=0 stop=0 timeout=0 actual=10817760 rx=0 bad=0 drop=0 dup=0
+I (53155) pr2: id=4 switches=100 err=0 start=0 stop=0 timeout=0 actual=112855 rx=100 bad=0 drop=0 dup=0
+I (53155) pr2: mem min=59296 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=79 limited=597 filtered=0 stale=4 unassigned=0
+I (53215) wifi:ic_disable_sniffer
+I (53215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (53845) wifi:ic_enable_sniffer
+I (54025) wifi:ic_disable_sniffer
+I (54145) wifi:ic_enable_sniffer
+I (54325) wifi:ic_disable_sniffer
+I (54445) wifi:ic_enable_sniffer
+I (54625) wifi:ic_disable_sniffer
+I (54745) wifi:wifi set band, new band 1, old band 2
+I (54745) wifi:ic_enable_sniffer
+I (54925) wifi:ic_disable_sniffer
+I (54925) wifi:ic_enable_sniffer
+I (55145) wifi:ic_disable_sniffer
+I (55145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (55785) wifi:ic_enable_sniffer
+I (55965) wifi:ic_disable_sniffer
+I (56085) wifi:wifi set band, new band 2, old band 1
+I (56085) wifi:ic_enable_sniffer
+I (56265) wifi:ic_disable_sniffer
+I (56385) wifi:ic_enable_sniffer
+I (56565) wifi:ic_disable_sniffer
+I (56685) wifi:ic_enable_sniffer
+I (56865) wifi:ic_disable_sniffer
+I (56865) wifi:ic_enable_sniffer
+I (57045) wifi:ic_disable_sniffer
+I (57045) wifi:wifi set band, new band 1, old band 2
+I (57045) wifi:ic_enable_sniffer
+I (57225) wifi:ic_disable_sniffer
+I (57225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (57855) wifi:ic_enable_sniffer
+I (58035) wifi:ic_disable_sniffer
+I (58155) wifi:ic_enable_sniffer
+I (58335) wifi:ic_disable_sniffer
+I (58455) wifi:wifi set band, new band 2, old band 1
+I (58455) wifi:ic_enable_sniffer
+I (58635) wifi:ic_disable_sniffer
+I (58755) wifi:ic_enable_sniffer
+I (58935) wifi:ic_disable_sniffer
+I (58935) wifi:ic_enable_sniffer
+I (59145) wifi:ic_disable_sniffer
+I (59145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (59775) wifi:ic_enable_sniffer
+I (59955) wifi:ic_disable_sniffer
+I (60075) wifi:wifi set band, new band 1, old band 2
+I (60075) wifi:ic_enable_sniffer
+I (60255) wifi:ic_disable_sniffer
+I (60375) wifi:ic_enable_sniffer
+I (60555) wifi:ic_disable_sniffer
+I (60675) wifi:ic_enable_sniffer
+I (60855) wifi:ic_disable_sniffer
+I (60855) wifi:wifi set band, new band 2, old band 1
+I (60855) wifi:ic_enable_sniffer
+I (61035) wifi:ic_disable_sniffer
+I (61035) wifi:ic_enable_sniffer
+I (61215) wifi:ic_disable_sniffer
+I (61215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (61845) wifi:ic_enable_sniffer
+I (62025) wifi:ic_disable_sniffer
+I (62145) wifi:ic_enable_sniffer
+I (62325) wifi:ic_disable_sniffer
+I (62445) wifi:wifi set band, new band 1, old band 2
+I (62445) wifi:ic_enable_sniffer
+I (62625) wifi:ic_disable_sniffer
+I (62745) wifi:ic_enable_sniffer
+I (62925) wifi:ic_disable_sniffer
+I (62925) wifi:ic_enable_sniffer
+I (63145) wifi:ic_disable_sniffer
+I (63155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (63155) pr2: t=60 phase=3 owner=2 ch=0 beacon24=1212 beacon5=118 ble=810 ext=22 mac=0 ed=120 stats=30 csi=788/0 heap=59644 psram=6754716
+I (63155) pr2: id=1 switches=164 err=0 start=0 stop=0 timeout=0 actual=28954606 rx=1582 bad=0 drop=4 dup=0
+I (63155) pr2: id=2 switches=31 err=0 start=0 stop=0 timeout=0 actual=15152936 rx=1348 bad=0 drop=0 dup=535
+I (63165) pr2: id=3 switches=120 err=0 start=0 stop=0 timeout=0 actual=12981680 rx=0 bad=0 drop=0 dup=0
+I (63165) pr2: id=4 switches=120 err=0 start=0 stop=0 timeout=0 actual=135426 rx=120 bad=0 drop=0 dup=0
+I (63165) pr2: mem min=59296 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=94 limited=694 filtered=0 stale=4 unassigned=0
+I (63785) wifi:wifi set band, new band 2, old band 1
+I (63785) wifi:ic_enable_sniffer
+I (63965) wifi:ic_disable_sniffer
+I (64085) wifi:ic_enable_sniffer
+I (64265) wifi:ic_disable_sniffer
+I (64385) wifi:ic_enable_sniffer
+I (64565) wifi:ic_disable_sniffer
+I (64685) wifi:ic_enable_sniffer
+I (64865) wifi:ic_disable_sniffer
+I (64865) wifi:wifi set band, new band 1, old band 2
+I (64865) wifi:ic_enable_sniffer
+I (65045) wifi:ic_disable_sniffer
+I (65135) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (65775) wifi:ic_enable_sniffer
+I (65955) wifi:ic_disable_sniffer
+I (66075) wifi:ic_enable_sniffer
+I (66255) wifi:ic_disable_sniffer
+I (66375) wifi:wifi set band, new band 2, old band 1
+I (66375) wifi:ic_enable_sniffer
+I (66555) wifi:ic_disable_sniffer
+I (66675) wifi:ic_enable_sniffer
+I (66855) wifi:ic_disable_sniffer
+I (66855) wifi:ic_enable_sniffer
+I (67035) wifi:ic_disable_sniffer
+I (67035) wifi:ic_enable_sniffer
+I (67215) wifi:ic_disable_sniffer
+I (67215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (67845) wifi:wifi set band, new band 1, old band 2
+I (67845) wifi:ic_enable_sniffer
+I (68025) wifi:ic_disable_sniffer
+I (68145) wifi:ic_enable_sniffer
+I (68325) wifi:ic_disable_sniffer
+I (68445) wifi:ic_enable_sniffer
+I (68625) wifi:ic_disable_sniffer
+I (68745) wifi:wifi set band, new band 2, old band 1
+I (68745) wifi:ic_enable_sniffer
+I (68925) wifi:ic_disable_sniffer
+I (68925) wifi:ic_enable_sniffer
+I (69145) wifi:ic_disable_sniffer
+I (69145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (69775) wifi:ic_enable_sniffer
+I (69955) wifi:ic_disable_sniffer
+I (70075) wifi:ic_enable_sniffer
+I (70255) wifi:ic_disable_sniffer
+I (70375) wifi:wifi set band, new band 1, old band 2
+I (70375) wifi:ic_enable_sniffer
+I (70555) wifi:ic_disable_sniffer
+I (70675) wifi:ic_enable_sniffer
+I (70855) wifi:ic_disable_sniffer
+I (70855) wifi:ic_enable_sniffer
+I (71035) wifi:ic_disable_sniffer
+I (71035) wifi:wifi set band, new band 2, old band 1
+I (71035) wifi:ic_enable_sniffer
+I (71215) wifi:ic_disable_sniffer
+I (71215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (71845) wifi:ic_enable_sniffer
+I (72025) wifi:ic_disable_sniffer
+I (72145) wifi:ic_enable_sniffer
+I (72325) wifi:ic_disable_sniffer
+I (72445) wifi:ic_enable_sniffer
+I (72625) wifi:ic_disable_sniffer
+I (72745) wifi:wifi set band, new band 1, old band 2
+I (72745) wifi:ic_enable_sniffer
+I (72925) wifi:ic_disable_sniffer
+I (72925) wifi:ic_enable_sniffer
+I (73145) wifi:ic_disable_sniffer
+I (73145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (73155) pr2: t=70 phase=3 owner=2 ch=0 beacon24=1391 beacon5=138 ble=944 ext=25 mac=0 ed=140 stats=35 csi=922/0 heap=59644 psram=6754716
+I (73155) pr2: id=1 switches=191 err=0 start=0 stop=0 timeout=0 actual=33719869 rx=1837 bad=0 drop=4 dup=0
+I (73155) pr2: id=2 switches=36 err=0 start=0 stop=0 timeout=0 actual=17681224 rx=1575 bad=0 drop=0 dup=630
+I (73155) pr2: id=3 switches=140 err=0 start=0 stop=0 timeout=0 actual=15147453 rx=0 bad=0 drop=0 dup=0
+I (73155) pr2: id=4 switches=140 err=0 start=0 stop=0 timeout=0 actual=157991 rx=140 bad=0 drop=0 dup=0
+I (73155) pr2: mem min=59296 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=110 limited=812 filtered=0 stale=6 unassigned=0
+I (73785) wifi:ic_enable_sniffer
+I (73965) wifi:ic_disable_sniffer
+I (74085) wifi:wifi set band, new band 2, old band 1
+I (74085) wifi:ic_enable_sniffer
+I (74265) wifi:ic_disable_sniffer
+I (74385) wifi:ic_enable_sniffer
+I (74565) wifi:ic_disable_sniffer
+I (74685) wifi:ic_enable_sniffer
+I (74865) wifi:ic_disable_sniffer
+I (74865) wifi:ic_enable_sniffer
+I (75045) wifi:ic_disable_sniffer
+I (75045) wifi:wifi set band, new band 1, old band 2
+I (75045) wifi:ic_enable_sniffer
+I (75225) wifi:ic_disable_sniffer
+I (75225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (75855) wifi:ic_enable_sniffer
+I (76035) wifi:ic_disable_sniffer
+I (76155) wifi:ic_enable_sniffer
+I (76335) wifi:ic_disable_sniffer
+I (76455) wifi:wifi set band, new band 2, old band 1
+I (76455) wifi:ic_enable_sniffer
+I (76635) wifi:ic_disable_sniffer
+I (76755) wifi:ic_enable_sniffer
+I (76935) wifi:ic_disable_sniffer
+I (76935) wifi:ic_enable_sniffer
+I (77145) wifi:ic_disable_sniffer
+I (77145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (77775) wifi:ic_enable_sniffer
+I (77955) wifi:ic_disable_sniffer
+I (78075) wifi:wifi set band, new band 1, old band 2
+I (78075) wifi:ic_enable_sniffer
+I (78255) wifi:ic_disable_sniffer
+I (78375) wifi:ic_enable_sniffer
+I (78555) wifi:ic_disable_sniffer
+I (78675) wifi:ic_enable_sniffer
+I (78855) wifi:ic_disable_sniffer
+I (78855) wifi:wifi set band, new band 2, old band 1
+I (78855) wifi:ic_enable_sniffer
+I (79035) wifi:ic_disable_sniffer
+I (79035) wifi:ic_enable_sniffer
+I (79215) wifi:ic_disable_sniffer
+I (79215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (79845) wifi:ic_enable_sniffer
+I (80025) wifi:ic_disable_sniffer
+I (80145) wifi:ic_enable_sniffer
+I (80325) wifi:ic_disable_sniffer
+I (80445) wifi:wifi set band, new band 1, old band 2
+I (80445) wifi:ic_enable_sniffer
+I (80625) wifi:ic_disable_sniffer
+I (80745) wifi:ic_enable_sniffer
+I (80925) wifi:ic_disable_sniffer
+I (80925) wifi:ic_enable_sniffer
+I (81155) wifi:ic_disable_sniffer
+I (81165) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (81795) wifi:wifi set band, new band 2, old band 1
+I (81795) wifi:ic_enable_sniffer
+I (81975) wifi:ic_disable_sniffer
+I (82095) wifi:ic_enable_sniffer
+I (82275) wifi:ic_disable_sniffer
+I (82395) wifi:ic_enable_sniffer
+I (82575) wifi:ic_disable_sniffer
+I (82695) wifi:ic_enable_sniffer
+I (82875) wifi:ic_disable_sniffer
+I (82875) wifi:wifi set band, new band 1, old band 2
+I (82875) wifi:ic_enable_sniffer
+I (83055) wifi:ic_disable_sniffer
+I (83155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (83155) pr2: t=80 phase=3 owner=2 ch=0 beacon24=1629 beacon5=160 ble=1101 ext=29 mac=0 ed=160 stats=40 csi=1207/0 heap=59644 psram=6754716
+I (83155) pr2: id=1 switches=218 err=0 start=0 stop=0 timeout=0 actual=38485407 rx=2285 bad=0 drop=4 dup=0
+I (83155) pr2: id=2 switches=41 err=0 start=0 stop=0 timeout=0 actual=20207460 rx=1823 bad=0 drop=0 dup=722
+I (83155) pr2: id=3 switches=160 err=0 start=0 stop=0 timeout=0 actual=17309405 rx=0 bad=0 drop=0 dup=0
+I (83155) pr2: id=4 switches=160 err=0 start=0 stop=0 timeout=0 actual=180561 rx=160 bad=0 drop=0 dup=0
+I (83155) pr2: mem min=59296 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=131 limited=1076 filtered=0 stale=8 unassigned=0
+I (83785) wifi:ic_enable_sniffer
+I (83965) wifi:ic_disable_sniffer
+I (84085) wifi:ic_enable_sniffer
+I (84265) wifi:ic_disable_sniffer
+I (84385) wifi:wifi set band, new band 2, old band 1
+I (84385) wifi:ic_enable_sniffer
+I (84565) wifi:ic_disable_sniffer
+I (84685) wifi:ic_enable_sniffer
+I (84865) wifi:ic_disable_sniffer
+I (84865) wifi:ic_enable_sniffer
+I (85045) wifi:ic_disable_sniffer
+I (85045) wifi:ic_enable_sniffer
+I (85225) wifi:ic_disable_sniffer
+I (85225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (85855) wifi:wifi set band, new band 1, old band 2
+I (85855) wifi:ic_enable_sniffer
+I (86035) wifi:ic_disable_sniffer
+I (86155) wifi:ic_enable_sniffer
+I (86335) wifi:ic_disable_sniffer
+I (86455) wifi:ic_enable_sniffer
+I (86635) wifi:ic_disable_sniffer
+I (86755) wifi:wifi set band, new band 2, old band 1
+I (86755) wifi:ic_enable_sniffer
+I (86935) wifi:ic_disable_sniffer
+I (86935) wifi:ic_enable_sniffer
+I (87145) wifi:ic_disable_sniffer
+I (87145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (87775) wifi:ic_enable_sniffer
+I (87955) wifi:ic_disable_sniffer
+I (88075) wifi:ic_enable_sniffer
+I (88255) wifi:ic_disable_sniffer
+I (88375) wifi:wifi set band, new band 1, old band 2
+I (88375) wifi:ic_enable_sniffer
+I (88555) wifi:ic_disable_sniffer
+I (88675) wifi:ic_enable_sniffer
+I (88855) wifi:ic_disable_sniffer
+I (88855) wifi:ic_enable_sniffer
+I (89035) wifi:ic_disable_sniffer
+I (89035) wifi:wifi set band, new band 2, old band 1
+I (89035) wifi:ic_enable_sniffer
+I (89215) wifi:ic_disable_sniffer
+I (89215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (89845) wifi:ic_enable_sniffer
+I (90025) wifi:ic_disable_sniffer
+I (90145) wifi:ic_enable_sniffer
+I (90325) wifi:ic_disable_sniffer
+I (90445) wifi:ic_enable_sniffer
+I (90625) wifi:ic_disable_sniffer
+I (90745) wifi:wifi set band, new band 1, old band 2
+I (90745) wifi:ic_enable_sniffer
+I (90925) wifi:ic_disable_sniffer
+I (90925) wifi:ic_enable_sniffer
+I (91145) wifi:ic_disable_sniffer
+I (91155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (91785) wifi:ic_enable_sniffer
+I (91965) wifi:ic_disable_sniffer
+I (92085) wifi:wifi set band, new band 2, old band 1
+I (92085) wifi:ic_enable_sniffer
+I (92265) wifi:ic_disable_sniffer
+I (92385) wifi:ic_enable_sniffer
+I (92565) wifi:ic_disable_sniffer
+I (92685) wifi:ic_enable_sniffer
+I (92865) wifi:ic_disable_sniffer
+I (92865) wifi:ic_enable_sniffer
+I (93045) wifi:ic_disable_sniffer
+I (93045) wifi:wifi set band, new band 1, old band 2
+I (93045) wifi:ic_enable_sniffer
+I (93145) pr2: t=90 phase=3 owner=1 ch=1 beacon24=1823 beacon5=179 ble=1222 ext=30 mac=0 ed=180 stats=45 csi=1340/0 heap=62340 psram=6754716
+I (93145) pr2: id=1 switches=246 err=0 start=0 stop=0 timeout=0 actual=43355602 rx=2517 bad=0 drop=4 dup=0
+I (93145) pr2: id=2 switches=45 err=0 start=0 stop=0 timeout=0 actual=22734291 rx=2017 bad=0 drop=0 dup=795
+I (93145) pr2: id=3 switches=180 err=0 start=0 stop=0 timeout=0 actual=19474078 rx=0 bad=0 drop=0 dup=0
+I (93145) pr2: id=4 switches=180 err=0 start=0 stop=0 timeout=0 actual=203132 rx=180 bad=0 drop=0 dup=0
+I (93145) pr2: mem min=59296 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=147 limited=1193 filtered=0 stale=9 unassigned=0
+I (93225) wifi:ic_disable_sniffer
+I (93225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (93855) wifi:ic_enable_sniffer
+I (94035) wifi:ic_disable_sniffer
+I (94155) wifi:ic_enable_sniffer
+I (94335) wifi:ic_disable_sniffer
+I (94455) wifi:wifi set band, new band 2, old band 1
+I (94455) wifi:ic_enable_sniffer
+I (94635) wifi:ic_disable_sniffer
+I (94755) wifi:ic_enable_sniffer
+I (94935) wifi:ic_disable_sniffer
+I (94935) wifi:ic_enable_sniffer
+I (95145) wifi:ic_disable_sniffer
+I (95145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (95775) wifi:ic_enable_sniffer
+I (95955) wifi:ic_disable_sniffer
+I (96075) wifi:wifi set band, new band 1, old band 2
+I (96075) wifi:ic_enable_sniffer
+I (96255) wifi:ic_disable_sniffer
+I (96375) wifi:ic_enable_sniffer
+I (96555) wifi:ic_disable_sniffer
+I (96675) wifi:ic_enable_sniffer
+I (96855) wifi:ic_disable_sniffer
+I (96855) wifi:wifi set band, new band 2, old band 1
+I (96855) wifi:ic_enable_sniffer
+I (97035) wifi:ic_disable_sniffer
+I (97035) wifi:ic_enable_sniffer
+I (97215) wifi:ic_disable_sniffer
+I (97215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (97845) wifi:ic_enable_sniffer
+I (98025) wifi:ic_disable_sniffer
+I (98145) wifi:ic_enable_sniffer
+I (98325) wifi:ic_disable_sniffer
+I (98445) wifi:wifi set band, new band 1, old band 2
+I (98445) wifi:ic_enable_sniffer
+I (98625) wifi:ic_disable_sniffer
+I (98745) wifi:ic_enable_sniffer
+I (98925) wifi:ic_disable_sniffer
+I (98925) wifi:ic_enable_sniffer
+I (99155) wifi:ic_disable_sniffer
+I (99165) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (99795) wifi:wifi set band, new band 2, old band 1
+I (99795) wifi:ic_enable_sniffer
+I (99975) wifi:ic_disable_sniffer
+I (100095) wifi:ic_enable_sniffer
+I (100275) wifi:ic_disable_sniffer
+I (100395) wifi:ic_enable_sniffer
+I (100575) wifi:ic_disable_sniffer
+I (100695) wifi:ic_enable_sniffer
+I (100875) wifi:ic_disable_sniffer
+I (100875) wifi:wifi set band, new band 1, old band 2
+I (100875) wifi:ic_enable_sniffer
+I (101055) wifi:ic_disable_sniffer
+I (101145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (101775) wifi:ic_enable_sniffer
+I (101955) wifi:ic_disable_sniffer
+I (102075) wifi:ic_enable_sniffer
+I (102255) wifi:ic_disable_sniffer
+I (102375) wifi:wifi set band, new band 2, old band 1
+I (102375) wifi:ic_enable_sniffer
+I (102555) wifi:ic_disable_sniffer
+I (102675) wifi:ic_enable_sniffer
+I (102855) wifi:ic_disable_sniffer
+I (102855) wifi:ic_enable_sniffer
+I (103035) wifi:ic_disable_sniffer
+I (103035) wifi:ic_enable_sniffer
+I (103145) pr2: t=100 phase=3 owner=1 ch=48 beacon24=2050 beacon5=197 ble=1358 ext=34 mac=0 ed=200 stats=50 csi=1475/0 heap=62340 psram=6754716
+I (103145) pr2: id=1 switches=273 err=0 start=0 stop=0 timeout=0 actual=48139371 rx=2783 bad=0 drop=4 dup=0
+I (103145) pr2: id=2 switches=50 err=0 start=0 stop=0 timeout=0 actual=25255292 rx=2249 bad=0 drop=0 dup=891
+I (103145) pr2: id=3 switches=200 err=0 start=0 stop=0 timeout=0 actual=21638765 rx=0 bad=0 drop=0 dup=0
+I (103145) pr2: id=4 switches=200 err=0 start=0 stop=0 timeout=0 actual=225711 rx=200 bad=0 drop=0 dup=0
+I (103145) pr2: mem min=59236 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=160 limited=1314 filtered=1 stale=10 unassigned=0
+I (103215) wifi:ic_disable_sniffer
+I (103215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (103845) wifi:wifi set band, new band 1, old band 2
+I (103845) wifi:ic_enable_sniffer
+I (104025) wifi:ic_disable_sniffer
+I (104145) wifi:ic_enable_sniffer
+I (104325) wifi:ic_disable_sniffer
+I (104445) wifi:ic_enable_sniffer
+I (104625) wifi:ic_disable_sniffer
+I (104745) wifi:wifi set band, new band 2, old band 1
+I (104745) wifi:ic_enable_sniffer
+I (104925) wifi:ic_disable_sniffer
+I (104925) wifi:ic_enable_sniffer
+I (105145) wifi:ic_disable_sniffer
+I (105145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (105775) wifi:ic_enable_sniffer
+I (105955) wifi:ic_disable_sniffer
+I (106075) wifi:ic_enable_sniffer
+I (106255) wifi:ic_disable_sniffer
+I (106375) wifi:wifi set band, new band 1, old band 2
+I (106375) wifi:ic_enable_sniffer
+I (106555) wifi:ic_disable_sniffer
+I (106675) wifi:ic_enable_sniffer
+I (106855) wifi:ic_disable_sniffer
+I (106855) wifi:ic_enable_sniffer
+I (107035) wifi:ic_disable_sniffer
+I (107035) wifi:wifi set band, new band 2, old band 1
+I (107035) wifi:ic_enable_sniffer
+I (107215) wifi:ic_disable_sniffer
+I (107215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (107845) wifi:ic_enable_sniffer
+I (108025) wifi:ic_disable_sniffer
+I (108145) wifi:ic_enable_sniffer
+I (108325) wifi:ic_disable_sniffer
+I (108445) wifi:ic_enable_sniffer
+I (108625) wifi:ic_disable_sniffer
+I (108745) wifi:wifi set band, new band 1, old band 2
+I (108745) wifi:ic_enable_sniffer
+I (108925) wifi:ic_disable_sniffer
+I (108925) wifi:ic_enable_sniffer
+I (109145) wifi:ic_disable_sniffer
+I (109155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (109785) wifi:ic_enable_sniffer
+I (109965) wifi:ic_disable_sniffer
+I (110085) wifi:wifi set band, new band 2, old band 1
+I (110085) wifi:ic_enable_sniffer
+I (110265) wifi:ic_disable_sniffer
+I (110385) wifi:ic_enable_sniffer
+I (110565) wifi:ic_disable_sniffer
+I (110685) wifi:ic_enable_sniffer
+I (110865) wifi:ic_disable_sniffer
+I (110865) wifi:ic_enable_sniffer
+I (111045) wifi:ic_disable_sniffer
+I (111045) wifi:wifi set band, new band 1, old band 2
+I (111045) wifi:ic_enable_sniffer
+I (111225) wifi:ic_disable_sniffer
+I (111225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (111855) wifi:ic_enable_sniffer
+I (112035) wifi:ic_disable_sniffer
+I (112155) wifi:ic_enable_sniffer
+I (112335) wifi:ic_disable_sniffer
+I (112455) wifi:wifi set band, new band 2, old band 1
+I (112455) wifi:ic_enable_sniffer
+I (112635) wifi:ic_disable_sniffer
+I (112755) wifi:ic_enable_sniffer
+I (112935) wifi:ic_disable_sniffer
+I (112935) wifi:ic_enable_sniffer
+I (113145) wifi:ic_disable_sniffer
+I (113145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (113155) pr2: t=110 phase=3 owner=2 ch=0 beacon24=2270 beacon5=219 ble=1512 ext=39 mac=0 ed=220 stats=55 csi=1602/0 heap=59644 psram=6754716
+I (113155) pr2: id=1 switches=300 err=0 start=0 stop=0 timeout=0 actual=52970263 rx=3045 bad=0 drop=4 dup=0
+I (113155) pr2: id=2 switches=56 err=0 start=0 stop=0 timeout=0 actual=27785385 rx=2510 bad=0 drop=0 dup=998
+I (113155) pr2: id=3 switches=220 err=0 start=0 stop=0 timeout=0 actual=23803682 rx=0 bad=0 drop=0 dup=0
+I (113155) pr2: id=4 switches=220 err=0 start=0 stop=0 timeout=0 actual=248285 rx=220 bad=0 drop=0 dup=0
+I (113155) pr2: mem min=59236 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=175 limited=1426 filtered=1 stale=10 unassigned=0
+I (113775) wifi:ic_enable_sniffer
+I (113955) wifi:ic_disable_sniffer
+I (114075) wifi:wifi set band, new band 1, old band 2
+I (114075) wifi:ic_enable_sniffer
+I (114255) wifi:ic_disable_sniffer
+I (114375) wifi:ic_enable_sniffer
+I (114555) wifi:ic_disable_sniffer
+I (114675) wifi:ic_enable_sniffer
+I (114855) wifi:ic_disable_sniffer
+I (114855) wifi:wifi set band, new band 2, old band 1
+I (114855) wifi:ic_enable_sniffer
+I (115035) wifi:ic_disable_sniffer
+I (115035) wifi:ic_enable_sniffer
+I (115215) wifi:ic_disable_sniffer
+I (115215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (115845) wifi:ic_enable_sniffer
+I (116025) wifi:ic_disable_sniffer
+I (116145) wifi:ic_enable_sniffer
+I (116325) wifi:ic_disable_sniffer
+I (116445) wifi:wifi set band, new band 1, old band 2
+I (116445) wifi:ic_enable_sniffer
+I (116625) wifi:ic_disable_sniffer
+I (116745) wifi:ic_enable_sniffer
+I (116925) wifi:ic_disable_sniffer
+I (116925) wifi:ic_enable_sniffer
+I (117155) wifi:ic_disable_sniffer
+I (117165) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (117795) wifi:wifi set band, new band 2, old band 1
+I (117795) wifi:ic_enable_sniffer
+I (117975) wifi:ic_disable_sniffer
+I (118095) wifi:ic_enable_sniffer
+I (118275) wifi:ic_disable_sniffer
+I (118395) wifi:ic_enable_sniffer
+I (118575) wifi:ic_disable_sniffer
+I (118695) wifi:ic_enable_sniffer
+I (118875) wifi:ic_disable_sniffer
+I (118875) wifi:wifi set band, new band 1, old band 2
+I (118875) wifi:ic_enable_sniffer
+I (119055) wifi:ic_disable_sniffer
+I (119145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (119775) wifi:ic_enable_sniffer
+I (119955) wifi:ic_disable_sniffer
+I (120075) wifi:ic_enable_sniffer
+I (120255) wifi:ic_disable_sniffer
+I (120375) wifi:wifi set band, new band 2, old band 1
+I (120375) wifi:ic_enable_sniffer
+I (120555) wifi:ic_disable_sniffer
+I (120675) wifi:ic_enable_sniffer
+I (120855) wifi:ic_disable_sniffer
+I (120855) wifi:ic_enable_sniffer
+I (121035) wifi:ic_disable_sniffer
+I (121035) wifi:ic_enable_sniffer
+I (121215) wifi:ic_disable_sniffer
+I (121215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (121845) wifi:wifi set band, new band 1, old band 2
+I (121845) wifi:ic_enable_sniffer
+I (122025) wifi:ic_disable_sniffer
+I (122145) wifi:ic_enable_sniffer
+I (122325) wifi:ic_disable_sniffer
+I (122445) wifi:ic_enable_sniffer
+I (122625) wifi:ic_disable_sniffer
+I (122745) wifi:wifi set band, new band 2, old band 1
+I (122745) wifi:ic_enable_sniffer
+I (122925) wifi:ic_disable_sniffer
+I (122925) wifi:ic_enable_sniffer
+I (123145) wifi:ic_disable_sniffer
+I (123145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (123155) pr2: t=120 phase=3 owner=2 ch=0 beacon24=2500 beacon5=238 ble=1653 ext=42 mac=0 ed=240 stats=60 csi=1748/0 heap=59644 psram=6754716
+I (123155) pr2: id=1 switches=327 err=0 start=0 stop=0 timeout=0 actual=57733787 rx=3328 bad=0 drop=4 dup=0
+I (123155) pr2: id=2 switches=61 err=0 start=0 stop=0 timeout=0 actual=30305216 rx=2760 bad=0 drop=0 dup=1107
+I (123155) pr2: id=3 switches=240 err=0 start=0 stop=0 timeout=0 actual=25962341 rx=0 bad=0 drop=0 dup=0
+I (123155) pr2: id=4 switches=240 err=0 start=0 stop=0 timeout=0 actual=270857 rx=240 bad=0 drop=0 dup=0
+I (123155) pr2: mem min=59236 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=191 limited=1555 filtered=2 stale=13 unassigned=0
+I (123775) wifi:ic_enable_sniffer
+I (123955) wifi:ic_disable_sniffer
+I (124075) wifi:ic_enable_sniffer
+I (124255) wifi:ic_disable_sniffer
+I (124375) wifi:wifi set band, new band 1, old band 2
+I (124375) wifi:ic_enable_sniffer
+I (124555) wifi:ic_disable_sniffer
+I (124675) wifi:ic_enable_sniffer
+I (124855) wifi:ic_disable_sniffer
+I (124855) wifi:ic_enable_sniffer
+I (125035) wifi:ic_disable_sniffer
+I (125035) wifi:wifi set band, new band 2, old band 1
+I (125035) wifi:ic_enable_sniffer
+I (125215) wifi:ic_disable_sniffer
+I (125215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (125845) wifi:ic_enable_sniffer
+I (126025) wifi:ic_disable_sniffer
+I (126145) wifi:ic_enable_sniffer
+I (126325) wifi:ic_disable_sniffer
+I (126445) wifi:ic_enable_sniffer
+I (126625) wifi:ic_disable_sniffer
+I (126745) wifi:wifi set band, new band 1, old band 2
+I (126745) wifi:ic_enable_sniffer
+I (126925) wifi:ic_disable_sniffer
+I (126925) wifi:ic_enable_sniffer
+I (127145) wifi:ic_disable_sniffer
+I (127155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (127785) wifi:ic_enable_sniffer
+I (127965) wifi:ic_disable_sniffer
+I (128085) wifi:wifi set band, new band 2, old band 1
+I (128085) wifi:ic_enable_sniffer
+I (128265) wifi:ic_disable_sniffer
+I (128385) wifi:ic_enable_sniffer
+I (128565) wifi:ic_disable_sniffer
+I (128685) wifi:ic_enable_sniffer
+I (128865) wifi:ic_disable_sniffer
+I (128865) wifi:ic_enable_sniffer
+I (129045) wifi:ic_disable_sniffer
+I (129045) wifi:wifi set band, new band 1, old band 2
+I (129045) wifi:ic_enable_sniffer
+I (129225) wifi:ic_disable_sniffer
+I (129225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (129855) wifi:ic_enable_sniffer
+I (130035) wifi:ic_disable_sniffer
+I (130155) wifi:ic_enable_sniffer
+I (130335) wifi:ic_disable_sniffer
+I (130455) wifi:wifi set band, new band 2, old band 1
+I (130455) wifi:ic_enable_sniffer
+I (130635) wifi:ic_disable_sniffer
+I (130755) wifi:ic_enable_sniffer
+I (130935) wifi:ic_disable_sniffer
+I (130935) wifi:ic_enable_sniffer
+I (131145) wifi:ic_disable_sniffer
+I (131145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (131775) wifi:ic_enable_sniffer
+I (131955) wifi:ic_disable_sniffer
+I (132075) wifi:wifi set band, new band 1, old band 2
+I (132075) wifi:ic_enable_sniffer
+I (132255) wifi:ic_disable_sniffer
+I (132375) wifi:ic_enable_sniffer
+I (132555) wifi:ic_disable_sniffer
+I (132675) wifi:ic_enable_sniffer
+I (132855) wifi:ic_disable_sniffer
+I (132855) wifi:wifi set band, new band 2, old band 1
+I (132855) wifi:ic_enable_sniffer
+I (133035) wifi:ic_disable_sniffer
+I (133035) wifi:ic_enable_sniffer
+I (133145) pr2: t=130 phase=3 owner=1 ch=40 beacon24=2698 beacon5=257 ble=1796 ext=45 mac=0 ed=260 stats=65 csi=1910/0 heap=62340 psram=6754716
+I (133145) pr2: id=1 switches=355 err=0 start=0 stop=0 timeout=0 actual=62610574 rx=3600 bad=0 drop=4 dup=0
+I (133145) pr2: id=2 switches=65 err=0 start=0 stop=0 timeout=0 actual=32825744 rx=3012 bad=0 drop=0 dup=1216
+I (133145) pr2: id=3 switches=260 err=0 start=0 stop=0 timeout=0 actual=28123812 rx=0 bad=0 drop=0 dup=0
+I (133145) pr2: id=4 switches=260 err=0 start=0 stop=0 timeout=0 actual=293431 rx=260 bad=0 drop=0 dup=0
+I (133155) pr2: mem min=59236 largest=45056 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=207 limited=1700 filtered=3 stale=14 unassigned=0
+I (133215) wifi:ic_disable_sniffer
+I (133215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (133845) wifi:ic_enable_sniffer
+I (134025) wifi:ic_disable_sniffer
+I (134145) wifi:ic_enable_sniffer
+I (134325) wifi:ic_disable_sniffer
+I (134445) wifi:wifi set band, new band 1, old band 2
+I (134445) wifi:ic_enable_sniffer
+I (134625) wifi:ic_disable_sniffer
+I (134745) wifi:ic_enable_sniffer
+I (134925) wifi:ic_disable_sniffer
+I (134925) wifi:ic_enable_sniffer
+I (135145) wifi:ic_disable_sniffer
+I (135155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (135785) wifi:wifi set band, new band 2, old band 1
+I (135785) wifi:ic_enable_sniffer
+I (135965) wifi:ic_disable_sniffer
+I (136085) wifi:ic_enable_sniffer
+I (136265) wifi:ic_disable_sniffer
+I (136385) wifi:ic_enable_sniffer
+I (136565) wifi:ic_disable_sniffer
+I (136685) wifi:ic_enable_sniffer
+I (136865) wifi:ic_disable_sniffer
+I (136865) wifi:wifi set band, new band 1, old band 2
+I (136865) wifi:ic_enable_sniffer
+I (137045) wifi:ic_disable_sniffer
+I (137135) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (137775) wifi:ic_enable_sniffer
+I (137955) wifi:ic_disable_sniffer
+I (138075) wifi:ic_enable_sniffer
+I (138255) wifi:ic_disable_sniffer
+I (138375) wifi:wifi set band, new band 2, old band 1
+I (138375) wifi:ic_enable_sniffer
+I (138555) wifi:ic_disable_sniffer
+I (138675) wifi:ic_enable_sniffer
+I (138855) wifi:ic_disable_sniffer
+I (138855) wifi:ic_enable_sniffer
+I (139035) wifi:ic_disable_sniffer
+I (139035) wifi:ic_enable_sniffer
+I (139215) wifi:ic_disable_sniffer
+I (139215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (139845) wifi:wifi set band, new band 1, old band 2
+I (139845) wifi:ic_enable_sniffer
+I (140025) wifi:ic_disable_sniffer
+I (140145) wifi:ic_enable_sniffer
+I (140325) wifi:ic_disable_sniffer
+I (140445) wifi:ic_enable_sniffer
+I (140625) wifi:ic_disable_sniffer
+I (140745) wifi:wifi set band, new band 2, old band 1
+I (140745) wifi:ic_enable_sniffer
+I (140925) wifi:ic_disable_sniffer
+I (140925) wifi:ic_enable_sniffer
+I (141145) wifi:ic_disable_sniffer
+I (141145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (141775) wifi:ic_enable_sniffer
+I (141955) wifi:ic_disable_sniffer
+I (142075) wifi:ic_enable_sniffer
+I (142255) wifi:ic_disable_sniffer
+I (142375) wifi:wifi set band, new band 1, old band 2
+I (142375) wifi:ic_enable_sniffer
+I (142555) wifi:ic_disable_sniffer
+I (142675) wifi:ic_enable_sniffer
+I (142855) wifi:ic_disable_sniffer
+I (142855) wifi:ic_enable_sniffer
+I (143035) wifi:ic_disable_sniffer
+I (143035) wifi:wifi set band, new band 2, old band 1
+I (143035) wifi:ic_enable_sniffer
+I (143145) pr2: t=140 phase=3 owner=1 ch=36 beacon24=2898 beacon5=270 ble=1936 ext=50 mac=0 ed=280 stats=70 csi=2028/0 heap=62340 psram=6754716
+I (143155) pr2: id=1 switches=382 err=0 start=0 stop=0 timeout=0 actual=67379117 rx=3841 bad=0 drop=4 dup=0
+I (143155) pr2: id=2 switches=70 err=0 start=0 stop=0 timeout=0 actual=35355183 rx=3244 bad=0 drop=0 dup=1308
+I (143155) pr2: id=3 switches=280 err=0 start=0 stop=0 timeout=0 actual=30289127 rx=0 bad=0 drop=0 dup=0
+I (143155) pr2: id=4 switches=280 err=0 start=0 stop=0 timeout=0 actual=316006 rx=280 bad=0 drop=0 dup=0
+I (143155) pr2: mem min=59236 largest=45056 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=219 limited=1805 filtered=3 stale=15 unassigned=0
+I (143215) wifi:ic_disable_sniffer
+I (143215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (143845) wifi:ic_enable_sniffer
+I (144025) wifi:ic_disable_sniffer
+I (144145) wifi:ic_enable_sniffer
+I (144325) wifi:ic_disable_sniffer
+I (144445) wifi:ic_enable_sniffer
+I (144625) wifi:ic_disable_sniffer
+I (144745) wifi:wifi set band, new band 1, old band 2
+I (144745) wifi:ic_enable_sniffer
+I (144925) wifi:ic_disable_sniffer
+I (144925) wifi:ic_enable_sniffer
+I (145145) wifi:ic_disable_sniffer
+I (145145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (145785) wifi:ic_enable_sniffer
+I (145965) wifi:ic_disable_sniffer
+I (146085) wifi:wifi set band, new band 2, old band 1
+I (146085) wifi:ic_enable_sniffer
+I (146265) wifi:ic_disable_sniffer
+I (146385) wifi:ic_enable_sniffer
+I (146565) wifi:ic_disable_sniffer
+I (146685) wifi:ic_enable_sniffer
+I (146865) wifi:ic_disable_sniffer
+I (146865) wifi:ic_enable_sniffer
+I (147045) wifi:ic_disable_sniffer
+I (147045) wifi:wifi set band, new band 1, old band 2
+I (147045) wifi:ic_enable_sniffer
+I (147225) wifi:ic_disable_sniffer
+I (147225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (147855) wifi:ic_enable_sniffer
+I (148035) wifi:ic_disable_sniffer
+I (148155) wifi:ic_enable_sniffer
+I (148335) wifi:ic_disable_sniffer
+I (148455) wifi:wifi set band, new band 2, old band 1
+I (148455) wifi:ic_enable_sniffer
+I (148635) wifi:ic_disable_sniffer
+I (148755) wifi:ic_enable_sniffer
+I (148935) wifi:ic_disable_sniffer
+I (148935) wifi:ic_enable_sniffer
+I (149145) wifi:ic_disable_sniffer
+I (149145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (149785) wifi:ic_enable_sniffer
+I (149965) wifi:ic_disable_sniffer
+I (150085) wifi:wifi set band, new band 1, old band 2
+I (150085) wifi:ic_enable_sniffer
+I (150265) wifi:ic_disable_sniffer
+I (150385) wifi:ic_enable_sniffer
+I (150565) wifi:ic_disable_sniffer
+I (150685) wifi:ic_enable_sniffer
+I (150865) wifi:ic_disable_sniffer
+I (150865) wifi:wifi set band, new band 2, old band 1
+I (150865) wifi:ic_enable_sniffer
+I (151045) wifi:ic_disable_sniffer
+I (151045) wifi:ic_enable_sniffer
+I (151225) wifi:ic_disable_sniffer
+I (151225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (151855) wifi:ic_enable_sniffer
+I (152035) wifi:ic_disable_sniffer
+I (152155) wifi:ic_enable_sniffer
+I (152335) wifi:ic_disable_sniffer
+I (152455) wifi:wifi set band, new band 1, old band 2
+I (152455) wifi:ic_enable_sniffer
+I (152635) wifi:ic_disable_sniffer
+I (152755) wifi:ic_enable_sniffer
+I (152935) wifi:ic_disable_sniffer
+I (152935) wifi:ic_enable_sniffer
+I (153155) wifi:ic_disable_sniffer
+I (153165) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (153165) pr2: t=150 phase=3 owner=2 ch=0 beacon24=3102 beacon5=291 ble=2090 ext=54 mac=0 ed=300 stats=75 csi=2182/0 heap=59644 psram=6754716
+I (153165) pr2: id=1 switches=409 err=0 start=0 stop=0 timeout=0 actual=72210048 rx=4122 bad=0 drop=4 dup=0
+I (153165) pr2: id=2 switches=76 err=0 start=0 stop=0 timeout=0 actual=37897725 rx=3498 bad=0 drop=0 dup=1407
+I (153175) pr2: id=3 switches=300 err=0 start=0 stop=0 timeout=0 actual=32450090 rx=0 bad=0 drop=0 dup=0
+I (153175) pr2: id=4 switches=300 err=0 start=0 stop=0 timeout=0 actual=338577 rx=300 bad=0 drop=0 dup=0
+I (153175) pr2: mem min=59236 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=235 limited=1944 filtered=3 stale=15 unassigned=0
+I (153795) wifi:wifi set band, new band 2, old band 1
+I (153795) wifi:ic_enable_sniffer
+I (153975) wifi:ic_disable_sniffer
+I (154095) wifi:ic_enable_sniffer
+I (154275) wifi:ic_disable_sniffer
+I (154395) wifi:ic_enable_sniffer
+I (154575) wifi:ic_disable_sniffer
+I (154695) wifi:ic_enable_sniffer
+I (154875) wifi:ic_disable_sniffer
+I (154875) wifi:wifi set band, new band 1, old band 2
+I (154875) wifi:ic_enable_sniffer
+I (155055) wifi:ic_disable_sniffer
+I (155145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (155775) wifi:ic_enable_sniffer
+I (155955) wifi:ic_disable_sniffer
+I (156075) wifi:ic_enable_sniffer
+I (156255) wifi:ic_disable_sniffer
+I (156375) wifi:wifi set band, new band 2, old band 1
+I (156375) wifi:ic_enable_sniffer
+I (156555) wifi:ic_disable_sniffer
+I (156675) wifi:ic_enable_sniffer
+I (156855) wifi:ic_disable_sniffer
+I (156855) wifi:ic_enable_sniffer
+I (157035) wifi:ic_disable_sniffer
+I (157035) wifi:ic_enable_sniffer
+I (157215) wifi:ic_disable_sniffer
+I (157215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (157845) wifi:wifi set band, new band 1, old band 2
+I (157845) wifi:ic_enable_sniffer
+I (158025) wifi:ic_disable_sniffer
+I (158145) wifi:ic_enable_sniffer
+I (158325) wifi:ic_disable_sniffer
+I (158445) wifi:ic_enable_sniffer
+I (158625) wifi:ic_disable_sniffer
+I (158745) wifi:wifi set band, new band 2, old band 1
+I (158745) wifi:ic_enable_sniffer
+I (158925) wifi:ic_disable_sniffer
+I (158925) wifi:ic_enable_sniffer
+I (159145) wifi:ic_disable_sniffer
+I (159145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (159775) wifi:ic_enable_sniffer
+I (159955) wifi:ic_disable_sniffer
+I (160075) wifi:ic_enable_sniffer
+I (160255) wifi:ic_disable_sniffer
+I (160375) wifi:wifi set band, new band 1, old band 2
+I (160375) wifi:ic_enable_sniffer
+I (160555) wifi:ic_disable_sniffer
+I (160675) wifi:ic_enable_sniffer
+I (160855) wifi:ic_disable_sniffer
+I (160855) wifi:ic_enable_sniffer
+I (161035) wifi:ic_disable_sniffer
+I (161035) wifi:wifi set band, new band 2, old band 1
+I (161035) wifi:ic_enable_sniffer
+I (161215) wifi:ic_disable_sniffer
+I (161215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (161845) wifi:ic_enable_sniffer
+I (162025) wifi:ic_disable_sniffer
+I (162145) wifi:ic_enable_sniffer
+I (162325) wifi:ic_disable_sniffer
+I (162445) wifi:ic_enable_sniffer
+I (162625) wifi:ic_disable_sniffer
+I (162745) wifi:wifi set band, new band 1, old band 2
+I (162745) wifi:ic_enable_sniffer
+I (162925) wifi:ic_disable_sniffer
+I (162925) wifi:ic_enable_sniffer
+I (163145) wifi:ic_disable_sniffer
+I (163145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (163155) pr2: t=160 phase=3 owner=2 ch=0 beacon24=3304 beacon5=314 ble=2239 ext=59 mac=0 ed=320 stats=80 csi=2296/0 heap=59644 psram=6754716
+I (163155) pr2: id=1 switches=436 err=0 start=0 stop=0 timeout=0 actual=76976929 rx=4373 bad=0 drop=4 dup=0
+I (163155) pr2: id=2 switches=81 err=0 start=0 stop=0 timeout=0 actual=40414684 rx=3743 bad=0 drop=0 dup=1503
+I (163155) pr2: id=3 switches=320 err=0 start=0 stop=0 timeout=0 actual=34617466 rx=0 bad=0 drop=0 dup=0
+I (163155) pr2: id=4 switches=320 err=0 start=0 stop=0 timeout=0 actual=361157 rx=320 bad=0 drop=0 dup=0
+I (163155) pr2: mem min=59236 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=249 limited=2044 filtered=3 stale=15 unassigned=0
+I (163785) wifi:ic_enable_sniffer
+I (163965) wifi:ic_disable_sniffer
+I (164085) wifi:wifi set band, new band 2, old band 1
+I (164085) wifi:ic_enable_sniffer
+I (164265) wifi:ic_disable_sniffer
+I (164385) wifi:ic_enable_sniffer
+I (164565) wifi:ic_disable_sniffer
+I (164685) wifi:ic_enable_sniffer
+I (164865) wifi:ic_disable_sniffer
+I (164865) wifi:ic_enable_sniffer
+I (165045) wifi:ic_disable_sniffer
+I (165045) wifi:wifi set band, new band 1, old band 2
+I (165045) wifi:ic_enable_sniffer
+I (165225) wifi:ic_disable_sniffer
+I (165225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (165855) wifi:ic_enable_sniffer
+I (166035) wifi:ic_disable_sniffer
+I (166155) wifi:ic_enable_sniffer
+I (166335) wifi:ic_disable_sniffer
+I (166455) wifi:wifi set band, new band 2, old band 1
+I (166455) wifi:ic_enable_sniffer
+I (166635) wifi:ic_disable_sniffer
+I (166755) wifi:ic_enable_sniffer
+I (166935) wifi:ic_disable_sniffer
+I (166935) wifi:ic_enable_sniffer
+I (167145) wifi:ic_disable_sniffer
+I (167145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (167775) wifi:ic_enable_sniffer
+I (167955) wifi:ic_disable_sniffer
+I (168075) wifi:wifi set band, new band 1, old band 2
+I (168075) wifi:ic_enable_sniffer
+I (168255) wifi:ic_disable_sniffer
+I (168375) wifi:ic_enable_sniffer
+I (168555) wifi:ic_disable_sniffer
+I (168675) wifi:ic_enable_sniffer
+I (168855) wifi:ic_disable_sniffer
+I (168855) wifi:wifi set band, new band 2, old band 1
+I (168855) wifi:ic_enable_sniffer
+I (169035) wifi:ic_disable_sniffer
+I (169035) wifi:ic_enable_sniffer
+I (169215) wifi:ic_disable_sniffer
+I (169215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (169845) wifi:ic_enable_sniffer
+I (170025) wifi:ic_disable_sniffer
+I (170145) wifi:ic_enable_sniffer
+I (170325) wifi:ic_disable_sniffer
+I (170445) wifi:wifi set band, new band 1, old band 2
+I (170445) wifi:ic_enable_sniffer
+I (170625) wifi:ic_disable_sniffer
+I (170745) wifi:ic_enable_sniffer
+I (170925) wifi:ic_disable_sniffer
+I (170925) wifi:ic_enable_sniffer
+I (171145) wifi:ic_disable_sniffer
+I (171155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (171795) wifi:wifi set band, new band 2, old band 1
+I (171795) wifi:ic_enable_sniffer
+I (171975) wifi:ic_disable_sniffer
+I (172095) wifi:ic_enable_sniffer
+I (172275) wifi:ic_disable_sniffer
+I (172395) wifi:ic_enable_sniffer
+I (172575) wifi:ic_disable_sniffer
+I (172695) wifi:ic_enable_sniffer
+I (172875) wifi:ic_disable_sniffer
+I (172875) wifi:wifi set band, new band 1, old band 2
+I (172875) wifi:ic_enable_sniffer
+I (173055) wifi:ic_disable_sniffer
+I (173145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (173155) pr2: t=170 phase=3 owner=2 ch=0 beacon24=3538 beacon5=332 ble=2380 ext=61 mac=0 ed=340 stats=85 csi=2464/0 heap=59644 psram=6754716
+I (173155) pr2: id=1 switches=463 err=0 start=0 stop=0 timeout=0 actual=81744999 rx=4685 bad=0 drop=7 dup=0
+I (173155) pr2: id=2 switches=86 err=0 start=0 stop=0 timeout=0 actual=42946520 rx=3963 bad=0 drop=0 dup=1581
+I (173155) pr2: id=3 switches=340 err=0 start=0 stop=0 timeout=0 actual=36777007 rx=0 bad=0 drop=0 dup=0
+I (173155) pr2: id=4 switches=340 err=0 start=0 stop=0 timeout=0 actual=383735 rx=340 bad=0 drop=0 dup=0
+I (173155) pr2: mem min=59236 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=265 limited=2194 filtered=5 stale=17 unassigned=0
+I (173775) wifi:ic_enable_sniffer
+I (173955) wifi:ic_disable_sniffer
+I (174075) wifi:ic_enable_sniffer
+I (174255) wifi:ic_disable_sniffer
+I (174375) wifi:wifi set band, new band 2, old band 1
+I (174375) wifi:ic_enable_sniffer
+I (174555) wifi:ic_disable_sniffer
+I (174675) wifi:ic_enable_sniffer
+I (174855) wifi:ic_disable_sniffer
+I (174855) wifi:ic_enable_sniffer
+I (175035) wifi:ic_disable_sniffer
+I (175035) wifi:ic_enable_sniffer
+I (175215) wifi:ic_disable_sniffer
+I (175215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (175845) wifi:wifi set band, new band 1, old band 2
+I (175845) wifi:ic_enable_sniffer
+I (176025) wifi:ic_disable_sniffer
+I (176145) wifi:ic_enable_sniffer
+I (176325) wifi:ic_disable_sniffer
+I (176445) wifi:ic_enable_sniffer
+I (176625) wifi:ic_disable_sniffer
+I (176745) wifi:wifi set band, new band 2, old band 1
+I (176745) wifi:ic_enable_sniffer
+I (176925) wifi:ic_disable_sniffer
+I (176925) wifi:ic_enable_sniffer
+I (177145) wifi:ic_disable_sniffer
+I (177145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (177775) wifi:ic_enable_sniffer
+I (177955) wifi:ic_disable_sniffer
+I (178075) wifi:ic_enable_sniffer
+I (178255) wifi:ic_disable_sniffer
+I (178375) wifi:wifi set band, new band 1, old band 2
+I (178375) wifi:ic_enable_sniffer
+I (178555) wifi:ic_disable_sniffer
+I (178675) wifi:ic_enable_sniffer
+I (178855) wifi:ic_disable_sniffer
+I (178855) wifi:ic_enable_sniffer
+I (179035) wifi:ic_disable_sniffer
+I (179035) wifi:wifi set band, new band 2, old band 1
+I (179035) wifi:ic_enable_sniffer
+I (179215) wifi:ic_disable_sniffer
+I (179215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (179845) wifi:ic_enable_sniffer
+I (180025) wifi:ic_disable_sniffer
+I (180145) wifi:ic_enable_sniffer
+I (180325) wifi:ic_disable_sniffer
+I (180445) wifi:ic_enable_sniffer
+I (180625) wifi:ic_disable_sniffer
+I (180745) wifi:wifi set band, new band 1, old band 2
+I (180745) wifi:ic_enable_sniffer
+I (180925) wifi:ic_disable_sniffer
+I (180925) wifi:ic_enable_sniffer
+I (181145) wifi:ic_disable_sniffer
+I (181145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (181775) wifi:ic_enable_sniffer
+I (181955) wifi:ic_disable_sniffer
+I (182075) wifi:wifi set band, new band 2, old band 1
+I (182075) wifi:ic_enable_sniffer
+I (182255) wifi:ic_disable_sniffer
+I (182375) wifi:ic_enable_sniffer
+I (182555) wifi:ic_disable_sniffer
+I (182675) wifi:ic_enable_sniffer
+I (182855) wifi:ic_disable_sniffer
+I (182855) wifi:ic_enable_sniffer
+I (183035) wifi:ic_disable_sniffer
+I (183035) wifi:wifi set band, new band 1, old band 2
+I (183035) wifi:ic_enable_sniffer
+I (183155) pr2: t=180 phase=3 owner=1 ch=1 beacon24=3715 beacon5=352 ble=2507 ext=67 mac=0 ed=360 stats=90 csi=2605/0 heap=62340 psram=6754716
+I (183155) pr2: id=1 switches=491 err=0 start=0 stop=0 timeout=0 actual=86632195 rx=4927 bad=0 drop=7 dup=0
+I (183155) pr2: id=2 switches=90 err=0 start=0 stop=0 timeout=0 actual=45457611 rx=4180 bad=0 drop=0 dup=1673
+I (183155) pr2: id=3 switches=360 err=0 start=0 stop=0 timeout=0 actual=38939246 rx=0 bad=0 drop=0 dup=0
+I (183155) pr2: id=4 switches=360 err=0 start=0 stop=0 timeout=0 actual=406314 rx=360 bad=0 drop=0 dup=0
+I (183155) pr2: mem min=59236 largest=45056 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=281 limited=2319 filtered=5 stale=18 unassigned=0
+I (183215) wifi:ic_disable_sniffer
+I (183215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (183845) wifi:ic_enable_sniffer
+I (184025) wifi:ic_disable_sniffer
+I (184145) wifi:ic_enable_sniffer
+I (184325) wifi:ic_disable_sniffer
+I (184445) wifi:wifi set band, new band 2, old band 1
+I (184445) wifi:ic_enable_sniffer
+I (184625) wifi:ic_disable_sniffer
+I (184745) wifi:ic_enable_sniffer
+I (184925) wifi:ic_disable_sniffer
+I (184925) wifi:ic_enable_sniffer
+I (185145) wifi:ic_disable_sniffer
+I (185145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (185775) wifi:ic_enable_sniffer
+I (185955) wifi:ic_disable_sniffer
+I (186075) wifi:wifi set band, new band 1, old band 2
+I (186075) wifi:ic_enable_sniffer
+I (186255) wifi:ic_disable_sniffer
+I (186375) wifi:ic_enable_sniffer
+I (186555) wifi:ic_disable_sniffer
+I (186675) wifi:ic_enable_sniffer
+I (186855) wifi:ic_disable_sniffer
+I (186855) wifi:wifi set band, new band 2, old band 1
+I (186855) wifi:ic_enable_sniffer
+I (187035) wifi:ic_disable_sniffer
+I (187035) wifi:ic_enable_sniffer
+I (187215) wifi:ic_disable_sniffer
+I (187215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (187845) wifi:ic_enable_sniffer
+I (188025) wifi:ic_disable_sniffer
+I (188145) wifi:ic_enable_sniffer
+I (188325) wifi:ic_disable_sniffer
+I (188445) wifi:wifi set band, new band 1, old band 2
+I (188445) wifi:ic_enable_sniffer
+I (188625) wifi:ic_disable_sniffer
+I (188745) wifi:ic_enable_sniffer
+I (188925) wifi:ic_disable_sniffer
+I (188925) wifi:ic_enable_sniffer
+I (189145) wifi:ic_disable_sniffer
+I (189155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (189785) wifi:wifi set band, new band 2, old band 1
+I (189785) wifi:ic_enable_sniffer
+I (189965) wifi:ic_disable_sniffer
+I (190085) wifi:ic_enable_sniffer
+I (190265) wifi:ic_disable_sniffer
+I (190385) wifi:ic_enable_sniffer
+I (190565) wifi:ic_disable_sniffer
+I (190685) wifi:ic_enable_sniffer
+I (190865) wifi:ic_disable_sniffer
+I (190865) wifi:wifi set band, new band 1, old band 2
+I (190865) wifi:ic_enable_sniffer
+I (191045) wifi:ic_disable_sniffer
+I (191135) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (191765) wifi:ic_enable_sniffer
+I (191945) wifi:ic_disable_sniffer
+I (192065) wifi:ic_enable_sniffer
+I (192245) wifi:ic_disable_sniffer
+I (192365) wifi:wifi set band, new band 2, old band 1
+I (192365) wifi:ic_enable_sniffer
+I (192545) wifi:ic_disable_sniffer
+I (192665) wifi:ic_enable_sniffer
+I (192845) wifi:ic_disable_sniffer
+I (192845) wifi:ic_enable_sniffer
+I (193025) wifi:ic_disable_sniffer
+I (193025) wifi:ic_enable_sniffer
+I (193145) pr2: t=190 phase=3 owner=1 ch=48 beacon24=3873 beacon5=370 ble=2631 ext=73 mac=0 ed=380 stats=95 csi=2730/0 heap=62340 psram=6754716
+I (193145) pr2: id=1 switches=518 err=0 start=0 stop=0 timeout=0 actual=91401335 rx=5138 bad=0 drop=7 dup=0
+I (193145) pr2: id=2 switches=95 err=0 start=0 stop=0 timeout=0 actual=47973581 rx=4383 bad=0 drop=0 dup=1752
+I (193145) pr2: id=3 switches=380 err=0 start=0 stop=0 timeout=0 actual=41102972 rx=0 bad=0 drop=0 dup=0
+I (193145) pr2: id=4 switches=380 err=0 start=0 stop=0 timeout=0 actual=428891 rx=380 bad=0 drop=0 dup=0
+I (193145) pr2: mem min=59236 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=296 limited=2429 filtered=5 stale=18 unassigned=0
+I (193205) wifi:ic_disable_sniffer
+I (193205) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (193835) wifi:wifi set band, new band 1, old band 2
+I (193835) wifi:ic_enable_sniffer
+I (194015) wifi:ic_disable_sniffer
+I (194135) wifi:ic_enable_sniffer
+I (194315) wifi:ic_disable_sniffer
+I (194435) wifi:ic_enable_sniffer
+I (194615) wifi:ic_disable_sniffer
+I (194735) wifi:wifi set band, new band 2, old band 1
+I (194735) wifi:ic_enable_sniffer
+I (194915) wifi:ic_disable_sniffer
+I (194915) wifi:ic_enable_sniffer
+I (195145) wifi:ic_disable_sniffer
+I (195145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (195775) wifi:ic_enable_sniffer
+I (195955) wifi:ic_disable_sniffer
+I (196075) wifi:ic_enable_sniffer
+I (196255) wifi:ic_disable_sniffer
+I (196375) wifi:wifi set band, new band 1, old band 2
+I (196375) wifi:ic_enable_sniffer
+I (196555) wifi:ic_disable_sniffer
+I (196675) wifi:ic_enable_sniffer
+I (196855) wifi:ic_disable_sniffer
+I (196855) wifi:ic_enable_sniffer
+I (197035) wifi:ic_disable_sniffer
+I (197035) wifi:wifi set band, new band 2, old band 1
+I (197035) wifi:ic_enable_sniffer
+I (197215) wifi:ic_disable_sniffer
+I (197215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (197845) wifi:ic_enable_sniffer
+I (198025) wifi:ic_disable_sniffer
+I (198145) wifi:ic_enable_sniffer
+I (198325) wifi:ic_disable_sniffer
+I (198445) wifi:ic_enable_sniffer
+I (198625) wifi:ic_disable_sniffer
+I (198745) wifi:wifi set band, new band 1, old band 2
+I (198745) wifi:ic_enable_sniffer
+I (198925) wifi:ic_disable_sniffer
+I (198925) wifi:ic_enable_sniffer
+I (199145) wifi:ic_disable_sniffer
+I (199145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (199785) wifi:ic_enable_sniffer
+I (199965) wifi:ic_disable_sniffer
+I (200085) wifi:wifi set band, new band 2, old band 1
+I (200085) wifi:ic_enable_sniffer
+I (200265) wifi:ic_disable_sniffer
+I (200385) wifi:ic_enable_sniffer
+I (200565) wifi:ic_disable_sniffer
+I (200685) wifi:ic_enable_sniffer
+I (200865) wifi:ic_disable_sniffer
+I (200865) wifi:ic_enable_sniffer
+I (201045) wifi:ic_disable_sniffer
+I (201045) wifi:wifi set band, new band 1, old band 2
+I (201045) wifi:ic_enable_sniffer
+I (201225) wifi:ic_disable_sniffer
+I (201225) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (201855) wifi:ic_enable_sniffer
+I (202035) wifi:ic_disable_sniffer
+I (202155) wifi:ic_enable_sniffer
+I (202335) wifi:ic_disable_sniffer
+I (202455) wifi:wifi set band, new band 2, old band 1
+I (202455) wifi:ic_enable_sniffer
+I (202635) wifi:ic_disable_sniffer
+I (202755) wifi:ic_enable_sniffer
+I (202935) wifi:ic_disable_sniffer
+I (202935) wifi:ic_enable_sniffer
+I (203145) wifi:ic_disable_sniffer
+I (203145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (203155) pr2: t=200 phase=3 owner=2 ch=0 beacon24=4051 beacon5=392 ble=2769 ext=76 mac=0 ed=400 stats=100 csi=2839/0 heap=59644 psram=6754716
+I (203155) pr2: id=1 switches=545 err=0 start=0 stop=0 timeout=0 actual=96223500 rx=5367 bad=0 drop=7 dup=0
+I (203155) pr2: id=2 switches=101 err=0 start=0 stop=0 timeout=0 actual=50507868 rx=4606 bad=0 drop=0 dup=1837
+I (203155) pr2: id=3 switches=400 err=0 start=0 stop=0 timeout=0 actual=43262779 rx=0 bad=0 drop=0 dup=0
+I (203155) pr2: id=4 switches=400 err=0 start=0 stop=0 timeout=0 actual=451464 rx=400 bad=0 drop=0 dup=0
+I (203155) pr2: mem min=59236 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=311 limited=2523 filtered=5 stale=18 unassigned=0
+I (203775) wifi:ic_enable_sniffer
+I (203955) wifi:ic_disable_sniffer
+I (204075) wifi:wifi set band, new band 1, old band 2
+I (204075) wifi:ic_enable_sniffer
+I (204255) wifi:ic_disable_sniffer
+I (204375) wifi:ic_enable_sniffer
+I (204555) wifi:ic_disable_sniffer
+I (204675) wifi:ic_enable_sniffer
+I (204855) wifi:ic_disable_sniffer
+I (204855) wifi:wifi set band, new band 2, old band 1
+I (204855) wifi:ic_enable_sniffer
+I (205035) wifi:ic_disable_sniffer
+I (205035) wifi:ic_enable_sniffer
+I (205215) wifi:ic_disable_sniffer
+I (205215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (205845) wifi:ic_enable_sniffer
+I (206025) wifi:ic_disable_sniffer
+I (206145) wifi:ic_enable_sniffer
+I (206325) wifi:ic_disable_sniffer
+I (206445) wifi:wifi set band, new band 1, old band 2
+I (206445) wifi:ic_enable_sniffer
+I (206625) wifi:ic_disable_sniffer
+I (206745) wifi:ic_enable_sniffer
+I (206925) wifi:ic_disable_sniffer
+I (206925) wifi:ic_enable_sniffer
+I (207145) wifi:ic_disable_sniffer
+I (207155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (207785) wifi:wifi set band, new band 2, old band 1
+I (207785) wifi:ic_enable_sniffer
+I (207965) wifi:ic_disable_sniffer
+I (208085) wifi:ic_enable_sniffer
+I (208265) wifi:ic_disable_sniffer
+I (208385) wifi:ic_enable_sniffer
+I (208565) wifi:ic_disable_sniffer
+I (208685) wifi:ic_enable_sniffer
+I (208865) wifi:ic_disable_sniffer
+I (208865) wifi:wifi set band, new band 1, old band 2
+I (208865) wifi:ic_enable_sniffer
+I (209045) wifi:ic_disable_sniffer
+I (209135) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (209765) wifi:ic_enable_sniffer
+I (209945) wifi:ic_disable_sniffer
+I (210065) wifi:ic_enable_sniffer
+I (210245) wifi:ic_disable_sniffer
+I (210365) wifi:wifi set band, new band 2, old band 1
+I (210365) wifi:ic_enable_sniffer
+I (210545) wifi:ic_disable_sniffer
+I (210665) wifi:ic_enable_sniffer
+I (210845) wifi:ic_disable_sniffer
+I (210845) wifi:ic_enable_sniffer
+I (211025) wifi:ic_disable_sniffer
+I (211025) wifi:ic_enable_sniffer
+I (211205) wifi:ic_disable_sniffer
+I (211205) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (211835) wifi:wifi set band, new band 1, old band 2
+I (211835) wifi:ic_enable_sniffer
+I (212015) wifi:ic_disable_sniffer
+I (212135) wifi:ic_enable_sniffer
+I (212315) wifi:ic_disable_sniffer
+I (212435) wifi:ic_enable_sniffer
+I (212615) wifi:ic_disable_sniffer
+I (212735) wifi:wifi set band, new band 2, old band 1
+I (212735) wifi:ic_enable_sniffer
+I (212915) wifi:ic_disable_sniffer
+I (212915) wifi:ic_enable_sniffer
+I (213145) wifi:ic_disable_sniffer
+I (213145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (213155) pr2: t=210 phase=3 owner=2 ch=0 beacon24=4210 beacon5=408 ble=2899 ext=81 mac=0 ed=420 stats=105 csi=2926/0 heap=59644 psram=6754716
+I (213155) pr2: id=1 switches=572 err=0 start=0 stop=0 timeout=0 actual=100990872 rx=5548 bad=0 drop=7 dup=0
+I (213155) pr2: id=2 switches=106 err=0 start=0 stop=0 timeout=0 actual=53028413 rx=4825 bad=0 drop=0 dup=1926
+I (213155) pr2: id=3 switches=420 err=0 start=0 stop=0 timeout=0 actual=45428963 rx=0 bad=0 drop=0 dup=0
+I (213155) pr2: id=4 switches=420 err=0 start=0 stop=0 timeout=0 actual=474040 rx=420 bad=0 drop=0 dup=0
+I (213155) pr2: mem min=59236 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=323 limited=2598 filtered=5 stale=18 unassigned=0
+I (213775) wifi:ic_enable_sniffer
+I (213955) wifi:ic_disable_sniffer
+I (214075) wifi:ic_enable_sniffer
+I (214255) wifi:ic_disable_sniffer
+I (214375) wifi:wifi set band, new band 1, old band 2
+I (214375) wifi:ic_enable_sniffer
+I (214555) wifi:ic_disable_sniffer
+I (214675) wifi:ic_enable_sniffer
+I (214855) wifi:ic_disable_sniffer
+I (214855) wifi:ic_enable_sniffer
+I (215035) wifi:ic_disable_sniffer
+I (215035) wifi:wifi set band, new band 2, old band 1
+I (215035) wifi:ic_enable_sniffer
+I (215215) wifi:ic_disable_sniffer
+I (215215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (215845) wifi:ic_enable_sniffer
+I (216025) wifi:ic_disable_sniffer
+I (216145) wifi:ic_enable_sniffer
+I (216325) wifi:ic_disable_sniffer
+I (216445) wifi:ic_enable_sniffer
+I (216625) wifi:ic_disable_sniffer
+I (216745) wifi:wifi set band, new band 1, old band 2
+I (216745) wifi:ic_enable_sniffer
+I (216925) wifi:ic_disable_sniffer
+I (216925) wifi:ic_enable_sniffer
+I (217145) wifi:ic_disable_sniffer
+I (217145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (217775) wifi:ic_enable_sniffer
+I (217955) wifi:ic_disable_sniffer
+I (218075) wifi:wifi set band, new band 2, old band 1
+I (218075) wifi:ic_enable_sniffer
+I (218255) wifi:ic_disable_sniffer
+I (218375) wifi:ic_enable_sniffer
+I (218555) wifi:ic_disable_sniffer
+I (218675) wifi:ic_enable_sniffer
+I (218855) wifi:ic_disable_sniffer
+I (218855) wifi:ic_enable_sniffer
+I (219035) wifi:ic_disable_sniffer
+I (219035) wifi:wifi set band, new band 1, old band 2
+I (219035) wifi:ic_enable_sniffer
+I (219215) wifi:ic_disable_sniffer
+I (219215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (219845) wifi:ic_enable_sniffer
+I (220025) wifi:ic_disable_sniffer
+I (220145) wifi:ic_enable_sniffer
+I (220325) wifi:ic_disable_sniffer
+I (220445) wifi:wifi set band, new band 2, old band 1
+I (220445) wifi:ic_enable_sniffer
+I (220625) wifi:ic_disable_sniffer
+I (220745) wifi:ic_enable_sniffer
+I (220925) wifi:ic_disable_sniffer
+I (220925) wifi:ic_enable_sniffer
+I (221145) wifi:ic_disable_sniffer
+I (221145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (221775) wifi:ic_enable_sniffer
+I (221955) wifi:ic_disable_sniffer
+I (222075) wifi:wifi set band, new band 1, old band 2
+I (222075) wifi:ic_enable_sniffer
+I (222255) wifi:ic_disable_sniffer
+I (222375) wifi:ic_enable_sniffer
+I (222555) wifi:ic_disable_sniffer
+I (222675) wifi:ic_enable_sniffer
+I (222855) wifi:ic_disable_sniffer
+I (222855) wifi:wifi set band, new band 2, old band 1
+I (222855) wifi:ic_enable_sniffer
+I (223035) wifi:ic_disable_sniffer
+I (223035) wifi:ic_enable_sniffer
+I (223145) pr2: t=220 phase=3 owner=1 ch=40 beacon24=4387 beacon5=428 ble=3034 ext=87 mac=0 ed=440 stats=110 csi=3035/0 heap=62340 psram=6754716
+I (223145) pr2: id=1 switches=600 err=0 start=0 stop=0 timeout=0 actual=105870607 rx=5761 bad=0 drop=7 dup=0
+I (223145) pr2: id=2 switches=110 err=0 start=0 stop=0 timeout=0 actual=55545765 rx=5072 bad=0 drop=0 dup=2038
+I (223145) pr2: id=3 switches=440 err=0 start=0 stop=0 timeout=0 actual=47588989 rx=0 bad=0 drop=0 dup=0
+I (223145) pr2: id=4 switches=440 err=0 start=0 stop=0 timeout=0 actual=496613 rx=440 bad=0 drop=0 dup=0
+I (223145) pr2: mem min=59236 largest=45056 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=336 limited=2694 filtered=5 stale=19 unassigned=0
+I (223215) wifi:ic_disable_sniffer
+I (223215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (223845) wifi:ic_enable_sniffer
+I (224025) wifi:ic_disable_sniffer
+I (224145) wifi:ic_enable_sniffer
+I (224325) wifi:ic_disable_sniffer
+I (224445) wifi:wifi set band, new band 1, old band 2
+I (224445) wifi:ic_enable_sniffer
+I (224625) wifi:ic_disable_sniffer
+I (224745) wifi:ic_enable_sniffer
+I (224925) wifi:ic_disable_sniffer
+I (224925) wifi:ic_enable_sniffer
+I (225145) wifi:ic_disable_sniffer
+I (225155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (225785) wifi:wifi set band, new band 2, old band 1
+I (225785) wifi:ic_enable_sniffer
+I (225965) wifi:ic_disable_sniffer
+I (226085) wifi:ic_enable_sniffer
+I (226265) wifi:ic_disable_sniffer
+I (226385) wifi:ic_enable_sniffer
+I (226565) wifi:ic_disable_sniffer
+I (226685) wifi:ic_enable_sniffer
+I (226865) wifi:ic_disable_sniffer
+I (226865) wifi:wifi set band, new band 1, old band 2
+I (226865) wifi:ic_enable_sniffer
+I (227045) wifi:ic_disable_sniffer
+I (227135) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (227765) wifi:ic_enable_sniffer
+I (227945) wifi:ic_disable_sniffer
+I (228065) wifi:ic_enable_sniffer
+I (228245) wifi:ic_disable_sniffer
+I (228365) wifi:wifi set band, new band 2, old band 1
+I (228365) wifi:ic_enable_sniffer
+I (228545) wifi:ic_disable_sniffer
+I (228665) wifi:ic_enable_sniffer
+I (228845) wifi:ic_disable_sniffer
+I (228845) wifi:ic_enable_sniffer
+I (229025) wifi:ic_disable_sniffer
+I (229025) wifi:ic_enable_sniffer
+I (229205) wifi:ic_disable_sniffer
+I (229205) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (229835) wifi:wifi set band, new band 1, old band 2
+I (229835) wifi:ic_enable_sniffer
+I (230015) wifi:ic_disable_sniffer
+I (230135) wifi:ic_enable_sniffer
+I (230315) wifi:ic_disable_sniffer
+I (230435) wifi:ic_enable_sniffer
+I (230615) wifi:ic_disable_sniffer
+I (230735) wifi:wifi set band, new band 2, old band 1
+I (230735) wifi:ic_enable_sniffer
+I (230915) wifi:ic_disable_sniffer
+I (230915) wifi:ic_enable_sniffer
+I (231145) wifi:ic_disable_sniffer
+I (231145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (231775) wifi:ic_enable_sniffer
+I (231955) wifi:ic_disable_sniffer
+I (232075) wifi:ic_enable_sniffer
+I (232255) wifi:ic_disable_sniffer
+I (232375) wifi:wifi set band, new band 1, old band 2
+I (232375) wifi:ic_enable_sniffer
+I (232555) wifi:ic_disable_sniffer
+I (232675) wifi:ic_enable_sniffer
+I (232855) wifi:ic_disable_sniffer
+I (232855) wifi:ic_enable_sniffer
+I (233035) wifi:ic_disable_sniffer
+I (233035) wifi:wifi set band, new band 2, old band 1
+I (233035) wifi:ic_enable_sniffer
+I (233145) pr2: t=230 phase=3 owner=1 ch=36 beacon24=4581 beacon5=444 ble=3176 ext=91 mac=0 ed=460 stats=115 csi=3206/0 heap=62340 psram=6754716
+I (233145) pr2: id=1 switches=627 err=0 start=0 stop=0 timeout=0 actual=110640403 rx=6040 bad=0 drop=24 dup=0
+I (233145) pr2: id=2 switches=115 err=0 start=0 stop=0 timeout=0 actual=58068167 rx=5328 bad=0 drop=0 dup=2152
+I (233145) pr2: id=3 switches=460 err=0 start=0 stop=0 timeout=0 actual=49752054 rx=0 bad=0 drop=0 dup=0
+I (233145) pr2: id=4 switches=460 err=0 start=0 stop=0 timeout=0 actual=519192 rx=460 bad=0 drop=0 dup=0
+I (233145) pr2: mem min=59236 largest=45056 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=351 limited=2849 filtered=5 stale=21 unassigned=0
+I (233215) wifi:ic_disable_sniffer
+I (233215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (233845) wifi:ic_enable_sniffer
+I (234025) wifi:ic_disable_sniffer
+I (234145) wifi:ic_enable_sniffer
+I (234325) wifi:ic_disable_sniffer
+I (234445) wifi:ic_enable_sniffer
+I (234625) wifi:ic_disable_sniffer
+I (234745) wifi:wifi set band, new band 1, old band 2
+I (234745) wifi:ic_enable_sniffer
+I (234925) wifi:ic_disable_sniffer
+I (234925) wifi:ic_enable_sniffer
+I (235145) wifi:ic_disable_sniffer
+I (235145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (235775) wifi:ic_enable_sniffer
+I (235955) wifi:ic_disable_sniffer
+I (236075) wifi:wifi set band, new band 2, old band 1
+I (236075) wifi:ic_enable_sniffer
+I (236255) wifi:ic_disable_sniffer
+I (236375) wifi:ic_enable_sniffer
+I (236555) wifi:ic_disable_sniffer
+I (236675) wifi:ic_enable_sniffer
+I (236855) wifi:ic_disable_sniffer
+I (236855) wifi:ic_enable_sniffer
+I (237035) wifi:ic_disable_sniffer
+I (237035) wifi:wifi set band, new band 1, old band 2
+I (237035) wifi:ic_enable_sniffer
+I (237215) wifi:ic_disable_sniffer
+I (237215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (237845) wifi:ic_enable_sniffer
+I (238025) wifi:ic_disable_sniffer
+I (238145) wifi:ic_enable_sniffer
+I (238325) wifi:ic_disable_sniffer
+I (238445) wifi:wifi set band, new band 2, old band 1
+I (238445) wifi:ic_enable_sniffer
+I (238625) wifi:ic_disable_sniffer
+I (238745) wifi:ic_enable_sniffer
+I (238925) wifi:ic_disable_sniffer
+I (238925) wifi:ic_enable_sniffer
+I (239145) wifi:ic_disable_sniffer
+I (239145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (239775) wifi:ic_enable_sniffer
+I (239955) wifi:ic_disable_sniffer
+I (240075) wifi:wifi set band, new band 1, old band 2
+I (240075) wifi:ic_enable_sniffer
+I (240255) wifi:ic_disable_sniffer
+I (240375) wifi:ic_enable_sniffer
+I (240555) wifi:ic_disable_sniffer
+I (240675) wifi:ic_enable_sniffer
+I (240855) wifi:ic_disable_sniffer
+I (240855) wifi:wifi set band, new band 2, old band 1
+I (240855) wifi:ic_enable_sniffer
+I (241035) wifi:ic_disable_sniffer
+I (241035) wifi:ic_enable_sniffer
+I (241215) wifi:ic_disable_sniffer
+I (241215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (241845) wifi:ic_enable_sniffer
+I (242025) wifi:ic_disable_sniffer
+I (242145) wifi:ic_enable_sniffer
+I (242325) wifi:ic_disable_sniffer
+I (242445) wifi:wifi set band, new band 1, old band 2
+I (242445) wifi:ic_enable_sniffer
+I (242625) wifi:ic_disable_sniffer
+I (242745) wifi:ic_enable_sniffer
+I (242925) wifi:ic_disable_sniffer
+I (242925) wifi:ic_enable_sniffer
+I (243145) wifi:ic_disable_sniffer
+I (243155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (243165) pr2: t=240 phase=3 owner=2 ch=0 beacon24=4741 beacon5=463 ble=3318 ext=95 mac=0 ed=480 stats=120 csi=3308/0 heap=59644 psram=6754716
+I (243165) pr2: id=1 switches=654 err=0 start=0 stop=0 timeout=0 actual=115468430 rx=6277 bad=0 drop=24 dup=0
+I (243165) pr2: id=2 switches=121 err=0 start=0 stop=0 timeout=0 actual=60597444 rx=5581 bad=0 drop=0 dup=2263
+I (243165) pr2: id=3 switches=480 err=0 start=0 stop=0 timeout=0 actual=51914823 rx=0 bad=0 drop=0 dup=0
+I (243165) pr2: id=4 switches=480 err=0 start=0 stop=0 timeout=0 actual=541766 rx=480 bad=0 drop=0 dup=0
+I (243165) pr2: mem min=59236 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=364 limited=2939 filtered=5 stale=23 unassigned=0
+I (243785) wifi:wifi set band, new band 2, old band 1
+I (243785) wifi:ic_enable_sniffer
+I (243965) wifi:ic_disable_sniffer
+I (244085) wifi:ic_enable_sniffer
+I (244265) wifi:ic_disable_sniffer
+I (244385) wifi:ic_enable_sniffer
+I (244565) wifi:ic_disable_sniffer
+I (244685) wifi:ic_enable_sniffer
+I (244865) wifi:ic_disable_sniffer
+I (244865) wifi:wifi set band, new band 1, old band 2
+I (244865) wifi:ic_enable_sniffer
+I (245045) wifi:ic_disable_sniffer
+I (245135) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (245765) wifi:ic_enable_sniffer
+I (245945) wifi:ic_disable_sniffer
+I (246065) wifi:ic_enable_sniffer
+I (246245) wifi:ic_disable_sniffer
+I (246365) wifi:wifi set band, new band 2, old band 1
+I (246365) wifi:ic_enable_sniffer
+I (246545) wifi:ic_disable_sniffer
+I (246665) wifi:ic_enable_sniffer
+I (246845) wifi:ic_disable_sniffer
+I (246845) wifi:ic_enable_sniffer
+I (247025) wifi:ic_disable_sniffer
+I (247025) wifi:ic_enable_sniffer
+I (247205) wifi:ic_disable_sniffer
+I (247205) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (247835) wifi:wifi set band, new band 1, old band 2
+I (247835) wifi:ic_enable_sniffer
+I (248015) wifi:ic_disable_sniffer
+I (248135) wifi:ic_enable_sniffer
+I (248315) wifi:ic_disable_sniffer
+I (248435) wifi:ic_enable_sniffer
+I (248615) wifi:ic_disable_sniffer
+I (248735) wifi:wifi set band, new band 2, old band 1
+I (248735) wifi:ic_enable_sniffer
+I (248915) wifi:ic_disable_sniffer
+I (248915) wifi:ic_enable_sniffer
+I (249145) wifi:ic_disable_sniffer
+I (249145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (249775) wifi:ic_enable_sniffer
+I (249955) wifi:ic_disable_sniffer
+I (250075) wifi:ic_enable_sniffer
+I (250255) wifi:ic_disable_sniffer
+I (250375) wifi:wifi set band, new band 1, old band 2
+I (250375) wifi:ic_enable_sniffer
+I (250555) wifi:ic_disable_sniffer
+I (250675) wifi:ic_enable_sniffer
+I (250855) wifi:ic_disable_sniffer
+I (250855) wifi:ic_enable_sniffer
+I (251035) wifi:ic_disable_sniffer
+I (251035) wifi:wifi set band, new band 2, old band 1
+I (251035) wifi:ic_enable_sniffer
+I (251215) wifi:ic_disable_sniffer
+I (251215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (251845) wifi:ic_enable_sniffer
+I (252025) wifi:ic_disable_sniffer
+I (252145) wifi:ic_enable_sniffer
+I (252325) wifi:ic_disable_sniffer
+I (252445) wifi:ic_enable_sniffer
+I (252625) wifi:ic_disable_sniffer
+I (252745) wifi:wifi set band, new band 1, old band 2
+I (252745) wifi:ic_enable_sniffer
+I (252925) wifi:ic_disable_sniffer
+I (252925) wifi:ic_enable_sniffer
+I (253145) wifi:ic_disable_sniffer
+I (253145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (253155) pr2: t=250 phase=3 owner=2 ch=0 beacon24=4938 beacon5=485 ble=3464 ext=104 mac=0 ed=500 stats=125 csi=3443/0 heap=59644 psram=6754716
+I (253155) pr2: id=1 switches=681 err=0 start=0 stop=0 timeout=0 actual=120236805 rx=6557 bad=0 drop=24 dup=0
+I (253155) pr2: id=2 switches=126 err=0 start=0 stop=0 timeout=0 actual=63113190 rx=5847 bad=0 drop=0 dup=2382
+I (253155) pr2: id=3 switches=500 err=0 start=0 stop=0 timeout=0 actual=54075816 rx=0 bad=0 drop=0 dup=0
+I (253155) pr2: id=4 switches=500 err=0 start=0 stop=0 timeout=0 actual=564341 rx=500 bad=0 drop=0 dup=0
+I (253155) pr2: mem min=59236 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=377 limited=3061 filtered=5 stale=23 unassigned=0
+I (253775) wifi:ic_enable_sniffer
+I (253955) wifi:ic_disable_sniffer
+I (254075) wifi:wifi set band, new band 2, old band 1
+I (254075) wifi:ic_enable_sniffer
+I (254255) wifi:ic_disable_sniffer
+I (254375) wifi:ic_enable_sniffer
+I (254555) wifi:ic_disable_sniffer
+I (254675) wifi:ic_enable_sniffer
+I (254855) wifi:ic_disable_sniffer
+I (254855) wifi:ic_enable_sniffer
+I (255035) wifi:ic_disable_sniffer
+I (255035) wifi:wifi set band, new band 1, old band 2
+I (255035) wifi:ic_enable_sniffer
+I (255215) wifi:ic_disable_sniffer
+I (255215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (255845) wifi:ic_enable_sniffer
+I (256025) wifi:ic_disable_sniffer
+I (256145) wifi:ic_enable_sniffer
+I (256325) wifi:ic_disable_sniffer
+I (256445) wifi:wifi set band, new band 2, old band 1
+I (256445) wifi:ic_enable_sniffer
+I (256625) wifi:ic_disable_sniffer
+I (256745) wifi:ic_enable_sniffer
+I (256925) wifi:ic_disable_sniffer
+I (256925) wifi:ic_enable_sniffer
+I (257145) wifi:ic_disable_sniffer
+I (257145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (257775) wifi:ic_enable_sniffer
+I (257955) wifi:ic_disable_sniffer
+I (258075) wifi:wifi set band, new band 1, old band 2
+I (258075) wifi:ic_enable_sniffer
+I (258255) wifi:ic_disable_sniffer
+I (258375) wifi:ic_enable_sniffer
+I (258555) wifi:ic_disable_sniffer
+I (258675) wifi:ic_enable_sniffer
+I (258855) wifi:ic_disable_sniffer
+I (258855) wifi:wifi set band, new band 2, old band 1
+I (258855) wifi:ic_enable_sniffer
+I (259035) wifi:ic_disable_sniffer
+I (259035) wifi:ic_enable_sniffer
+I (259215) wifi:ic_disable_sniffer
+I (259215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (259845) wifi:ic_enable_sniffer
+I (260025) wifi:ic_disable_sniffer
+I (260145) wifi:ic_enable_sniffer
+I (260325) wifi:ic_disable_sniffer
+I (260445) wifi:wifi set band, new band 1, old band 2
+I (260445) wifi:ic_enable_sniffer
+I (260625) wifi:ic_disable_sniffer
+I (260745) wifi:ic_enable_sniffer
+I (260925) wifi:ic_disable_sniffer
+I (260925) wifi:ic_enable_sniffer
+I (261145) wifi:ic_disable_sniffer
+I (261155) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (261785) wifi:wifi set band, new band 2, old band 1
+I (261785) wifi:ic_enable_sniffer
+I (261965) wifi:ic_disable_sniffer
+I (262085) wifi:ic_enable_sniffer
+I (262265) wifi:ic_disable_sniffer
+I (262385) wifi:ic_enable_sniffer
+I (262565) wifi:ic_disable_sniffer
+I (262685) wifi:ic_enable_sniffer
+I (262865) wifi:ic_disable_sniffer
+I (262865) wifi:wifi set band, new band 1, old band 2
+I (262865) wifi:ic_enable_sniffer
+I (263045) wifi:ic_disable_sniffer
+I (263135) wifi:ic_enable_sniffer
+I (263145) pr2: t=260 phase=3 owner=1 ch=6 beacon24=5147 beacon5=500 ble=3619 ext=112 mac=0 ed=520 stats=130 csi=3575/0 heap=62340 psram=6754716
+I (263145) pr2: id=1 switches=709 err=0 start=0 stop=0 timeout=0 actual=125008862 rx=6817 bad=0 drop=24 dup=0
+I (263145) pr2: id=2 switches=130 err=0 start=0 stop=0 timeout=0 actual=65628242 rx=6124 bad=0 drop=0 dup=2505
+I (263145) pr2: id=3 switches=520 err=0 start=0 stop=0 timeout=0 actual=56239644 rx=0 bad=0 drop=0 dup=0
+I (263145) pr2: id=4 switches=520 err=0 start=0 stop=0 timeout=0 actual=586917 rx=520 bad=0 drop=0 dup=0
+I (263145) pr2: mem min=59236 largest=43008 psmin=6754716 pslargest=6684672 parser=4480 radio=3264 pool=1253144 readers=301056 peaks=24/1/1 channels=16 published=390 limited=3180 filtered=5 stale=24 unassigned=0
+I (263315) wifi:ic_disable_sniffer
+I (263315) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (263945) wifi:ic_enable_sniffer
+I (264125) wifi:ic_disable_sniffer
+I (264245) wifi:wifi set band, new band 2, old band 1
+I (264245) wifi:ic_enable_sniffer
+I (264425) wifi:ic_disable_sniffer
+I (264545) wifi:ic_enable_sniffer
+I (264725) wifi:ic_disable_sniffer
+I (264845) wifi:ic_enable_sniffer
+I (265025) wifi:ic_disable_sniffer
+I (265025) wifi:ic_enable_sniffer
+I (265205) wifi:ic_disable_sniffer
+I (265205) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (265835) wifi:wifi set band, new band 1, old band 2
+I (265835) wifi:ic_enable_sniffer
+I (266015) wifi:ic_disable_sniffer
+I (266135) wifi:ic_enable_sniffer
+I (266315) wifi:ic_disable_sniffer
+I (266435) wifi:ic_enable_sniffer
+I (266615) wifi:ic_disable_sniffer
+I (266735) wifi:wifi set band, new band 2, old band 1
+I (266735) wifi:ic_enable_sniffer
+I (266915) wifi:ic_disable_sniffer
+I (266915) wifi:ic_enable_sniffer
+I (267145) wifi:ic_disable_sniffer
+I (267145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (267775) wifi:ic_enable_sniffer
+I (267955) wifi:ic_disable_sniffer
+I (268075) wifi:ic_enable_sniffer
+I (268255) wifi:ic_disable_sniffer
+I (268375) wifi:wifi set band, new band 1, old band 2
+I (268375) wifi:ic_enable_sniffer
+I (268555) wifi:ic_disable_sniffer
+I (268675) wifi:ic_enable_sniffer
+I (268855) wifi:ic_disable_sniffer
+I (268855) wifi:ic_enable_sniffer
+I (269035) wifi:ic_disable_sniffer
+I (269035) wifi:wifi set band, new band 2, old band 1
+I (269035) wifi:ic_enable_sniffer
+I (269215) wifi:ic_disable_sniffer
+I (269215) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (269845) wifi:ic_enable_sniffer
+I (270025) wifi:ic_disable_sniffer
+I (270145) wifi:ic_enable_sniffer
+I (270325) wifi:ic_disable_sniffer
+I (270445) wifi:ic_enable_sniffer
+I (270625) wifi:ic_disable_sniffer
+I (270745) wifi:wifi set band, new band 1, old band 2
+I (270745) wifi:ic_enable_sniffer
+I (270925) wifi:ic_disable_sniffer
+I (270925) wifi:ic_enable_sniffer
+I (271145) wifi:ic_disable_sniffer
+I (271145) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (271785) wifi:ic_enable_sniffer
+I (271965) wifi:ic_disable_sniffer
+I (272085) wifi:wifi set band, new band 2, old band 1
+I (272085) wifi:ic_enable_sniffer

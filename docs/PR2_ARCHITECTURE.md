@@ -43,11 +43,11 @@ esp_err_t start_session(monitor_subscription_t *reader)
 
 MON_STARTING 先占有资源。驱动返回成功后转入 MON_ACTIVE，到请求停止或 ED 完成回调为止计入 actual_us。按已完成时长扣减驻留，暂停保留余量，恢复时平移调度基准。驱动提前退出或启动失败时按 retries 重试，超过上限跳过。停止失败保留 owner 和 MON_FAULT，按 recovery_ms 重试，确认停稳后才切换。不通过删除任务或重置所有者来清理挂起的 SDK 调用。
 
-Wi-Fi 关闭 CSI、关闭混杂并读回，BLE 取消后检查 discovery 状态，802.15.4 关闭空闲接收并确认睡眠。ED 请求不可切片，等待请求时长加 100 ms。正常暂停优先等本次 ED 结束。SDK 回调没有请求编号，超时后撤销通道并隔离未完成的 ED，迟到回调只解除隔离。若没有迟到回调，重新启动设备才可重新检测。其他协议在确认睡眠后可继续。
+Wi-Fi 关闭 CSI、关闭混杂并读回，BLE 取消后检查 discovery 状态，802.15.4 关闭空闲接收并确认睡眠。ED 请求不可切片，默认等待请求时长加 100 ms。正常暂停优先等本次 ED 结束。SDK 回调没有请求编号，超时后撤销通道并隔离未完成的 ED，迟到回调只解除隔离。若没有迟到回调，重新启动设备才可重新检测。其他协议在确认睡眠后可继续。
 
 ### 命令和事务
 
-- 调用者在 100 ms 内取得提交权。只有一个请求槽，前一请求未完成时拒绝复用。命令等待 4 秒，`monitor_command(0,&cmd)` 读最近命令，传具体 ID 查询最近八项。使用 `monitor_cancel(id)` 请求取消。已越过提交点的请求不能取消。超时后仍可能看到 CMD_CANCEL_REQUESTED，等待 worker 清理完毕后查询 CMD_CANCELLED 或 CMD_FINISHED 及 result。已受理但未完成的停止可返回 ESP_ERR_NOT_FINISHED。
+- 调用者在 100 ms 内取得提交权。只有一个请求槽，前一请求未完成时拒绝复用。命令默认等待 4 秒，`monitor_command(0,&cmd)` 读最近命令，传具体 ID 查询最近八项。使用 `monitor_cancel(id)` 请求取消。已越过提交点的请求不能取消。超时后仍可能看到 CMD_CANCEL_REQUESTED，等待 worker 清理完毕后查询 CMD_CANCELLED 或 CMD_FINISHED 及 result。已受理但未完成的停止可返回 ESP_ERR_NOT_FINISHED。
 - transition_overdue 报告超过一秒的启动、停止或命令。监测配置提交在所有可能失败的驱动准备和资源分配之后决定，越过该点仅余本地发布。SDK 永久挂起时保留原持有者，状态查询可用。应由设备管理方排查并重启。配置锁在有界命令等待内可能延迟其他配置读取。
 - `probe_save` 和 `monitor_apply` 先验证并持久化候选，再通知调度器停稳、准备和提交。失败时恢复旧计划，管理器回写已知同步的旧快照。查看 plan_error、failed_driver、restore_error 和 `probe_persistence_status()` 的 synchronized、save_error、rollback_error 区分运行故障和磁盘故障。恢复失败时停止调度。普通错误回滚无法保证意外断电时仍选中旧值，NVS 写入与驱动应用之间断电可能在下次启动加载候选。
 - initialized_mask 表示曾初始化的无线模块，mask 是选中且启用的组，phase、owner、channel 描述本次窗口。FEATURE_154 仅表示 MAC RX，FEATURE_ED 独立。FEATURE_DFS 在本计划尚未成功调谐 DFS 时为 CAP_UNAVAILABLE。FEATURE_ACTIVE_AP 和 FEATURE_PASSIVE_AP 是 CAP_NO_BUILD。
@@ -70,7 +70,7 @@ Wi-Fi 关闭 CSI、关闭混杂并读回，BLE 取消后检查 discovery 状态�
 
 ## 统计与时间契约
 
-事件 Schema 2。meta.boot_id 是启动期随机数，session 每次成功 START 增加，revision 在 START 或提交新配置时增加。掩码变更、暂停及恢复切窗，保留会话。停止结算尾窗。meta.timestamp_us 为单调观测时间或窗口结束时间，wall_time_valid 为 false 时不得使用 wall_us。sequence 表示发布顺序，meta.id 保持 0 等待 PR3 分配。应用必须显式序列化联合体的有效成员，不直接写入带填充或 NaN 的内存镜像。
+事件 Schema 3。meta.boot_id 是启动期随机数，session 每次成功 START 增加，revision 在 START 或提交新配置时增加。掩码变更、暂停及恢复切窗，保留会话。停止结算尾窗。meta.timestamp_us 为单调观测时间或窗口结束时间，wall_time_valid 为 false 时不得使用 wall_us。sequence 表示发布顺序，meta.id 保持 0 等待 PR3 分配。应用必须显式序列化联合体的有效成员，不直接写入带填充或 NaN 的内存镜像。
 
 四路 FIFO 分别缓存一个队首，取最早时间戳归入左闭右开窗口。丢包通知也带时间和通道。跨队列已在途的记录先按观测时间归属。已关闭窗口不回写，迟到记录进入 stale 和窗口 unassigned，丢包通知队列也满时计入累计 unassigned 并在下次结算标记不完整。停稳后先排空再替换过滤器。OBS_STATS 为周期值，monitor_status.counts 为启动累计值，后者可含在途数据。正常窗口 received = parsed + invalid + dropped + fragments。accepted 含通过过滤的重复数据。
 
@@ -100,15 +100,15 @@ ESP_ERROR_CHECK(monitor_subscribe_ex(&opts, &id));
 // 消费结束后调用 monitor_unsubscribe(id)。
 ```
 
-最多四个读者，容量 1–256。旧接口默认 16 条。types 使用事件位图，protocols 为 MON_* 组合，bands 低两位选择 2.4 和 5 GHz。零掩码不限制，聚合总表和无协议状态为全局。metadata_only 省略逐条观测体。每个读者在 PSRAM 按所选最大类型对齐分配，推送按实际类型复制。budget 为环形数据区字节上限，0 仅受容量限制。读取返回副本，取消后旧句柄失效。无消费者回调，所有读写均为有界复制。
+最多四个读者，容量 1–256。旧接口默认 96 条。types 使用事件位图，protocols 为 MON_* 组合，bands 低两位选择 2.4 和 5 GHz。零掩码不限制，聚合总表和无协议状态为全局。metadata_only 省略逐条观测体。每个读者在 PSRAM 按所选最大类型对齐分配，推送按实际类型复制。budget 为环形数据区字节上限，0 仅受容量限制。读取返回副本，取消后旧句柄失效。无消费者回调，所有读写均为有界复制。
 
-摘要和错误优先于信道统计，随后为普通状态和逐帧事件。满队列优先淘汰更低级的记录。同级 DROP_NEW 拒收，DROP_OLD 替换最旧，DROP_LOW 仅允许非原始记录替换同级。丢弃进入 by_type 和 dropped。隐私配置改变时清理未读记录并计 privacy_purged，清空设备缓存。调用方已取出的副本不会被追溯清理。
+摘要和错误优先于信道统计，随后为普通状态和逐帧事件。DROP_NEW 无条件拒收新记录，DROP_OLD 无条件替换最旧，默认 DROP_LOW 优先淘汰更低级的记录且仅允许非原始记录替换同级。丢弃进入 by_type 和 dropped。隐私配置改变时清理未读记录并计 privacy_purged，清空设备缓存。调用方已取出的副本不会被追溯清理。
 
 PSRAM 保存池、24 项普通队列、按需创建的 CSI 队列和订阅数据。入口满时丢新。ISR 所用 16 项短帧队列、32 项丢弃通知、原子量及任务栈使用内部 RAM。调度和解析任务栈分别 8192、5120 字节。停止后保留驱动以避免高频重建。可从 probe_info 查询两种堆的当前、最低、最大连续块，从 monitor_status 读取任务水位、队列容量及采样峰值、池和读者字节数。
 
-## 配置 Schema v4
+## 配置 Schema v5
 
-`probe_schema_field` 提供类型、默认值、范围、单位、选项、格式、依赖提示和应用方式。v1 先补 health_s，v1–v3 保留原 stats_s，旧版稀疏文本缺省仍取 10 秒。原有 CSI 构建迁移时保留 IQ 输出。下次保存写 v4，不擦除 NVS。所有字段最大宽度合计 3704 字节（含终止符），PROBE_TEXT_MAX 为 3950，低于 NVS 每个字符串 4000 字节限制。NVS 仍需足够连续空间。
+`probe_schema_field` 提供类型、默认值、范围、单位、选项、格式、依赖提示和应用方式。v1 先补 health_s，v1–v3 保留原 stats_s，旧版稀疏文本缺省仍取 10 秒。原有 CSI 构建迁移时保留 IQ 输出。v4 保留已保存值。下次保存写 v5，未迁移时保留旧字符串。PROBE_TEXT_MAX 为 8192 字节，含 NUL。
 
 | 组 | 键和约束 |
 |---|---|
@@ -127,3 +127,67 @@ PSRAM 保存池、24 项普通队列、按需创建的 CSI 队列和订阅数据
 信道列表不接受重复项。802.15.4 channels 与 ed_channels 最多各 47 字节，空表分别回退至 channel 和接收列表。预设 `probe_preset` 支持 BALANCED、WIFI_5GHZ、WIFI_DEEP、BLE_FOCUS、IEEE_FOCUS、LOW_DATA。输出完整普通配置，可修改、校验和导出，默认启动模式仍为待命。驱动支持与内存上限取决于构建，运行中修改监测组会停稳后重排。启动、时区、日志与健康周期仍在重启时生效。
 
 SSID 列表 ssids 最多 65 字节，单项 1–32 字节，区分大小写。其余过滤表为十六进制常规显示顺序，不带冒号或 0x。bssids 和 BLE addresses 每项 12 位，总上限各 51 字节。uuids 支持 4、8、32 位共 65 字节。manufacturers 和 pans 每项 4 位，总上限各 19 字节。802.15.4 addresses 每项 4 或 16 位，总上限 33 字节。不同过滤条件取交集，单表内取并集。
+
+## Schema 5 事务与事件 Schema 3
+
+### 持久化和命令
+
+NVS 同一命名空间内 snapshot 仍是字符串。旧值是完整配置，保留 3950 字节的旧读取边界。新值为 cfgA1 或 cfgB1，选择同名 Blob。Blob 包含完整 UTF-8 配置文本（含 version 和结尾 NUL）和对上述全部字节计算的 esp_rom_crc32_le(0, …) 四字节小端值。禁止嵌入 NUL。CRC 只检查损坏，不提供认证。解码成功再替换调用方输出。当前字段均为非秘密参数，未来凭据必须独立保存，禁止直接加入可导出字段表。
+
+先写非活动槽，再设置选择键和 commit。ESP-IDF 的 set 操作就可能持久化。断电后仅采纳选择键指向且通过 NVS、CRC、版本和业务验证的值。未选中的候选即使完整也不自动提升。若仍选中旧槽则使用旧值，若已选中新槽则按新值启动，包括尚未完成 RAM 切换时。选择键存在但目标缺失或损坏时报告错误并禁用自动启动，不猜测另一个槽是否已提交。选择键完全缺失沿用 PR1 首次初始化逻辑。回滚优先重选已知同步旧槽，旧格式回滚从 RAM 重新编码。第一次成功迁移会替换旧字符串，降级前需先导出并转换，旧固件不能直接读新格式。80 KiB NVS 共享给其他用户，两个槽各最多 8196 B，还要留更新临时副本、页索引、GC 和 SDK 空间。空间不足按 NVS 错误处理，禁止擦除整个分区。
+
+管理端应串行提交，读取 probe_save_phase() 区分 SAVE_VALIDATED、SAVE_WRITING、SAVE_APPLYING、SAVE_COMMITTED（已不可取消但调用者已超时）、SAVE_EFFECTIVE、SAVE_ROLLBACK、SAVE_FAILED、SAVE_DIVERGED。它是最近保存进度，参数在编码阶段被拒绝不会产生新事务。probe_get 只读已采用值。ESP_ERR_NOT_FINISHED 时等待已接受的命令，禁止将候选回滚。通过 monitor_command(0,&cmd) 取得最近 ID 后按 ID 查终态，结合 monitor_status 的 revision、plan_error 和 restore_error 以及 probe_persistence_status 判断。历史仅保留八项，PR4 必须集中管理提交者并立即记录 ID。没有跨重启的命令历史。接收的 START 需要空闲，SELECT_MASK 需要已有计划，PAUSE 和 RESUME 各自要求运行和暂停。STOP 被接受后保持执行直到驱动确认，按 recovery_ms 重试。提交前超时请求取消，可能仍在清理。提交后不能取消，真正完成后才返回成功。若底层永远不返回，保留持有者并由维护人员复位。
+
+| scheduler 字段 | 默认 | 范围及用途 |
+|---|---:|---|
+| command_ms | 4000 | 100–30000 ms，成功 START/APPLY 后用于后续命令 |
+| ed_grace_ms | 100 | 10–2000 ms，ED 计划时间以外的等待 |
+| ap_slots | 128 | 0–256，零关闭 AP 查询缓存 |
+| ap_ttl_s | 600 | 1–86400 s，按最近观测淘汰 |
+| fragment_slots | 8 | 1–8，扩展广播并行链数 |
+| fragment_bytes | 1650 | 31–1650 B，单链上限 |
+
+上述配置均经停稳重排生效。普通入口 24、ISR 短包 16、损失通知 32、去重 256、每信道 BSSID 128 和读者 4 为构建上限。AP 和分片在 PSRAM 池内预留最大空间，修改逻辑上限不会动态缩小池。BSSID 列表最多 96 个 12 位十六进制地址。手动列表先验证语法、频段和顺序，排除项不执行，剩余每一项都必须符合区域及 DFS 开关。固定模式只接受一个未排除信道。自动模式保留排除原因。monitor_estimate 给出全启用计划候选耗时、各协议微秒数、统计条数、单窗队列保守字节数、池大小和周期风险，忽略切换、重试与驱动拒绝。固定监听耗时仅算一次驻留。
+
+### 记录与批次
+
+PR3 建议独立订阅 OBS_CHANNEL | OBS_STATS 的类型位图。每条记录的主键依据 boot_id、session、revision、window_id 与协议和信道。全局 sequence 用于运行期增量游标，重启后按 boot_id 分段。持久化 ID 仍由 PR3 分配。显式按字段编码，整数建议小端、浮点缺失值转为有效位，不能持久化 sizeof 联合体。拒绝未知事件 Schema。Schema 2 旧日志无投递清单，完整性只能标记未知。
+
+- generated 包含所有生成的信道记录和一条总表。batch_count 只算该读者筛选后的条数，batch_index 从 1 开始，在丢弃前分配。只订阅信道也有最后一项。delivery_window 是该句柄有匹配项的连续批号，重订阅从头开始。全被筛掉的窗口不分配投递批号。
+- 消费者按 delivery_window 建位图。收到 1 到 batch_count 全部索引才算送达。下一个批号到达时封存有缺口的前批，跳过的批号记为整批丢失。队列读空后查询 monitor_queue，确认 queued 仍为零，再用 windows_expected 封存末批并补记缺失尾批。closed_window 给出最近匹配的生产窗口，lost_window 给出最近一次丢失涉及的生产窗口。没有任何记录幸存的中间批只能确认投递批号，无法重建其全部计划字段。未结束的生产窗口不会提前交付。undersized 计数单批超过容量的次数。
+- 传输无缺口仍要读取 stats.incomplete、stale_callbacks、unassigned、各信道 incomplete、unavailable、failures、listen_us 和 dropped。零监听时间不支持推断空闲。payload_bytes 是当前 ABI 提供的成员范围，不是空中长度。detail 为 0 省略、1 解析、2 摘要、3 含 IQ，partial 标记已知截断。字段仍需检查 has_*、size、summary、raw 和有效位。
+- capture_id 在申请窗口时增加。入口保存软件代号，已经退役的队列项及早于当前窗起点的项不进入新窗，损失在发现窗报告。四路按队首时间合并，不追溯改写已发记录。同一路乱序且跨过已关闭边界也按迟到处理。无 SDK 实例标识的 Wi-Fi、CSI、MAC 以回调时间为准，attribution_uncertain 表示同信道重开前在硬件中排队的帧仍可能迟到。不能据此推断硬件接收时刻。
+- 提前停止时按上次成功轮询结算驻留，发现窗记录 uncertain_us 并将速率和占比置为不可用。跨边界已经发布的软件窗口无法回改，消费者应保留相邻窗口的不确定性。ED 完成使用 ISR 时间。v5.5.4 的 esp_ieee802154_ed_failed 为驱动弱钩子，失败不产生能量样本。没有终结通知时跳过隔离 ED，直到迟到终结通知或设备重启。
+- esp_wifi_he_types.h 的 sig_len 表示 MPDU 长度，dump_len 排除 FCS。length、dumped、copied 分别保留三种长度。仅解析 min(sig_len−4, dump_len, 应用上限)，错误帧不复制。estimated_bytes / bytes 仅在有字节时定义。HT/VHT/HE 缺少可靠逐包聚合边界和共享开销信息，保留 unknown_bytes。
+- monitor_ap_record(i,&ap) 按槽读取过滤和隐私处理后的缓存，按启动期 BSSID 指纹定位，去重前更新。保留已发现名称，load_us 为最近声明时间，signal.sum / samples 为均值。配置切换清空。monitor_ble_record 同样按槽查询。分片超时或槽耗尽后保守放弃该扫描实例剩余扩展链，下一实例恢复。bss_load 逐样本统计，bss_by_ap 每窗每信道按 BSSID 最后有效样本等权，samples 为零时不可用。
+- 官方 AP 扫描需要 STA 或 APSTA 生命周期、异步扫描完成事件以及结果列表清理。PR4 统一接管联网状态后再接入仲裁并独立标记来源。当前只被动监听，独立主动和被动 AP 扫描均为 CAP_NO_BUILD。
+
+### 接入示例
+
+管理方在单一提交队列中执行以下操作。大对象由调用方在 PSRAM 分配。生产代码还需检查历史过期并向客户端返回错误。
+
+```c
+esp_err_t submit_plan(probe_config_t *edit, monitor_estimate_t *estimate,
+                      monitor_command_t *ticket)
+{
+    esp_err_t rc = monitor_estimate(edit, estimate);
+    if (rc) return rc;
+    rc = probe_save(edit);
+    if (rc == ESP_ERR_NOT_FINISHED || rc == ESP_ERR_TIMEOUT) {
+        esp_err_t query = monitor_command(0, ticket);
+        if (query) return query;
+    }
+    return rc;
+}
+```
+
+储存消费者可以用如下配置保留两批候选统计。即使有足够容量，也要按上述批号和索引检查实际交付。取消订阅前应先结算残缺批次。
+
+```c
+monitor_options_t opts = {
+    .types = (1u << OBS_CHANNEL) | (1u << OBS_STATS),
+    .capacity = 192, .overflow = DROP_LOW, .budget = 384 * 1024
+};
+monitor_subscription_t stream;
+esp_err_t rc = monitor_subscribe_ex(&opts, &stream);
+```

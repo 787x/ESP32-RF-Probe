@@ -12,7 +12,8 @@
     } while (0)
 typedef struct {
     int64_t us;
-    uint16_t length, n;
+    uint32_t capture;
+    uint16_t length, n, dumped;
     uint8_t channel, phy, rate, addr[6], addr_type, props, sid, status, adv_type;
     int8_t rssi, tx, noise;
     uint8_t primary_phy, secondary_phy, secondary;
@@ -25,6 +26,7 @@ typedef struct {
 } packet_t;
 typedef struct {
     int64_t us;
+    uint32_t capture;
     uint8_t length, channel, lqi;
     int8_t rssi;
     bool ed;
@@ -32,6 +34,7 @@ typedef struct {
 } short_packet_t;
 typedef struct {
     int64_t us;
+    uint32_t capture;
     uint16_t size;
     int8_t rssi;
     uint8_t channel, phy, rate, src[6];
@@ -40,12 +43,14 @@ typedef struct {
 } csi_packet_t;
 typedef struct {
     QueueHandle_t frames, short_frames, csi, loss;
+    atomic_uint capture;
     atomic_uint unassigned, stale, filtered;
     atomic_uint active_channel, wifi_channel, ble_epoch;
     atomic_uint rx[RF_COUNT], drops[RF_COUNT], release_errors, valid, invalid, lost, limited;
 } ingress_t;
 typedef struct {
     int64_t us;
+    uint32_t capture;
     uint8_t id, ch;
     uint32_t epoch;
 } loss_t;
@@ -64,10 +69,12 @@ unsigned driver_initialized(void);
 bool readers_init(void);
 void readers_purge(void);
 void readers_status(monitor_status_t *s);
+void readers_batch(uint64_t window, const uint8_t counts[5]);
 void readers_send(const monitor_event_t *e);
 esp_err_t pipeline_init(void);
 
 void pipeline_status(monitor_status_t *s);
+void pipeline_uncertain(rf_id_t id,unsigned ch,int64_t since,int64_t now);
 void pipeline_state(const monitor_status_t *s);
 void enqueue(rf_id_t id, const packet_t *p);
 esp_err_t ble_prepare(void);
@@ -82,5 +89,6 @@ bool ed_pending_cancel(void);
 int64_t ed_finished(void);
 bool driver_active(rf_id_t id);
 
+void probe_finish_pending(const probe_config_t *cfg);
 esp_err_t monitor_commit_locked(const probe_config_t *cfg);
 esp_err_t monitor_start_locked(const probe_config_t *cfg, unsigned mask);

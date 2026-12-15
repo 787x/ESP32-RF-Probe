@@ -1,0 +1,3 @@
+I (62270) probe: fw=0.2.0 idf=v5.5.4 chip=23 rev=102 reset=1 schema=5 flash=16777216 psram=8388608
+I (62270) probe: phase=0 owner=0 channel=0 backlog=0 reader_lost=0
+I (62270) probe: free/min internal=174052/173744 external=8375324/8348408 tasks=3 stack_min=4184 queue=0 lost=0

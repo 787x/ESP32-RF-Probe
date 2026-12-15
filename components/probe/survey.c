@@ -56,9 +56,12 @@ void survey_observe(survey_t *s, monitor_channel_stats_t *a, const monitor_event
     unsigned us = valid && c->wifi_monitor.airtime ? airtime_us(f, e->length, e->channel) : 0;
     if (us) {
         a->estimated++;
+        a->estimated_bytes += e->length;
         a->airtime_us += us;
-    } else
+    } else {
         a->unknown++;
+        a->unknown_bytes += e->length;
+    }
     if (!valid) return;
     a->types[f->type]++;
     a->subtypes[f->type][f->subtype]++;
@@ -68,9 +71,14 @@ void survey_observe(survey_t *s, monitor_channel_stats_t *a, const monitor_event
     if (f->has_bssid && !(f->bssid[0] & 1)) {
         uint64_t *keys = s->keys[e->channel];
         for (unsigned i = 0; i < a->unique_bssid; i++)
-            if (keys[i] == key) return;
-        if (a->unique_bssid < 128)
+            if (keys[i] == key) {
+                if (f->has_load) s->loads[e->channel][i] = 1u + f->utilization;
+                return;
+            }
+        if (a->unique_bssid < 128) {
+            s->loads[e->channel][a->unique_bssid] = f->has_load ? 1u + f->utilization : 0;
             keys[a->unique_bssid++] = key;
+        }
         else
             a->incomplete = true;
     }
@@ -92,6 +100,7 @@ void survey_close(monitor_channel_stats_t *a, rf_id_t id, unsigned ch, const mon
     a->from_us = w->from_us;
     a->to_us = w->to_us;
     a->protocol = id;
+    a->unavailable=unavailable;
     a->channel = ch;
     a->band = id == RF_BLE ? 0 : id == RF_WIFI && ch > 14 ? 5 : 24;
     a->histogram_db = c->scheduler.histogram_db;
@@ -108,5 +117,6 @@ void survey_close(monitor_channel_stats_t *a, rf_id_t id, unsigned ch, const mon
     a->frames_s = a->listen_us ? 1e6f * a->frames / a->listen_us : NAN;
     a->bytes_s = a->listen_us ? 1e6f * a->bytes / a->listen_us : NAN;
     a->airtime_fraction = a->listen_us && a->estimated ? (float)a->airtime_us / a->listen_us : NAN;
+    if(a->uncertain_us) a->frames_s=a->bytes_s=a->airtime_fraction=NAN;
     a->estimate_coverage = a->frames && id == RF_WIFI ? (float)a->estimated / a->frames : NAN;
 }

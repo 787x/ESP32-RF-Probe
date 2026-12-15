@@ -1,6 +1,7 @@
 #include "probe_config.h"
 #include "posix_tz.h"
 #include "filters.h"
+#include "esp_heap_caps.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -85,6 +86,11 @@ static const field_t fields[] = {
     NUM(scheduler.batch,1,128,false), NUM(scheduler.backlog,1,24,false), MS(scheduler.recovery_ms,10,5000),
     OPT(scheduler.summary_only), OPT(privacy.ssid), OPT(privacy.name), OPT(privacy.manufacturer), OPT(privacy.service),
 #undef FIELD_VERSION
+#define FIELD_VERSION 5
+    MS(scheduler.command_ms,100,30000), MS(scheduler.ed_grace_ms,10,2000),
+    NUM(scheduler.ap_slots,0,256,false), SEC(scheduler.ap_ttl_s,1,86400),
+    NUM(scheduler.fragment_slots,1,8,false), NUMBER(scheduler.fragment_bytes,31,1650,false,FIELD_UINT,"bytes"),
+#undef FIELD_VERSION
 #define FIELD_VERSION 1
     FLAG(storage.enabled), ENUM(storage.mode,1,true), MEASURE(storage.batch_s,1,3600,"s"),
     MEASURE(storage.quota_bytes,4096,PROBE_HISTORY_BYTES,"bytes"),
@@ -108,7 +114,7 @@ static const probe_config_t defaults = {
     .ble_monitor = {.coded=1,.fragment_ms=500,.interval_ms=100, .window_ms=50, .deduplicate=1,
                     .scan_duration_ms=1000, .rssi_floor=127, .records=128},
     .ieee802154 = {.channel = 11, .dwell_ms=100, .ed_us=1024, .frame_types=255, .rssi_floor=127},
-    .scheduler = {.stats_s = 30,.batch=64,.backlog=18,.retries=1,.histogram_db=8,.recovery_ms=100, .scan_s = 60, .slice_ms=1000, .max_wait_ms=3000, .wifi_weight=1, .ble_weight=1, .ieee_weight=1},
+    .scheduler = {.command_ms=4000,.ed_grace_ms=100,.ap_slots=128,.ap_ttl_s=600,.fragment_slots=8,.fragment_bytes=1650,.stats_s = 30,.batch=64,.backlog=18,.retries=1,.histogram_db=8,.recovery_ms=100, .scan_s = 60, .slice_ms=1000, .max_wait_ms=3000, .wifi_weight=1, .ble_weight=1, .ieee_weight=1},
     .privacy={.ssid=1,.name=1,.manufacturer=1,.service=1},
     .storage = {.batch_s = 30, .quota_bytes = PROBE_HISTORY_BYTES, .retention_days = 30},
     .reporting = {.period_s = 60},
@@ -124,22 +130,21 @@ probe_config_t probe_defaults(void)
 esp_err_t probe_preset(probe_preset_t preset, probe_config_t *out)
 {
     if(!out || (unsigned)preset>LOW_DATA) return ESP_ERR_INVALID_ARG;
-    probe_config_t c=defaults;
-    c.wifi_monitor.enabled=c.wifi_monitor.management=c.wifi_monitor.band24=c.wifi_monitor.band5=1;
-    c.ble_monitor.enabled=c.ieee802154.enabled=c.ieee802154.receive_enabled=c.ieee802154.energy=1;
-    c.scheduler.scan_s=5;
-    c.scheduler.slice_ms=250;
-    c.scheduler.policy=1;
-    strcpy(c.ieee802154.channels,"11,15,20,25");
+    *out=defaults;
+    out->wifi_monitor.enabled=out->wifi_monitor.management=out->wifi_monitor.band24=out->wifi_monitor.band5=1;
+    out->ble_monitor.enabled=out->ieee802154.enabled=out->ieee802154.receive_enabled=out->ieee802154.energy=1;
+    out->scheduler.scan_s=5;
+    out->scheduler.slice_ms=250;
+    out->scheduler.policy=1;
+    strcpy(out->ieee802154.channels,"11,15,20,25");
     switch(preset){
-    case WIFI_5GHZ: c.wifi_monitor.band24=0; c.scheduler.wifi_weight=4; break;
-    case WIFI_DEEP: strcpy(c.wifi_monitor.channels,"6"); c.wifi_monitor.order=2; c.scheduler.wifi_weight=5; break;
-    case BLE_FOCUS: c.scheduler.ble_weight=4; c.ble_monitor.scan_duration_ms=4000; break;
-    case IEEE_FOCUS: c.scheduler.ieee_weight=4; c.ieee802154.scan_s=1; c.ieee802154.ed_s=1;break;
-    case LOW_DATA: c.scheduler.summary_only=1; c.privacy.address=2;break;
+    case WIFI_5GHZ: out->wifi_monitor.band24=0; out->scheduler.wifi_weight=4; break;
+    case WIFI_DEEP: strcpy(out->wifi_monitor.channels,"6"); out->wifi_monitor.order=2; out->scheduler.wifi_weight=5; break;
+    case BLE_FOCUS: out->scheduler.ble_weight=4; out->ble_monitor.scan_duration_ms=4000; break;
+    case IEEE_FOCUS: out->scheduler.ieee_weight=4; out->ieee802154.scan_s=1; out->ieee802154.ed_s=1;break;
+    case LOW_DATA: out->scheduler.summary_only=1; out->privacy.address=2;break;
     default:break;
     }
-    *out=c;
     return probe_validate(out);
 }
 
@@ -241,7 +246,7 @@ esp_err_t probe_validate(const probe_config_t *c)
     if (*c->wifi_monitor.channels) {
         uint8_t tmp[MAX_CHANNELS];
         unsigned n=channels(c->wifi_monitor.channels,tmp,true,true,true);
-        for(unsigned i=0;i<n;i++) if(!region_candidate(c->region.country,tmp[i]))return ESP_ERR_NOT_SUPPORTED;
+        for(unsigned i=0;i<n;i++) if(!listed_channel(c->wifi_monitor.exclude,tmp[i]) && !region_candidate(c->region.country,tmp[i]))return ESP_ERR_NOT_SUPPORTED;
     }
     if (!filters_valid(c)) return ESP_ERR_INVALID_ARG;
 #ifndef CONFIG_ESP_WIFI_CSI_ENABLED
@@ -294,11 +299,12 @@ esp_err_t probe_encode(const probe_config_t *c, char *out, size_t size)
     return ESP_OK;
 }
 
-esp_err_t probe_decode(const char *text, probe_config_t *out)
+static esp_err_t decode_into(const char *text, probe_config_t *out)
 {
     if (!text || !out) return ESP_ERR_INVALID_ARG;
     if (strnlen(text,PROBE_TEXT_MAX) == PROBE_TEXT_MAX) return ESP_ERR_INVALID_SIZE;
-    probe_config_t c = probe_defaults();
+    *out=defaults;
+
     bool seen[COUNT] = {0};
     unsigned required_version = 1;
     while (*text) {
@@ -314,7 +320,7 @@ esp_err_t probe_decode(const char *text, probe_config_t *out)
         seen[i] = true;
         const field_t *f = &fields[i];
         if (f->since > required_version) required_version = f->since;
-        char *dst = (char *)&c + f->offset;
+        char *dst = (char *)out + f->offset;
         const char *v = eq + 1;
         if (f->width) {
             if ((size_t)(end-v) >= f->width) return ESP_ERR_INVALID_SIZE;
@@ -332,21 +338,31 @@ esp_err_t probe_decode(const char *text, probe_config_t *out)
         }
         text = *end ? end+1 : end;
     }
-    if (!seen[0] || c.version < required_version) return ESP_ERR_INVALID_VERSION;
+    if (!seen[0] || out->version < required_version) return ESP_ERR_INVALID_VERSION;
     // v1 had no periodic health setting. Supply the v2 default.
-    if (c.version == 1) {
-        c.system.health_s = defaults.system.health_s;
-        c.version = 2;
+    if (out->version == 1) {
+        out->system.health_s = defaults.system.health_s;
+        out->version = 2;
     }
-    if(c.version<=3){
-        for(unsigned i=0;i<COUNT;i++) if(!seen[i] && !strcmp(fields[i].key,"scheduler.stats_s")) c.scheduler.stats_s=10;
+    if(out->version<=3){
+        for(unsigned i=0;i<COUNT;i++) if(!seen[i] && !strcmp(fields[i].key,"scheduler.stats_s")) out->scheduler.stats_s=10;
         #ifdef CONFIG_ESP_WIFI_CSI_ENABLED
-        c.wifi_monitor.csi_raw=1;
+        out->wifi_monitor.csi_raw=1;
 #endif
-        // Preserve the former IQ output for already configured devices.
-        c.version = PROBE_SCHEMA;
     }
-    esp_err_t err = probe_validate(&c);
-    if (err == ESP_OK) *out = c;
+    if(out->version>=2 && out->version<=4) out->version=PROBE_SCHEMA;
+    esp_err_t err = probe_validate(out);
+
+    return err;
+}
+
+esp_err_t probe_decode(const char *text, probe_config_t *out)
+{
+    if(!text || !out) return ESP_ERR_INVALID_ARG;
+    probe_config_t *tmp=heap_caps_malloc(sizeof(*tmp),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(!tmp) return ESP_ERR_NO_MEM;
+    esp_err_t err=decode_into(text,tmp);
+    if(!err) *out=*tmp;
+    free(tmp);
     return err;
 }

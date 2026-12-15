@@ -1,5 +1,56 @@
 # PR2 验证记录
 
+## Schema v5 / 事件 v3（2026-12-15）
+
+基线 3ce499b。沿用下节的 C5、100 Hz、Windows、ESP-IDF v5.5.4、应用槽和串口。复用已配置的四个构建目录，分别执行 idf.py -B <目录> build、size 和 python tests/check_layout.py <目录>。四项构建及布局通过，history 未写入。应用版本字段未改动，见 [v5 证据](evidence/pr2/v5/)。
+
+| 构建目录 | size B | bin B | 相对 v4 增加 B | 槽余量 B |
+|---|---:|---:|---:|---:|
+| build-pr2 | 1323310 | 1323424 | 7952 | 2870880 |
+| build-pr2-test | 1404946 | 1405056 | 18416 | 2789248 |
+| build-pr2-soak | 1404948 | 1405056 | 18416 | 2789248 |
+| build-pr2-no-csi | 1403268 | 1403376 | 18368 | 2790928 |
+
+执行 python tests/regulatory.py 后生成表无差异。MSVC 14.51 下 python tests/check_parsers.py 通过，每个解析器 100000 个等长分配 ASan 输入。开发中发现移入 PSRAM 后编码容量误用指针宽度，以及大配置嵌套触发主任务栈保护。已修正容量、移动临时对象并重跑。板上测试覆盖配置迁移、US 混合非法列表、排除规则、96 个 BSSID 的 4322 B 文本往返、手工损坏 Blob CRC、选择键写入及提交错误、回滚失败、时区、RF Gate、命令超时两侧、STOP 多次失败后完成、两批各 49 条的多订阅者投递、元数据省略及四路队列时间切分。全部字段最宽保守上界 5059 B，距文本上限尚有 3133 B。未测试每种列表同时达到最大合法组合。
+
+### C5 综合测量
+
+首次采集在约 272 秒出现 Windows ClearCommError，保留中断日志，不计入长测。随后同一长测固件重新复位，从头运行。配置沿用 v4 长测，读者均为 96 条。第 1800 秒有 900 个统计窗、31414 / 3415 条双频 Beacon、20408 条 BLE（扩展 694）、CSI 有效 22848 / 无效 0 / 发布 2975 / 限频 19815 / 过滤 58。四类启动、停止错误和超时均为零，stale 149，unassigned 0。
+
+| 窗口 | 启动 | 软件窗口 μs | 入口报告 | 入口丢弃 |
+|---|---:|---:|---:|---:|
+| Wi-Fi | 4943 | 872724269 | 43139 | 31 |
+| BLE | 901 | 454598703 | 35110 | 0 |
+| MAC RX | 3600 | 389446129 | 0 | 0 |
+| ED | 3600 | 4062919 | 3600 | 0 |
+
+1810 秒结束，快读者峰值 93，丢弃 0，慢读者故意不消费丢弃 175121。AP 第一个槽位累计 427 样本。Wi-Fi 1/6/11/36/40/44/48 各累计约 124–126 秒。世界区域 DFS 52/56/60/64 调谐成功，60 有 5 个入口报告，无受控 AP 证明每信道解码。固定信道检查时 CSI 过滤累计 151。802.15.4 MAC 仍 BLOCKED，复测步骤同下节。物理写入中断、ED 丢失终结通知注入、空中自动 ACK 检查均 NOT RUN。未测试 PR3 写 Flash 并发。
+
+内部堆历史最低 58284 → 59156 B，PSRAM 最低 7079340 → 6754716 B。池 1253144 B，两个读者数据区 301056 B。AP、按 BSSID 的负载、扩展字段和默认读者容量增加了 PSRAM 使用。入口峰值 24/1/2，解析与调度栈最低余量 4480/3264 B，结束时主任务日志 stack_min=2528。压力下 Wi-Fi 入口仍会丢包，快读者未丢统计不能消除采集损失。
+
+### 日志检查与物理重启
+
+在工程根目录执行。冷启动工具需在测试固件已报告检查点且原串口读者退出后运行，输出文件必须不存在。
+
+```powershell
+python tests/check_monitor.py build/v5final.log --soak --expect beacon24 --expect beacon5 --expect ble --expect csi
+python tests/check_verdicts.py build/v5final.log
+python tests/check_monitor.py build/v5-test.log --expect beacon24 --expect beacon5 --expect ble
+python tests/check_monitor.py build/v5-no-csi.log --expect beacon24 --expect beacon5 --expect ble
+python tests/capture_cold.py COM6 build/v5-pair.log build/v5-paired-cold.log --timeout 360
+python tests/check_device.py build/v5-pair.log build/v5-paired-cold.log
+```
+
+以上检查通过。长测编号 3e3251ff172d75ca。判定脚本负例覆盖六项缺信号和四项损坏记录。无 CSI 构建验证 CAP_NO_BUILD 和拒绝不支持配置。第一次真实断电时 Windows 重枚举中断读取，后续仅见 reset=1（unpaired.log），不计配对成功。修改主机端捕获方式后重跑无 CSI 测试，操作者再次确认断电重接。对照 [断电前](evidence/pr2/v5/before-power.log)、[USB 事件](evidence/pr2/v5/usb.log) 和 [上电后](evidence/pr2/v5/cold.log)，编号 4525afe959d9b9c6 一致。固件只有通过 ESP_RST_POWERON、待命、RF Gate、GB 配置快照和恢复默认值检查才输出 POWER_CYCLE_PASS。串口日志在匹配成功后结束，末条健康日志不完整。此项仅验证已提交数据的冷启动恢复。
+
+### S3 受控广播与恢复
+
+沿用 v4 的扩展广播发射固件，重新编译 tests/peer（PEER_EXTENDED=ON）。首次错误 UUID 组出现一条目标记录，测试按原门槛失败，见 peer-first.log。定时读取结束与 STOP 确认之间仍能产生记录。测试程序现先核实并排空上个 session 的尾部，然后检查新记录的 session 和 revision，未改匹配门槛。重测确实在会话 2 后读到一条旧记录。此修改仅限双板接收测试，未改长测固件。
+
+执行 python tests/check_monitor.py build/v5final.log --soak --peer build/v5-peer.log --expect beacon24 --expect beacon5 --expect ble --expect csi --expect csi-filter 通过。被动、主动、错误 UUID、错误厂商、返回被动的目标广播/响应分别为 36/0、30/4、0/0、0/0、34/0。扩展广播完整 9 条，每条 268 B，分片计数 18、损失 0。未独立验证 Coded PHY、匿名实例或所有分片超时组合。S3 每次写入前备份起始 0x90000 B，恢复后 verify_flash 摘要匹配。原始备份未上传。
+
+C5 最终仅写回 ota_0 正式应用，esptool 哈希校验通过。[正式启动](evidence/pr2/v5/production.log) 确认 mode=0、state=1、phase=0、owner=0，Schema 5。未擦除正式配置或历史分区。[本轮日志与本地镜像 SHA-256](evidence/pr2/v5/SHA256SUMS)。
+
 ## Schema v4 修订验证（2026-12-15）
 
 本节对应 ac2eefc 之后的修订。下方原始 Schema v3 记录和原文件均保留。新增日志与 SHA-256 放在 [v4 证据目录](evidence/pr2/v4/)。C5 仍为 COM6，ESP-IDF v5.5.4，100 Hz，固件版本字段仍为 0.2.0。用应用 SHA-256、Schema 和日志区分版本。仅更新已核对的 ota_0 应用，沿用原分区、引导器和 otadata。测试只写 probe_test 命名空间，不擦除正式快照或 history。

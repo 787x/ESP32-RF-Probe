@@ -101,6 +101,23 @@ void recovery_tests(void)
     REQUIRE(monitor_apply(&c) == ESP_FAIL);
     REQUIRE(!monitor_status(&s) && s.phase == MON_FAULT && s.restore_error == ESP_FAIL && !held);
     REQUIRE(!monitor_stop() && !monitor_commit_locked(&old));
+    c.scheduler.command_ms=500;
+    REQUIRE(!monitor_start_locked(&c, MON_BLE));
+    vTaskDelay(pdMS_TO_TICKS(30));
+    stop_failures=10;
+    REQUIRE(monitor_stop()==ESP_ERR_NOT_FINISHED);
+    REQUIRE(!monitor_command(0,&cmd) && cmd.state==CMD_EXECUTING);
+    vTaskDelay(pdMS_TO_TICKS(250));
+    REQUIRE(!monitor_command(cmd.id,&cmd) && cmd.state==CMD_FINISHED && !cmd.result && !held);
+    extern atomic_uint test_commit_delay;
+    test_commit_delay=750;
+    REQUIRE(probe_save(&c)==ESP_ERR_NOT_FINISHED && probe_save_phase()==SAVE_COMMITTED);
+    REQUIRE(!monitor_command(0,&cmd) && cmd.state==CMD_EXECUTING);
+    REQUIRE(!probe_get(&c) && c.scheduler.command_ms==old.scheduler.command_ms);
+    vTaskDelay(pdMS_TO_TICKS(800));
+    REQUIRE(!monitor_command(cmd.id,&cmd) && !cmd.result && probe_save_phase()==SAVE_EFFECTIVE);
+    REQUIRE(!probe_get(&c) && c.scheduler.command_ms==500 && probe_persistence_status().synchronized);
+    REQUIRE(!probe_save(&old));
     fake = false;
     ESP_LOGI("pr2",
              "PASS scheduler faults, timeout, cancellation, late completion and rollback (no RF)");

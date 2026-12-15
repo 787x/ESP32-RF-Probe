@@ -102,13 +102,15 @@ bool filters_valid(const probe_config_t *c)
     for (unsigned ch = 1; ch <= 177; ch++) {
         if (ch <= 14 ? !w->band24 : !w->band5 || !channel_bit(ch)) continue;
         if (count && !memchr(tmp, ch, count)) continue;
+        if (listed_channel(w->exclude, ch)) continue;
         if (!w->dfs && ch >= 52 && ch <= 144) {
             if (count) return false;
             continue;
         }
-        if (!listed_channel(w->exclude, ch) && region_candidate(c->region.country, ch)) usable++;
+        if (region_candidate(c->region.country, ch)) usable++;
+        else if (count) return false;
     }
-    if (w->enabled && !usable) return false;
+    if ((w->enabled || count) && !usable) return false;
     return (!w->enabled || w->management || w->control || w->data) &&
            (!*w->channels || channels(w->channels, tmp, true, w->band24, w->band5)) &&
            valid(w->ssids, 0, 0, 0) && valid(w->bssids, 12, 0, 0) && valid(b->addresses, 12, 0, 0) &&

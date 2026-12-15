@@ -24,7 +24,7 @@ static void IRAM_ATTR send_short(short_packet_t *p, rf_id_t id, BaseType_t *wake
     atomic_fetch_add(&ingress.rx[id], 1);
     if (!xQueueSendFromISR(ingress.short_frames, p, wake)) {
         atomic_fetch_add(&ingress.drops[id], 1);
-        loss_t loss = {p->us, id, p->channel, 0};
+        loss_t loss = {p->us, p->capture, id, p->channel, 0};
         if (!xQueueSendFromISR(ingress.loss, &loss, wake)) atomic_fetch_add(&ingress.unassigned, 1);
     }
 }
@@ -41,7 +41,7 @@ static int64_t completion;
 
 void IRAM_ATTR esp_ieee802154_receive_done(uint8_t *data, esp_ieee802154_frame_info_t *info)
 {
-    short_packet_t p = {.us = esp_timer_get_time(),
+    short_packet_t p = {.capture=atomic_load(&ingress.capture),.us = esp_timer_get_time(),
                         .length = data[0],
                         .channel = info->channel,
                         .rssi = info->rssi,
@@ -57,7 +57,7 @@ void IRAM_ATTR esp_ieee802154_receive_done(uint8_t *data, esp_ieee802154_frame_i
 }
 void IRAM_ATTR esp_ieee802154_energy_detect_done(int8_t power)
 {
-    short_packet_t p = {.ed = true,
+    short_packet_t p = {.capture=atomic_load(&ingress.capture),.ed = true,
                         .us = esp_timer_get_time(),
                         .channel = atomic_exchange(&current_ed, 0),
                         .rssi = power};
@@ -72,6 +72,18 @@ void IRAM_ATTR esp_ieee802154_energy_detect_done(int8_t power)
     atomic_store(&finished, true);
     if (wake) portYIELD_FROM_ISR();
 }
+// v5.5.4 weak ISR hook in esp_ieee802154.c, distinct from RX failure.
+void IRAM_ATTR esp_ieee802154_ed_failed(uint16_t error)
+{
+    (void)error;
+    if (atomic_exchange(&current_ed, 0)) {
+        completion = -2;
+        atomic_store(&finished, true);
+    } else {
+        atomic_store(&ed_quarantined,false);
+        atomic_fetch_add(&ingress.stale,1);
+    }
+}
 int64_t ed_finished(void)
 {
     return atomic_load(&finished) ? completion : 0;
@@ -79,6 +91,7 @@ int64_t ed_finished(void)
 
 static void wifi_rx(void *buffer, wifi_promiscuous_pkt_type_t kind)
 {
+    unsigned capture=atomic_load(&ingress.capture);
     const wifi_promiscuous_pkt_t *b = buffer;
     if (kind == WIFI_PKT_MISC) return;
     if (!atomic_load(&ingress.wifi_channel) ||
@@ -86,7 +99,7 @@ static void wifi_rx(void *buffer, wifi_promiscuous_pkt_type_t kind)
         atomic_fetch_add(&ingress.stale, 1);
         return;
     }
-    packet_t p = {.wifi = true,
+    packet_t p = {.wifi = true, .capture=capture, .dumped=b->rx_ctrl.dump_len,
                   .us = esp_timer_get_time(),
                   .length = b->rx_ctrl.sig_len,
                   .channel = b->rx_ctrl.channel,
@@ -99,6 +112,10 @@ static void wifi_rx(void *buffer, wifi_promiscuous_pkt_type_t kind)
                   .phy = b->rx_ctrl.cur_bb_format};
     if (!b->rx_ctrl.rx_state && p.length >= 4) {
         p.n = p.length - 4;
+        if (b->rx_ctrl.dump_len < p.n) {
+            p.n = b->rx_ctrl.dump_len;
+            p.truncated = true;
+        }
         if (kind != WIFI_PKT_MGMT && p.n >= 2) {
             unsigned header = kind == WIFI_PKT_CTRL ? 16 : ((b->payload[1] & 3) == 3 ? 30 : 24);
             if (p.n > header) p.n = header;
@@ -114,6 +131,7 @@ static void wifi_rx(void *buffer, wifi_promiscuous_pkt_type_t kind)
 #ifdef CONFIG_ESP_WIFI_CSI_ENABLED
 static void csi_rx(void *ctx, wifi_csi_info_t *b)
 {
+    unsigned capture=atomic_load(&ingress.capture);
     int64_t now = esp_timer_get_time();
     unsigned skip = b && b->first_word_invalid ? 4 : 0;
     if (!b || !b->buf || !b->rx_ctrl.rx_channel_estimate_info_vld || b->len <= skip ||
@@ -138,7 +156,7 @@ static void csi_rx(void *ctx, wifi_csi_info_t *b)
     }
     next_csi = now + spacing;
     if (hz) per_channel[ch] = now + (999999 + hz) / hz;
-    csi_packet_t p = {.us = now,
+    csi_packet_t p = {.us = now, .capture=capture,
                       .channel = b->rx_ctrl.channel,
                       .rssi = b->rx_ctrl.rssi,
                       .phy = b->rx_ctrl.cur_bb_format,
@@ -147,7 +165,10 @@ static void csi_rx(void *ctx, wifi_csi_info_t *b)
                       .invalid_word = !!skip};
     memcpy(p.src, b->mac, 6);
     memcpy(p.bytes, b->buf + skip, p.size);
-    if (!xQueueSend(ingress.csi, &p, 0)) atomic_fetch_add(&ingress.lost, 1);
+    if (!xQueueSend(ingress.csi, &p, 0)) {
+        atomic_fetch_add(&ingress.lost, 1);
+        atomic_fetch_add(&ingress.unassigned,1);
+    }
 }
 #endif
 static esp_err_t prepare_wifi(const probe_config_t *c, uint8_t *out, unsigned *count)

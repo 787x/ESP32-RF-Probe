@@ -4,8 +4,11 @@
 #include <stddef.h>
 #include "esp_err.h"
 
-#define PROBE_SCHEMA 4
-#define PROBE_TEXT_MAX 3950
+#define PROBE_SCHEMA 5
+typedef enum { SAVE_IDLE, SAVE_VALIDATED, SAVE_WRITING, SAVE_APPLYING, SAVE_COMMITTED,
+               SAVE_EFFECTIVE, SAVE_FAILED, SAVE_ROLLBACK, SAVE_DIVERGED } probe_save_phase_t;
+probe_save_phase_t probe_save_phase(void);
+#define PROBE_TEXT_MAX 8192
 #define PROBE_HISTORY_BYTES 0x7e0000
 #define PROBE_PROFILES 2
 
@@ -30,7 +33,7 @@ typedef struct {
         uint32_t dfs, order, dwell24_ms, dwell5_ms, airtime, csi_floor, csi_phy, csi_raw, csi_summary,
             csi_depth, csi_channel_hz;
         char exclude[80], dwell[97], csi_channels[64], csi_sources[52];
-        char channels[145], ssids[66], bssids[52];
+        char channels[145], ssids[66], bssids[1248];
     } wifi_monitor;
     struct {
         uint32_t enabled, interval_ms, window_ms, deduplicate, controller_dedup, scan_duration_ms,
@@ -46,6 +49,7 @@ typedef struct {
     struct {
         uint32_t policy, stats_s, scan_s, task_count, slice_ms, max_wait_ms, wifi_weight, ble_weight,
             ieee_weight, retries, empty, histogram_db, batch, backlog, recovery_ms, summary_only;
+        uint32_t command_ms, ed_grace_ms, ap_slots, ap_ttl_s, fragment_slots, fragment_bytes;
     } scheduler;
     struct {
         uint32_t address, ssid, name, manufacturer, service;

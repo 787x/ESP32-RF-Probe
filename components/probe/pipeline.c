@@ -23,6 +23,8 @@ typedef struct {
 } seen_t;
 typedef struct {
     survey_t survey;
+    monitor_ap_t aps[256];
+    uint64_t ap_keys[256];
     fragment_t fragments[8];
     bool dirty_fragments;
     uint32_t ble_epoch;
@@ -31,7 +33,7 @@ typedef struct {
     csi_packet_t sample;
     loss_t loss;
     bool have[4];
-    uint32_t unassigned0, fragment_losses, csi_published, peak[3];
+    uint32_t stale0, unassigned0, fragment_losses, csi_published, peak[3];
     probe_config_t config;
     int64_t until;
     ble_obs_t latest[SEEN];
@@ -52,7 +54,8 @@ static TaskHandle_t parser_task;
 static bool drain(void);
 static void advance_time(int64_t now);
 static void rotate(int64_t now);
-static uint64_t sequence;
+static uint64_t sequence, window_id=1;
+static uint32_t capture_id;
 static atomic_uint allocation_errors;
 #define cfg (pool->config)
 static uint8_t salt[16];
@@ -71,11 +74,63 @@ esp_err_t monitor_ble_record(unsigned index, ble_obs_t *out)
     return found ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
+esp_err_t monitor_ap_record(unsigned i, monitor_ap_t *out)
+{
+    if(!out || i>=256) return ESP_ERR_INVALID_ARG;
+    if(!atomic_load(&available)) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(mutex,portMAX_DELAY);
+    monitor_ap_t *a=&pool->aps[i];
+    bool found=a->last_us && esp_timer_get_time()-a->last_us<=cfg.scheduler.ap_ttl_s*1000000LL;
+    if(found) *out=*a;
+    xSemaphoreGive(mutex);
+    return found?ESP_OK:ESP_ERR_NOT_FOUND;
+}
+static void update_ap(uint64_t key,const monitor_event_t *e)
+{
+    if(!cfg.scheduler.ap_slots) return;
+    int64_t now=e->meta.timestamp_us;
+    unsigned k=0;
+    for(unsigned i=0;i<cfg.scheduler.ap_slots;i++) {
+        if(pool->aps[i].last_us && pool->ap_keys[i]==key) { k=i; break; }
+        if(pool->aps[i].last_us<pool->aps[k].last_us) k=i;
+    }
+    monitor_ap_t *a=&pool->aps[k];
+    if(!a->last_us || pool->ap_keys[k]!=key || now-a->last_us>cfg.scheduler.ap_ttl_s*1000000LL) {
+        memset(a,0,sizeof(*a));
+        pool->ap_keys[k]=key;
+        a->first_us=now;
+    }
+    wifi_obs_t f=e->wifi;
+    if((!f.has_ssid || f.hidden) && a->latest.has_ssid && !a->latest.hidden) {
+        memcpy(f.ssid,a->latest.ssid,sizeof(f.ssid));
+        f.has_ssid=true;
+        f.ssid_len=a->latest.ssid_len;
+        f.hidden=false;
+    }
+    if(a->channel!=e->channel || memcmp(&a->latest,&f,sizeof(f))) a->changed_us=now;
+    a->latest=f;
+    a->last_us=now;
+    a->channel=e->channel;
+    a->last_rssi=e->rssi;
+    if(f.has_load) { a->load_us=now; a->stations=f.stations; a->utilization=f.utilization; }
+    if(f.subtype==8) a->beacons++; else a->responses++;
+    if(!a->signal.samples || e->rssi<a->signal.min) a->signal.min=e->rssi;
+    if(!a->signal.samples || e->rssi>a->signal.max) a->signal.max=e->rssi;
+    a->signal.samples++;
+    a->signal.sum+=e->rssi;
+}
+
 static void emit(monitor_event_t *e)
 {
     if (cfg.scheduler.summary_only && e->meta.type < OBS_STATS) return;
     e->sequence = ++sequence;
-    e->meta.schema = 2;
+    e->meta.schema = 3;
+    e->window_id = window_id;
+    e->capture_id = e->meta.type < OBS_STATS ? capture_id : 0;
+    e->attribution_uncertain = e->meta.type < OBS_STATS && e->meta.type != OBS_BLE && e->meta.type != OBS_ED;
+    e->detail = e->meta.type == OBS_CSI ? (e->csi.raw ? 3 : 2) : e->meta.type >= OBS_STATS ? 2 : 1;
+    e->partial = e->meta.type<=OBS_AP ? e->wifi.truncated :
+        e->meta.type==OBS_BLE ? e->ble.status || e->ble.truncated : false;
     e->meta.boot_id = boot_id;
     e->meta.session = session;
     e->meta.revision = revision;
@@ -145,10 +200,23 @@ void pipeline_result(rf_id_t id, unsigned ch, esp_err_t err)
     }
     xSemaphoreGive(mutex);
 }
+void pipeline_uncertain(rf_id_t id,unsigned ch,int64_t since,int64_t now)
+{
+    xSemaphoreTake(mutex,portMAX_DELAY);
+    monitor_channel_stats_t *a=&pool->survey.channels[id][ch];
+    a->incomplete=true;
+    if(now>since) a->uncertain_us+=now-since;
+    pool->window.incomplete=true;
+    xSemaphoreGive(mutex);
+}
 void pipeline_state(const monitor_status_t *s)
 {
     xSemaphoreTake(mutex, portMAX_DELAY);
     survey_t *v = &pool->survey;
+    if(s->phase==MON_STARTING) {
+        if(!++capture_id) capture_id++;
+        atomic_store(&ingress.capture,capture_id);
+    }
     if (s->phase == MON_ACTIVE) {
         if (s->owner == RF_WIFI) atomic_store(&ingress.wifi_channel, s->channel);
         if (s->owner == RF_154) atomic_store(&ingress.active_channel, s->channel);
@@ -180,6 +248,7 @@ void pipeline_state(const monitor_status_t *s)
         }
         v->owner = RF_NONE;
     }
+    if(s->phase==MON_READY || s->phase==MON_FAULT) atomic_store(&ingress.capture,0);
     if (s->phase == MON_FAULT) pool->window.incomplete = true;
     monitor_event_t *e = &pool->event;
     memset(e, 0, sizeof(*e));
@@ -199,7 +268,7 @@ void enqueue(rf_id_t id, const packet_t *p)
     atomic_fetch_add(&ingress.rx[id], 1);
     if (!xQueueSend(ingress.frames, p, 0)) {
         atomic_fetch_add(&ingress.drops[id], 1);
-        loss_t lost = {p->us, id, p->channel, p->epoch};
+        loss_t lost = {p->us, p->capture, id, p->channel, p->epoch};
         if (!xQueueSend(ingress.loss, &lost, 0)) atomic_fetch_add(&ingress.unassigned, 1);
     }
 }
@@ -366,9 +435,12 @@ static void process(rf_id_t id, bool ok, uint64_t value)
             f->has_ssid = false;
             f->ssid_len = 0;
         }
+        uint64_t key=fingerprint(f->bssid,6);
         if (f->has_src) protect(f->src, 6);
         if (f->has_dst) protect(f->dst, 6);
         if (f->has_bssid) protect(f->bssid, 6);
+        if(!f->type && (f->subtype==5 || f->subtype==8) && f->has_bssid)
+            update_ap(key,e);
     } else if (id == RF_BLE) {
         ble_obs_t *f = &e->ble;
         uint8_t key[9] = {0};
@@ -431,10 +503,24 @@ static void rotate(int64_t now)
     unsigned lost = atomic_load(&ingress.unassigned);
     w->unassigned += lost - pool->unassigned0;
     pool->unassigned0 = lost;
-    w->incomplete |= w->unassigned != 0;
+    unsigned stale=atomic_load(&ingress.stale);
+    w->stale_callbacks=stale-pool->stale0;
+    pool->stale0=stale;
+    w->incomplete |= w->unassigned != 0 || w->stale_callbacks!=0;
     bool emit_window = cfg.scheduler.empty || w->incomplete;
     for (unsigned i = 1; i < RF_COUNT; i++)
         emit_window |= w->listening_us[i] || w->counts[i].received;
+    uint8_t groups[5]={0};
+    uint16_t generated=1;
+    static bool selected[RF_COUNT][178];
+    memset(selected,0,sizeof(selected));
+    for (unsigned i=1;i<RF_COUNT;i++)
+        if (w->counts[i].dropped) w->incomplete=true;
+    for (unsigned id=1;id<RF_COUNT;id++)
+        for(unsigned ch=0;ch<178;ch++) {
+            monitor_channel_stats_t *a=&v->channels[id][ch];
+            emit_window |= a->visits || a->failures || a->frames || a->dropped || a->ed.samples;
+        }
     bool report_plan = emit_window;
     const typeof(cfg.ieee802154) *mac = &cfg.ieee802154;
     const char *ed_list = *mac->ed_channels ? mac->ed_channels : mac->channels;
@@ -454,12 +540,37 @@ static void rotate(int64_t now)
             if (!measured && !requested) continue;
             if (measured) emit_window = true;
             bool unavailable = id == RF_WIFI && requested && !v->plan[ch].scheduled;
+            if (id==RF_WIFI) {
+                for (unsigned i=0;i<a->unique_bssid;i++) {
+                    unsigned load=v->loads[ch][i];
+                    if(!load) continue;
+                    load--;
+                    energy_stats_t *r=&a->bss_by_ap;
+                    if(!r->samples || (int)load<r->min) r->min=load;
+                    if(!r->samples || (int)load>r->max) r->max=load;
+                    r->sum+=load;
+                    r->samples++;
+                }
+            }
             survey_close(a, id, ch, w, &cfg, unavailable);
+            if(a->incomplete) w->incomplete=true;
             if (measured || (report_plan && requested)) {
+                selected[id][ch]=true;
+                groups[id==RF_WIFI ? (ch>14) : id]++;
+                generated++;
+            }
+        }
+    }
+    if (emit_window) readers_batch(window_id,groups);
+    for(unsigned id=1;id<RF_COUNT;id++) {
+        for(unsigned ch=0;ch<178;ch++) {
+            monitor_channel_stats_t *a=&v->channels[id][ch];
+            if(selected[id][ch]) {
                 memset(e, 0, sizeof(*e));
                 e->meta.type = OBS_CHANNEL;
                 e->meta.timestamp_us = now;
                 e->channel = ch;
+                e->generated=generated;
                 e->channel_stats = *a;
                 emit(e);
             }
@@ -472,8 +583,10 @@ static void rotate(int64_t now)
         memset(e, 0, sizeof(*e));
         e->meta.type = OBS_STATS;
         e->meta.timestamp_us = now;
+        e->generated=generated;
         e->stats = *w;
         emit(e);
+        window_id++;
     }
     unsigned mask = w->mask, phase = w->phase;
     memset(w, 0, sizeof(*w));
@@ -518,7 +631,14 @@ static void ble_report(packet_t *p)
         }
         fragment_t *slot = NULL, *empty = NULL;
         for (unsigned i = 0; i < 8; i++) {
+            if(i>=cfg.scheduler.fragment_slots) break;
             fragment_t *f = pool->fragments + i;
+            if(f->n && p->us-f->start > cfg.ble_monitor.fragment_ms*1000LL) {
+                pool->dirty_fragments=true;
+                pool->window.incomplete=true;
+                pool->fragment_losses++;
+                f->n=0;
+            }
             if (!f->n) {
                 empty = f;
                 continue;
@@ -540,7 +660,7 @@ static void ble_report(packet_t *p)
                 pool->dirty_fragments = true;
         }
         if (slot) {
-            if (slot->n + p->n > sizeof(slot->bytes) || !p->n || p->addr_type == 255 || p->sid > 15)
+            if (slot->n + p->n > cfg.scheduler.fragment_bytes || !p->n || p->addr_type == 255 || p->sid > 15)
                 slot->n = UINT16_MAX;
             else {
                 memcpy(slot->bytes + slot->n, p->bytes, p->n);
@@ -556,7 +676,7 @@ static void ble_report(packet_t *p)
             }
             if (p->status != 1) slot->n = 0;
         }
-        if (pool->dirty_fragments) b->status = 2;
+        if (pool->dirty_fragments) { b->status = 2; pool->window.incomplete=true; }
         if (b->status) {
             if (b->status != 1) {
                 pool->fragment_losses++;
@@ -592,7 +712,9 @@ static bool drain(void)
     if (pick < 0) return false;
     pool->have[pick] = false;
     monitor_stats_t *w = &pool->window;
-    if (stamp < w->from_us) {
+    unsigned tag=pick==0 ? pool->packet.capture : pick==1 ? pool->short_packet.capture :
+                 pick==2 ? pool->sample.capture : pool->loss.capture;
+    if ((tag && tag!=atomic_load(&ingress.capture)) || stamp < w->from_us) {
         w->unassigned++;
         atomic_fetch_add(&ingress.stale, 1);
         return true;
@@ -621,6 +743,8 @@ static bool drain(void)
         e->length = p->length;
         if (p->wifi) {
             e->meta.type = OBS_WIFI;
+            e->dumped=p->dumped;
+            e->copied=p->n;
             e->wifi.phy = p->phy;
             e->wifi.rate = p->rate;
             e->wifi.noise = p->noise;
@@ -719,6 +843,7 @@ void pipeline_begin(const probe_config_t *c, unsigned mask, bool paused, bool fr
     if (fresh) session++;
     if (revised || !revision) revision++;
     cfg = *c;
+    memset(pool->aps,0,sizeof(pool->aps));
     memset(pool->fragments, 0, sizeof(pool->fragments));
     pool->dirty_fragments = false;
     memset(pool->devices, 0, sizeof(pool->devices));
@@ -747,6 +872,49 @@ static void parser(void *arg)
         }
     }
 }
+esp_err_t monitor_estimate(const probe_config_t *c,monitor_estimate_t *out)
+{
+    if(!c || !out) return ESP_ERR_INVALID_ARG;
+    TRY(probe_validate(c));
+    *out=(monitor_estimate_t){.pool_bytes=sizeof(pool_t),.records=1};
+    if(c->wifi_monitor.enabled) {
+        for(unsigned ch=1;ch<=177;ch++) {
+            if(ch>14 && !channel_bit(ch)) continue;
+            monitor_plan_entry_t p;
+            TRY(monitor_preview(c,ch,&p));
+            if(p.requested) out->records++;
+            if(p.state==CH_PENDING) out->planned_us[RF_WIFI]+=p.dwell_ms*1000ULL;
+        }
+    }
+    if(c->ble_monitor.enabled) {
+        out->records++;
+        out->planned_us[RF_BLE]=1000ULL*c->ble_monitor.scan_duration_ms;
+    }
+    const typeof(c->ieee802154) *m=&c->ieee802154;
+    uint8_t tmp[MAX_CHANNELS];
+    if(m->enabled) {
+        unsigned n=*m->channels?channels(m->channels,tmp,false,0,0):1;
+        if(m->receive_enabled) {
+            out->records+=n;
+            out->planned_us[RF_154]=n*1000ULL*m->dwell_ms;
+        }
+        if(m->energy) {
+            if(*m->ed_channels) n=channels(m->ed_channels,tmp,false,0,0);
+            out->records+=n;
+            out->planned_us[RF_ED]=(uint64_t)n*m->ed_us;
+        }
+    }
+    unsigned period[]={0,c->wifi_monitor.scan_s,c->ble_monitor.scan_s,m->scan_s,m->ed_s};
+    double duty=0;
+    for(unsigned i=1;i<RF_COUNT;i++) {
+        out->total_us+=out->planned_us[i];
+        duty+=out->planned_us[i]/(1e6*(period[i]?:c->scheduler.scan_s));
+    }
+    out->cycle_risk=duty>=1 || (c->wifi_monitor.enabled && c->wifi_monitor.order==2);
+    out->stats_queue_bytes=out->records*sizeof(monitor_event_t);
+    return ESP_OK;
+}
+
 esp_err_t pipeline_init(void)
 {
     if (atomic_load(&available)) return ESP_OK;

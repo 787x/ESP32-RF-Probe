@@ -1,8 +1,10 @@
 #include "probe.h"
+#include "esp_heap_caps.h"
 #include "monitor_internal.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "nvs_flash.h"
+#include "esp_rom_crc.h"
 #include <stdatomic.h>
 #include <string.h>
 
@@ -15,7 +17,9 @@
 static SemaphoreHandle_t lock;
 static nvs_handle_t handle;
 static probe_config_t current;
-static char buffer[PROBE_TEXT_MAX];
+static char *buffer;
+static probe_config_t *scratch;
+static bool slot_b, blob_selected;
 static bool loaded;
 // Only initialization runs before the mutex exists. All later updates hold it.
 static probe_config_state_t status = CONFIG_UNINITIALIZED;
@@ -54,6 +58,9 @@ static esp_err_t set_status(probe_config_state_t state, esp_err_t error)
 }
 
 static atomic_bool confirmed;
+static atomic_int progress;
+static bool pending;
+probe_save_phase_t probe_save_phase(void) { return atomic_load(&progress); }
 
 static void adopt_locked(const probe_config_t *cfg)
 {
@@ -63,30 +70,72 @@ static void adopt_locked(const probe_config_t *cfg)
     persistence = (probe_persistence_t){.synchronized = true};
 }
 
+// Called only after the caller has detached at the irreversible commit point.
+void probe_finish_pending(const probe_config_t *cfg)
+{
+    xSemaphoreTake(lock,portMAX_DELAY);
+    bool notify = pending;
+    adopt_locked(cfg);
+    pending = false;
+    progress = SAVE_EFFECTIVE;
+    xSemaphoreGive(lock);
+    if (notify) probe_publish(CONFIG_SAVED);
+}
+
 static esp_err_t store_encoded_locked(void)
 {
-    esp_err_t err = nvs_set_str(handle,"snapshot",buffer);
+    // The selector is the only publication point. NVS verifies blob chunk CRCs.
+    const char *key = slot_b ? "cfgA1" : "cfgB1";
+    size_t bytes = strlen(buffer)+1;
+    uint32_t crc=esp_rom_crc32_le(0,(const uint8_t *)buffer,bytes);
+    for(unsigned i=0;i<4;i++) buffer[bytes+i]=(char)(crc>>(8*i));
+    esp_err_t err = nvs_set_blob(handle,key,buffer,bytes+4);
+    if (err) return err;
+    err = nvs_set_str(handle,"snapshot",key);
+    if (!err) { slot_b = !slot_b; blob_selected=true; }
     return err == ESP_OK ? nvs_commit(handle) : err;
 }
 
 static esp_err_t write_locked(const probe_config_t *cfg)
 {
-    esp_err_t err = probe_encode(cfg,buffer,sizeof(buffer));
+    if (pending) return ESP_ERR_NOT_FINISHED;
+    esp_err_t err = probe_encode(cfg,buffer,PROBE_TEXT_MAX);
     if (err != ESP_OK) return err;
+    progress = SAVE_VALIDATED;
+    bool old_slot = slot_b, had_blob=blob_selected;
+    progress = SAVE_WRITING;
     err = store_encoded_locked();
     // Keep clients on the previous snapshot until both the SDK and NVS agree.
-    // The radio worker never enters the configuration manager.
-    if (!err) err = monitor_commit_locked(cfg);
+    // A detached worker completes adoption only after the caller releases lock.
+    if (!err) {
+        progress = SAVE_APPLYING;
+        err = monitor_commit_locked(cfg);
+        if (err == ESP_ERR_NOT_FINISHED) {
+            pending = true;
+            persistence.synchronized = false;
+            progress = SAVE_COMMITTED;
+            return err;
+        }
+    }
     if (err == ESP_OK) {
         adopt_locked(cfg);
+        progress = SAVE_EFFECTIVE;
         return ESP_OK;
     }
 
     // IDF writes in set_str. Only roll back a known prior snapshot. Preserve
     // the original fault pair across failed attempts to recover unknown data.
     if (loaded && persistence.synchronized) {
-        esp_err_t rollback = probe_encode(&current,buffer,sizeof(buffer));
-        if (rollback == ESP_OK) rollback = store_encoded_locked();
+        progress = SAVE_ROLLBACK;
+        // Roll back the selector, never rewrite the selected candidate in place.
+        esp_err_t rollback = had_blob ? ESP_OK : probe_encode(&current,buffer,PROBE_TEXT_MAX);
+        if (!rollback) rollback=nvs_set_str(handle,"snapshot",
+            had_blob ? (old_slot?"cfgB1":"cfgA1") : buffer);
+        if (!rollback) {
+            slot_b=old_slot;
+            blob_selected=had_blob;
+            rollback=nvs_commit(handle);
+        }
         persistence = (probe_persistence_t){
             .synchronized = rollback == ESP_OK, .save_error = err, .rollback_error = rollback
         };
@@ -95,6 +144,7 @@ static esp_err_t write_locked(const probe_config_t *cfg)
     } else if (persistence.save_error == ESP_OK) {
         persistence.save_error = err;
     }
+    progress = persistence.rollback_error ? SAVE_DIVERGED : SAVE_FAILED;
     return err;
 }
 
@@ -102,10 +152,25 @@ static esp_err_t load_snapshot(bool initialize)
 {
     if (!lock || !handle) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(lock,portMAX_DELAY);
+    if (pending) { xSemaphoreGive(lock); return ESP_ERR_NOT_FINISHED; }
     loaded = false;
     persistence.synchronized = false;
-    size_t len = sizeof(buffer);
+    blob_selected=false;
+    size_t len = 3950;
     esp_err_t err = nvs_get_str(handle,"snapshot",buffer,&len);
+    if (!err && len==6 && (!strcmp(buffer,"cfgA1") || !strcmp(buffer,"cfgB1"))) {
+        blob_selected=true;
+        slot_b = buffer[3]=='B';
+        len = PROBE_TEXT_MAX+4;
+        err = nvs_get_blob(handle,slot_b?"cfgB1":"cfgA1",buffer,&len);
+        if (err==ESP_ERR_NVS_NOT_FOUND || (!err && len<6)) err=ESP_ERR_NVS_INVALID_LENGTH;
+        if (!err) {
+            len-=4;
+            uint32_t crc=esp_rom_crc32_le(0,(const uint8_t *)buffer,len);
+            for(unsigned i=0;i<4;i++)
+                if((uint8_t)buffer[len+i]!=(uint8_t)(crc>>(8*i))) err=ESP_ERR_INVALID_CRC;
+        }
+    }
     // IDF 5.5 Storage::findItem can hide a page-level type mismatch.
     if (err == ESP_ERR_NVS_NOT_FOUND) {
         nvs_type_t type;
@@ -114,18 +179,22 @@ static esp_err_t load_snapshot(bool initialize)
         else if (lookup != ESP_OK) err = lookup;
     }
     if (initialize && err == ESP_ERR_NVS_NOT_FOUND) {
-        probe_config_t defaults = probe_defaults();
-        err = write_locked(&defaults);
+        *scratch=probe_defaults();
+        err = write_locked(scratch);
         if (err != ESP_OK) set_status(CONFIG_IO_FAILED,err);
     } else if (err == ESP_ERR_NVS_NOT_FOUND) {
         set_status(CONFIG_MISSING,err);
     } else if (err == ESP_OK) {
-        probe_config_t candidate;
         err = !len || strnlen(buffer,len) != len-1 ? ESP_ERR_INVALID_SIZE :
-              probe_decode(buffer,&candidate);
-        if (!err) err = monitor_commit_locked(&candidate);
+              probe_decode(buffer,scratch);
+        if (!err) err = monitor_commit_locked(scratch);
+        if (err == ESP_ERR_NOT_FINISHED) {
+            progress = SAVE_COMMITTED;
+            xSemaphoreGive(lock);
+            return err;
+        }
         if (err == ESP_OK) {
-            adopt_locked(&candidate);
+            adopt_locked(scratch);
         } else if (err == ESP_ERR_INVALID_VERSION) {
             set_status(CONFIG_SCHEMA_MISMATCH,err);
         } else if (err == ESP_ERR_NOT_SUPPORTED) {
@@ -134,7 +203,7 @@ static esp_err_t load_snapshot(bool initialize)
             set_status(CONFIG_INVALID,err);
         }
     } else {
-        bool malformed = err == ESP_ERR_NVS_TYPE_MISMATCH || err == ESP_ERR_NVS_INVALID_LENGTH;
+        bool malformed = err==ESP_ERR_INVALID_CRC || err == ESP_ERR_NVS_TYPE_MISMATCH || err == ESP_ERR_NVS_INVALID_LENGTH;
         set_status(malformed ? CONFIG_INVALID : CONFIG_IO_FAILED,err);
     }
     if (err && !initialize) {
@@ -150,7 +219,7 @@ esp_err_t monitor_start(unsigned mask)
     if (!mask || (mask & ~MON_ALL)) return ESP_ERR_INVALID_ARG;
     if (!lock) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(lock,portMAX_DELAY);
-    esp_err_t err = loaded ? monitor_start_locked(&current,mask) : ESP_ERR_INVALID_STATE;
+    esp_err_t err = loaded && !pending ? monitor_start_locked(&current,mask) : ESP_ERR_INVALID_STATE;
     xSemaphoreGive(lock);
     return err;
 }
@@ -165,6 +234,9 @@ esp_err_t probe_config_init(void)
     }
     err = nvs_open(CONFIG_NS,NVS_READWRITE,&handle);
     if (err != ESP_OK) return set_status(CONFIG_IO_FAILED,err);
+    buffer = heap_caps_malloc(PROBE_TEXT_MAX+4,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    scratch=heap_caps_malloc(sizeof(*scratch),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if (!buffer || !scratch) { free(buffer); free(scratch); nvs_close(handle); handle=0; return ESP_ERR_NO_MEM; }
     lock = xSemaphoreCreateMutex();
     if (!lock) {
         nvs_close(handle);
@@ -211,16 +283,21 @@ esp_err_t probe_restore(void)
 
 esp_err_t probe_import(const char *text)
 {
-    probe_config_t cfg;
-    esp_err_t err = probe_decode(text,&cfg);
-    return err == ESP_OK ? probe_save(&cfg) : err;
+    probe_config_t *cfg=heap_caps_malloc(sizeof(*cfg),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(!cfg) return ESP_ERR_NO_MEM;
+    esp_err_t err = probe_decode(text,cfg);
+    if(!err) err=probe_save(cfg);
+    free(cfg);
+    return err;
 }
 
 esp_err_t probe_export(char *out, size_t size)
 {
-    probe_config_t cfg;
-    esp_err_t err = probe_get(&cfg);
-    return err == ESP_OK ? probe_encode(&cfg,out,size) : err;
+    if(!lock) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(lock,portMAX_DELAY);
+    esp_err_t err=loaded && status==CONFIG_READY ? probe_encode(&current,out,size):ESP_ERR_INVALID_STATE;
+    xSemaphoreGive(lock);
+    return err;
 }
 
 void probe_gate_confirm(void)
@@ -230,7 +307,9 @@ void probe_gate_confirm(void)
 
 bool probe_gate_required(void)
 {
-    probe_config_t cfg;
-    return probe_get(&cfg) != ESP_OK ||
-        (cfg.beacon_test.rf_gate && !atomic_load(&confirmed));
+    if(!lock) return true;
+    xSemaphoreTake(lock,portMAX_DELAY);
+    bool gate=!loaded || status!=CONFIG_READY || (current.beacon_test.rf_gate && !atomic_load(&confirmed));
+    xSemaphoreGive(lock);
+    return gate;
 }
