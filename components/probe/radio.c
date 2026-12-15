@@ -27,6 +27,7 @@ esp_err_t radio_release(radio_t *r, int64_t completion)
         int64_t until = completion ? completion : start;
         if (until > r->started) m->actual_us += until - r->started;
     }
+    s->active_until = s->phase == MON_ACTIVE ? (completion ? completion : start) : 0;
     s->phase = MON_STOPPING;
     r->ops->publish(s);
     esp_err_t err = r->ops->end(id);
@@ -64,11 +65,12 @@ esp_err_t radio_request(radio_t *r, rf_id_t id, uint8_t ch, const probe_config_t
     m->error = err;
     if (err) {
         m->start_errors++;
-        m->skipped++;
+
         radio_release(r, 0);
         return err;
     }
     m->switches++;
+    s->active_since = r->started;
     s->phase = MON_ACTIVE;
     r->ops->publish(s);
     return ESP_OK;

@@ -5,16 +5,21 @@
 #include "freertos/queue.h"
 #include "esp_timer.h"
 #include <stdatomic.h>
-#define TRY(call)                                                                                        \
-    do {                                                                                                 \
-        esp_err_t rc_ = (call);                                                                          \
-        if (rc_ != ESP_OK) return rc_;                                                                   \
+#define TRY(call)                                                                                       \
+    do {                                                                                                \
+        esp_err_t rc_ = (call);                                                                         \
+        if (rc_ != ESP_OK) return rc_;                                                                  \
     } while (0)
 typedef struct {
     int64_t us;
     uint16_t length, n;
     uint8_t channel, phy, rate, addr[6], addr_type, props, sid, status, adv_type;
-    int8_t rssi, tx;
+    int8_t rssi, tx, noise;
+    uint8_t primary_phy, secondary_phy, secondary;
+    uint32_t signal1;
+    uint16_t signal2;
+    uint32_t epoch;
+    bool truncated;
     bool extended, response, wifi;
     uint8_t bytes[768];
 } packet_t;
@@ -34,12 +39,34 @@ typedef struct {
     int8_t bytes[CSI_MAX];
 } csi_packet_t;
 typedef struct {
-    QueueHandle_t frames, short_frames, csi;
+    QueueHandle_t frames, short_frames, csi, loss;
+    atomic_uint unassigned, stale, filtered;
+    atomic_uint active_channel, wifi_channel, ble_epoch;
     atomic_uint rx[RF_COUNT], drops[RF_COUNT], release_errors, valid, invalid, lost, limited;
 } ingress_t;
+typedef struct {
+    int64_t us;
+    uint8_t id, ch;
+    uint32_t epoch;
+} loss_t;
 extern ingress_t ingress;
+esp_err_t pipeline_prepare(const probe_config_t *c, unsigned mask);
+void pipeline_begin(const probe_config_t *cfg, unsigned mask, bool paused, bool new_session,
+                    bool revised);
+void pipeline_finish(monitor_phase_t phase);
+void pipeline_extend(unsigned ch, unsigned us);
+void pipeline_plan(rf_id_t id, unsigned ch, unsigned planned, int64_t wait);
+void pipeline_result(rf_id_t id, unsigned ch, esp_err_t error);
+void pipeline_channels(const monitor_plan_entry_t *entries);
+
+void driver_commit_plan(unsigned mask);
+unsigned driver_initialized(void);
+bool readers_init(void);
+void readers_purge(void);
+void readers_status(monitor_status_t *s);
+void readers_send(const monitor_event_t *e);
 esp_err_t pipeline_init(void);
-void pipeline_config(const probe_config_t *c);
+
 void pipeline_status(monitor_status_t *s);
 void pipeline_state(const monitor_status_t *s);
 void enqueue(rf_id_t id, const packet_t *p);
@@ -51,6 +78,7 @@ esp_err_t driver_prepare(const probe_config_t *c, unsigned mask, uint8_t *list, 
                          rf_id_t *failed);
 esp_err_t driver_begin(rf_id_t id, uint8_t channel, const probe_config_t *c);
 esp_err_t driver_end(rf_id_t id);
+bool ed_pending_cancel(void);
 int64_t ed_finished(void);
 bool driver_active(rf_id_t id);
 

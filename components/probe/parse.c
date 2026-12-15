@@ -1,7 +1,13 @@
 #include "parse.h"
 #include <string.h>
-static unsigned le(const uint8_t *p) { return p[0] | p[1] << 8; }
-static uint32_t suite(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+static unsigned le(const uint8_t *p)
+{
+    return p[0] | p[1] << 8;
+}
+static uint32_t suite(const uint8_t *p)
+{
+    return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
+}
 static bool rsn(wifi_obs_t *a, const uint8_t *p, size_t n)
 {
     if (n < 8 || le(p) != 1) return false;
@@ -9,11 +15,35 @@ static bool rsn(wifi_obs_t *a, const uint8_t *p, size_t n)
     unsigned k = le(p + 6);
     if (!k || 8 + 4 * k + 2 > n) return false;
     a->pairwise = suite(p + 8);
+    a->pair_count = k > 8 ? 8 : k;
+    a->suites_clipped = k > 8;
+    for (unsigned i = 0; i < a->pair_count; i++)
+        a->ciphers[i] = suite(p + 8 + 4 * i);
     p += 8 + 4 * k;
     n -= 8 + 4 * k;
     k = le(p);
     if (!k || 2 + 4 * k > n) return false;
     a->akm = suite(p + 2);
+    a->akm_count = k > 8 ? 8 : k;
+    a->suites_clipped |= k > 8;
+    for (unsigned i = 0; i < k; i++) {
+        uint32_t v = suite(p + 2 + 4 * i);
+        if (i < 8) a->akms[i] = v;
+        a->sae |= v == 0x000fac08 || v == 0x000fac09;
+        a->owe |= v == 0x000fac12;
+    }
+    unsigned off = 2 + 4 * k;
+    if (n == off + 1) return false;
+    if (n >= off + 2) {
+        a->pmf = p[off] & 128;
+        a->pmf_required = p[off] & 64;
+        off += 2;
+        if (n > off) {
+            if (n < off + 2) return false;
+            off += 2 + 16 * le(p + off);
+            if (n != off && n != off + 4) return false;
+        }
+    }
     a->rsn = true;
     return true;
 }
@@ -22,6 +52,7 @@ bool parse_wifi(wifi_obs_t *a, const uint8_t *p, size_t n)
     if (n < 10 || (p[0] & 3)) return false;
     a->type = (p[0] >> 2) & 3;
     unsigned t = a->subtype = p[0] >> 4;
+    a->retry = !!(p[1] & 8);
     unsigned ds = p[1] & 3;
     if (a->type == 3) return false;
     if (a->type == 1) {
@@ -29,7 +60,11 @@ bool parse_wifi(wifi_obs_t *a, const uint8_t *p, size_t n)
         a->has_dst = true;
         if (t == 12 || t == 13) return true;
         if (n < 16) return false;
-        if (t != 7) {
+        if (t == 10 || t == 14 || t == 15) {
+            memcpy(a->bssid, p + (t == 10 ? 4 : 10), 6);
+            a->has_bssid = true;
+        }
+        if (t != 7 && t != 14 && t != 15) {
             memcpy(a->src, p + 10, 6);
             a->has_src = true;
         }
@@ -83,7 +118,7 @@ bool parse_wifi(wifi_obs_t *a, const uint8_t *p, size_t n)
     p += off;
     n -= off;
     while (n) {
-        if (n < 2 || p[1] > n - 2) return false;
+        if (n < 2 || p[1] > n - 2) return a->truncated;
         unsigned tag = *p, len = p[1];
         p += 2;
         n -= 2;
@@ -111,10 +146,66 @@ bool parse_wifi(wifi_obs_t *a, const uint8_t *p, size_t n)
             if (len < 3) return false;
             memcpy(a->country, p, 3);
             break;
+        case 3:
+            if (len == 1) a->primary = p[0];
+            break;
+        case 11:
+            if (len == 5) {
+                a->has_load = true;
+                a->stations = le(p);
+                a->utilization = p[2];
+                a->admission = le(p + 3);
+            }
+            break;
+        case 45:
+            if (len == 26) {
+                a->ht = true;
+                a->cap40 = !!(p[0] & 2);
+            }
+            break;
+        case 61:
+            if (len == 22) {
+                a->ht_op = true;
+                a->primary = p[0];
+                if (!a->vht_op) a->width_mhz = (p[1] & 4) ? 40 : 20;
+            }
+            break;
+        case 71:
+            if (len >= 1 && p[0] <= 8) a->multiple_bssid = p[0];
+            break;
+        case 191:
+            if (len == 12) {
+                a->vht = a->cap80 = true;
+                unsigned v = (p[0] >> 2) & 3;
+                a->cap160 = v == 1 || v == 2;
+            }
+            break;
+        case 192:
+            if (len == 5 && p[0] <= 3) {
+                a->vht_op = true;
+                a->center0 = p[1];
+                a->center1 = p[2];
+                if (p[0])
+                    a->width_mhz = p[0] == 2   ? 160
+                                   : p[0] == 1 ? (!p[2]                                    ? 80
+                                                  : (p[1] + 8 == p[2] || p[2] + 8 == p[1]) ? 160
+                                                                                           : 0)
+                                               : 0;
+            }
+            break;
+        case 255:
+            if (len >= 22 && p[0] == 35) {
+                a->he = true;
+                a->cap80 |= !!(p[7] & 4);
+                a->cap160 |= !!(p[7] & 8);
+            }
+            if (len >= 7 && p[0] == 36) a->he_op = true;
+            break;
         case 48:
             if (!rsn(a, p, len)) return false;
             break;
         case 221:
+            if (len >= 6 && suite(p) == 0x0050f201 && le(p + 4) == 1) a->wpa = true;
             if (!a->vendor_len) {
                 a->vendor_len = len > 16 ? 16 : len;
                 memcpy(a->vendor, p, a->vendor_len);
@@ -190,7 +281,12 @@ bool parse_ble(ble_obs_t *a, const uint8_t *p, size_t n)
             unsigned size = t == 0x16 ? 2 : t == 0x20 ? 4 : 16;
             if (k < size) return false;
             uuid(a, p, size);
-            a->service_len = copy_ad(a, a->service, p, k);
+            if (!a->service_count) a->service_len = copy_ad(a, a->service, p, k);
+            if (a->service_count < 4) {
+                unsigned j = a->service_count++;
+                a->service_sizes[j] = copy_ad(a, a->services[j], p, k);
+            } else
+                a->truncated = true;
         }
         p += k;
     }

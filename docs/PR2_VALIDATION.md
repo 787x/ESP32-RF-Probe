@@ -1,5 +1,90 @@
 # PR2 验证记录
 
+## Schema v4 修订验证（2026-12-15）
+
+本节对应 ac2eefc 之后的修订。下方原始 Schema v3 记录和原文件均保留。新增日志与 SHA-256 放在 [v4 证据目录](evidence/pr2/v4/)。C5 仍为 COM6，ESP-IDF v5.5.4，100 Hz，固件版本字段仍为 0.2.0。用应用 SHA-256、Schema 和日志区分版本。仅更新已核对的 ota_0 应用，沿用原分区、引导器和 otadata。测试只写 probe_test 命名空间，不擦除正式快照或 history。
+
+### 构建
+
+沿用下文正式和测试构建命令，另在禁用 CSI 的独立 sdkconfig 和长测目录构建。四个目录都执行 idf.py size 和 python tests/check_layout.py，全部通过。
+
+| 目录 | size 字节 | bin 字节 | 4 MiB 槽余量 |
+|---|---:|---:|---:|
+| build-pr2 | 1315366 | 1315472 | 2878832 |
+| build-pr2-test | 1386536 | 1386640 | 2807664 |
+| build-pr2-no-csi | 1384894 | 1385008 | 2809296 |
+| build-pr2-soak | 1386538 | 1386640 | 2807664 |
+
+正式镜像比上一版增加 18,336 字节，测试镜像增加 38,416 字节。主要变化是监管表、解析、统计、控制、订阅逻辑及板上测试。主机在 MSVC 14.51 x64 Developer Shell 下执行以下检查。复现时把证据目录中的日志替换成自己的串口文件。
+
+```sh
+python tests/check_parsers.py
+python tests/regulatory.py
+python tests/check_verdicts.py docs/evidence/pr2/v4/test.log
+python tests/check_monitor.py docs/evidence/pr2/v4/test.log --expect beacon24 --expect beacon5 --expect csi --expect csi-filter --expect ble --expect ext --peer docs/evidence/pr2/v4/peer.log
+python tests/check_monitor.py docs/evidence/pr2/v4/soak.log --soak --expect beacon24 --expect beacon5 --expect csi --expect ble
+python tests/check_monitor.py docs/evidence/pr2/v4/no-csi.log --expect beacon24 --expect beacon5 --expect ble
+```
+
+- ASan 对三个解析器各运行 100,000 个精确长度输入，包含逐字节截断、多 Service Data、HT/VHT/HE IE 与传统速率估算断言，通过。重新生成监管表与仓库版本一致。
+- 判定脚本负对照通过。将六类观测分别置零，未要求的信号源显示 BLOCKED，显式要求则失败。四个故障样本覆盖关键统计丢失、信道缺测、驱动错误和测试失败。临时副本只用于验证脚本。
+- C5 在 MANUAL 启动中进行合成输入和驱动替身测试。10000 次仲裁、提前退出、启动失败、停止失败保留所有权、4 秒超时和迟到完成隔离、恢复旧计划及恢复失败均通过。故障注入中的 ESP_FAIL 属预期。跨队列先入新帧、后入旧 ED 和丢包通知，核对两个窗口的逐项计数与过滤前活动，实际监听时间相加严格为 1200000 μs。另覆盖读者预算、溢出策略、隐私清理、BLE 分片、v1–v3 兼容与预设。软件重启后才开始真实测量。
+- 旧版故障注入、时区、启动模式和 RF Gate 回归通过。配置各字段最大长度之和为 3704 字节，NVS 另实写并读回含 NUL 的 3951 字节越界样本，验证拒绝加载且不覆盖。该容量验证与真实掉电原子性试验不同。
+- 正式 ELF 的 nm 检查显示接收入口 4080227a、ED 入口 4080233a、send_short 408021ee、入队 40811212、时间源 408002e8、释放包装 40815d10 和释放实现 4081624a 均在内部 RAM，ingress 在 408268fc。ISR 队列使用内部 RAM，任务队列才使用 PSRAM。实际 Flash 擦写与连续 MAC RX 并发压力未运行。
+
+### 双板 BLE
+
+S3 COM3 重新读取 [0, 0x90000) 共 589824 字节作为独立备份。用 tests/s3 的 sdkconfig.defaults 和 extended.defaults 构建，使用 tests/peer 的 PEER_EXTENDED 选项接收。烧录仅限已备份的 S3 范围和 C5 应用槽。测试后恢复本次 S3 备份并通过 esptool verify_flash 摘要比对。原镜像只留本地。此项在最后调整独占 Wi-Fi 续约、采样窗口输出与补充测试前执行，BLE 驱动和重组器此后未改变。
+
+```powershell
+idf.py -C tests/s3 -B "$PWD/build-s3-ext" -DSDKCONFIG="$PWD/build-s3-ext/sdkconfig" "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;extended.defaults" build
+idf.py -C tests/peer -B "$PWD/build-peer" -DSDKCONFIG="$PWD/build-peer/sdkconfig" -DPEER_EXTENDED=ON build
+```
+
+| 条件 | 目标广播 | 目标响应 |
+|---|---:|---:|
+| 被动 FFF0 / FFFF | 35 | 0 |
+| 主动 FFF0 / FFFF | 31 | 24 |
+| 主动错误 UUID | 0 | 0 |
+| 主动错误厂商 | 0 | 0 |
+| 返回被动 | 34 | 0 |
+
+另一个实例每 200 ms 发 SID 3、268 字节的 1M 扩展广播，第 260 字节起含完整名称字段。C5 在 4.5 秒内收到 10 条满足 UUID、SID、长度和末尾名称检查的完整广播，统计 20 个非终结报告，重组损失 0。未验证 Coded PHY 的独立信号源。
+
+### 射频环境和限制
+
+真实监测使用世界区域 01（配置 00），Wi-Fi 仅管理帧，信道 1、6、11、36、40、44、48 各 170 ms，CSI 摘要 10 Hz，BLE 扩展被动 500 ms，802.15.4 RX 100 ms 和 ED 1024 μs 各走 11、15、20、25。轮询目标与统计周期均设为 2 秒。地址隐藏。快读者 96 条，慢读者 16 条且故意不消费。随后暂停、重配、权重与自动选台、恢复、停止，并分别测试 DFS、独占固定信道与掩码切换。
+
+短测的第 10 秒快照包含 164 / 7 条双频 Beacon、111 条 BLE、14 条 CSI 发布及 20 条 ED。独占信道 11 时 CSI 只允许信道 1，实际增加过滤且没有新发布。DFS 52、56、60、64 设置、读回和混杂启动均成功，短测没有收到 DFS 帧。一次较早的无 CSI 调试捕获在信道 60 看到两个入口帧，缺少受控 AP，不能证明每个 DFS 信道的解码能力。世界区域排除 100–144，未更改国家绕过限制。独立 AP 扫描未实现。
+
+802.15.4 实际 MAC RX 仍为 BLOCKED。S3 不具备对应射频。复测需独立节点在 11、15、20、25 中选一信道，以已知 PAN、源地址和帧计数发送正常测试流量。比较匹配与不匹配过滤、RSSI/LQI、丢包和 release_errors，持续接收超过驱动缓冲池容量后确认仍可收包。运行检查时加 --require-mac。无空口抓包仪确认自动 ACK，当前依据是 SDK 混杂实现与状态回读。ED 样本不能替代 MAC RX 测试。
+
+### 最终综合长测
+
+[原始串口日志](evidence/pr2/v4/soak.log) 的无线阶段 1810 秒，检查点 RUN_ID 为 5d08024ecd4adcf3。首轮开发中发现配置对象扩展导致测试栈保护故障，已把测试快照、文本缓冲和计数表移至 PSRAM。一次中途结束的调试运行未计入结果。修正固定信道续约和空窗后，从头执行本轮，检查脚本通过。
+
+| 第 1800 秒快照 | 窗口启动 | 已观测时间 μs | 驱动报告 | 入口丢弃 |
+|---|---:|---:|---:|---:|
+| Wi-Fi | 5040 | 890523080 | 44162 | 1 |
+| BLE | 901 | 455166512 | 34471 | 0 |
+| MAC RX | 3600 | 390418143 | 0 | 0 |
+| ED | 3600 | 4062527 | 3600 | 0 |
+
+此快照中双频 Beacon 为 36339 / 1238，BLE 发布 19036（含扩展 502），CSI 有效 21800、无效 0、过滤 36、限频 19000、发布 2764。统计 900 窗，四项启动和停止错误、超时均为 0。stale=80 是隔离的过期或非当前通道回调，unassigned=0。普通、短帧和 CSI 入口采样峰值 24 / 1 / 1。快读者峰值 59 / 96，丢弃 0。故意不消费的慢读者丢弃 179484。没有异常重启、死锁或持续内存下降迹象。测试设计中的软件重启发生在测量前。
+
+结束时已收到的信道记录如下，时间取微秒累计值。汇总不包含暂停后尚未读取的尾窗。ED 每个信道 905 样本。后续独立 DFS 验证中信道 60 收到两个入口帧，52、56、64 为零，四者调谐成功。固定信道 11 验证连续监听期间切换次数不变，CSI 累计过滤增加至 157。
+
+| Wi-Fi 信道 | 1 | 6 | 11 | 36 | 40 | 44 | 48 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| listen_us | 127499472 | 128108916 | 128172864 | 126803031 | 127964281 | 128465391 | 128454829 |
+| frames | 15068 | 4629 | 22095 | 2446 | 24 | 39 | 49 |
+
+内部堆历史最低从旧长测 35360 B 增至 58284 B，增加 22924 B。内部最大连续块采样最低 40960 B。PSRAM 空闲量从 8167244 B 降至 7079340 B，最大连续块 7077888 B。池 1081640 B，读者数据区 171136 B。解析与调度任务剩余栈最低分别为 4576 / 4480 B。比较包含测试程序本身的内存变化，不能据此保证后续网络栈和存储同时运行时的余量。
+
+无 CSI 固件运行至 POWER_CYCLE_REQUIRED（d89f5174bba2f03a）。等待期间未检测到 USB 断开，无匹配上电日志，本轮物理冷启动为 NOT RUN。随后仅写回 C5 的 ota_0 正式应用，esptool 哈希校验通过。[正式启动日志](evidence/pr2/v4/production.log) 显示 Schema 4、mode=0、state=1、phase=0、owner=0。此复位不计为断电验证。[原始日志及本地构建镜像 SHA-256](evidence/pr2/v4/SHA256SUMS)。
+
+## 原始 Schema v3 验证归档
+
 ## 环境及可复现命令
 
 2026-12-15，Windows PowerShell，riscv32-esp-elf-gcc 14.2.0（esp-14.2.0_20260121），ESP-IDF v5.5.4，esp32c5，固件 0.2.0。COM6 原生 USB Serial/JTAG。esptool 4.14.0 识别 ESP32-C5HR8 v1.2、48 MHz 晶振、16 MiB 外置 Flash 和 8 MiB 封装 PSRAM。模组丝印、PCB 版本、天线接线和辐射性能未独立核实。

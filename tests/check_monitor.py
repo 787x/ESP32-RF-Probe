@@ -9,6 +9,10 @@ parser = ArgumentParser()
 parser.add_argument("capture", type=Path)
 parser.add_argument("--soak", action="store_true")
 parser.add_argument("--require-mac", action="store_true", help="require a separate 802.15.4 transmitter")
+parser.add_argument("--expect", action="append", default=[],
+                    choices=("beacon24", "beacon5", "ble", "ext", "csi", "mac", "dfs", "csi-filter"),
+                    help="repeat for each controlled source, missing observation fails the run")
+parser.add_argument("--peer", type=Path, help="additional controlled S3 receiver capture")
 args = parser.parse_args()
 log = args.capture.read_bytes().decode(errors="replace")
 
@@ -47,8 +51,54 @@ for key in ("heap", "psram"):
     print(f"{key}: first={values[0]} min={min(values)} last={values[-1]}")
 last = rows[-1]
 require(last["stats"] and last["ed"], "no statistics or energy samples")
-for key in ("beacon24", "beacon5", "ble", "ext", "csi", "mac"):
-    print(f"{key}: {last[key] or 'NOT OBSERVED'}")
+print(f"PASS exclusive scheduling: {duration} s, slow reader drops={end[2]}")
+expected = set(args.expect)
 if args.require_mac:
-    require(last["mac"], "external 802.15.4 frame missing")
-print(f"PASS scheduler and pipeline: {duration} s, slow reader drops={end[2]}")
+    expected.add("mac")
+seen = {k: last[k] for k in ("beacon24", "beacon5", "ble", "ext", "csi", "mac")}
+seen["dfs"] = sum(map(int, re.findall(r"DFS ch=\d+ state=5 err=0 tuned=[1-9]\d* frames=(\d+)", log)))
+filtered = re.search(r"fixed ch=\d+ CSI filtered=(\d+)", log)
+seen["csi-filter"] = int(filtered[1]) if filtered else 0
+if "schema=4 " in log:
+    require("PASS scheduler faults, timeout, cancellation, late completion and rollback" in log,
+            "missing isolated failure tests")
+    require("PASS survey intervals, rates, IE suites" in log, "missing deterministic statistics tests")
+    require("PASS synthetic queue overflow" in log, "missing pipeline tests")
+    mem = [dict((k, int(v)) for k, v in re.findall(r"(\w+)=(\d+)", line))
+           for line in log.splitlines() if "pr2: mem min=" in line]
+    require(len(mem) == len(rows), "missing memory samples")
+    for k in ("min", "largest", "psmin", "pslargest", "parser", "radio"):
+        values = [r[k] for r in mem]
+        require(min(values) > 0, f"invalid resource measurements: {k}")
+        print(f"{k}: min={min(values)} last={values[-1]}")
+    seen["csi"] = mem[-1]["published"]
+    require(seen["csi"] <= last["csi"], "CSI published exceeds valid reports")
+    measured = {(int(i), int(ch)) for i, ch in re.findall(
+        r"measured id=(\d+) ch=(\d+) listen=[1-9]\d* observations=", log)}
+    required = {(1, ch) for ch in (1, 6, 11, 36, 40, 44, 48)} | {(2, 0)}
+    required |= {(i, ch) for i in (3, 4) for ch in (11, 15, 20, 25)}
+    require(required <= measured, f"missing measured intervals: {required - measured}")
+    require("stats_lost=0 channel_lost=0" in log, "fast consumer lost statistics")
+    print("PASS measured intervals and deterministic survey checks")
+if args.peer:
+    peer = args.peer.read_bytes().decode(errors="replace")
+    require("peer: PASS passive / active / UUID / manufacturer / passive" in peer
+            and "abort()" not in peer and "Guru Meditation" not in peer, "incomplete S3 test")
+    groups = re.findall(r"active=(\d) uuid=(\w+) manufacturer=(\w+) adv=(\d+) rsp=(\d+) bad=(\d+) filtered=(\d+)", peer)
+    require(len(groups) == 5, "missing peer groups")
+    for index, (active, uuid, company, adv, rsp, bad, count) in enumerate(groups):
+        positive = index in (0, 1, 4)
+        require(int(active) == (index in (1, 2, 3)) and (uuid, company) ==
+                ("FFF1" if index == 2 else "FFF0", "FFFE" if index == 3 else "FFFF"), "peer identity")
+        require(int(bad) == 0 and (int(adv) >= 2 if positive else not int(adv) and int(count) > 0)
+                and (int(rsp) >= 2 if index == 1 else not int(rsp)), "BLE response or filter mismatch")
+    print("PASS controlled S3 passive, active and negative filter groups")
+    ext = re.search(r"ext complete=(\d+) fragments=(\d+) losses=(\d+)", peer)
+    if ext:
+        require(int(ext[1]) >= 2, "missing complete extended reports")
+        print(f"PASS controlled extended payload, complete={ext[1]}, fragments={ext[2]}, losses={ext[3]}")
+        seen["ext"] += int(ext[1])
+for key, count in seen.items():
+    missing = "NOT RUN (CSI disabled)" if key.startswith("csi") and "PASS CSI CAP_NO_BUILD" in log else "BLOCKED (no observation)"
+    print(f"{key}: {str(count) + ' observed' if count else missing}")
+require(all(seen[k] for k in expected), f"missing required observations: {sorted(k for k in expected if not seen[k])}")

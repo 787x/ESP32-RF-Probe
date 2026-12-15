@@ -51,7 +51,7 @@ COM6 是本次实测端口，请按实际连接替换。使用原生 USB Serial/
 状态值依次为 INITIALIZING=0、STANDBY=1、MANUAL_IDLE=2、MODE_UNAVAILABLE=3、DEGRADED=4、MONITOR_READY=5。硬件或配置错误时保留错误码和诊断，不自动擦除损坏或高版本 NVS。
 
 - probe_get 复制完整快照，调用者修改副本后用 probe_validate 和 probe_save。保存使用互斥锁和一个 NVS 字符串 probe/snapshot，先验证，提交成功再替换内存快照。并发完整写入以最后一次成功为准。probe_load 重新读取，probe_restore 写回默认值。启动策略、日志等级、时区和健康周期在下次重启统一生效。配置读取和 RF Gate 查询立即使用最新提交值。
-- probe_export / probe_import 使用 NUL 结尾、LF 分行的 key=value 文本，最大 3072 字节含终止符。导入是整份替换，缺失可选字段回到默认值。version 必填，v1 不含 system.health_s，先补 v2 默认值，再与 v2 一起迁移到 v3，下次保存落盘。拒绝未知键、重复键和未知版本。数值为无符号十进制，开关用 0 或 1。仅导出 config.c 字段表列出的非敏感信息。probe_encode / probe_decode 可离线校验。
+- probe_export / probe_import 使用 NUL 结尾、LF 分行的 key=value 文本，最大 3950 字节含终止符。导入是整份替换，缺失可选字段回到默认值。version 必填，v1 不含 system.health_s，先补 v2 默认值，再与 v2、v3 一起迁移到 v4，下次保存落盘。拒绝未知键、重复键和未知版本。数值为无符号十进制，开关用 0 或 1。仅导出 config.c 字段表列出的非敏感信息。probe_encode / probe_decode 可离线校验。
 - system.name 为 1–32 字节。日志等级 0–4，默认 3。健康周期 5–3600 秒，默认 60。无线参数已开放，scheduler.task_count 仍为预留参数。各组默认值和范围见 probe_defaults 与 fields，FUTURE 和 FLAG 仅接受默认值，合法但未实现的变更返回 ESP_ERR_NOT_SUPPORTED。
 - beacon_test.enabled 固定关闭，auto_start 默认 0，rf_gate 默认 1。probe_gate_required 查询是否还需本次确认，probe_gate_confirm 只在 RAM 标记确认。关闭 Gate 跨重启保留，无额外解锁。count 为 0–2，每个 profiles[0] 或 profiles[1] 独立保存 ssid（1–32 字节）和 country_ie（三字节国家与环境前缀，如 JP 加空格、CNI、USO）。不含信道三元组，完整帧留到 PR5。此字段不写入设备监管区域。
 - probe_subscribe 在主任务分发前注册，最多 6 个监听器。任务上下文调用 probe_publish，16 项队列满时返回 ESP_ERR_TIMEOUT 并累计丢弃数。主任务 probe_dispatch 同步调用监听器，监听器应快速返回。配置已提交后通知失败不撤销提交。probe_record_meta_t 是内存元数据，不直接用作磁盘布局。
@@ -59,7 +59,7 @@ COM6 是本次实测端口，请按实际连接替换。使用原生 USB Serial/
 最小导入示例（恢复其余默认值）：
 
 ```ini
-version=3
+version=4
 system.name=lab-c5
 system.mode=2
 system.timezone=CST-8
@@ -67,13 +67,17 @@ system.timezone=CST-8
 
 ### 启动监测
 
+新设备的统计窗口为 30 秒，已有快照保留原值。用 `probe_preset(BALANCED, &c)` 生成一份完整的可编辑默认快照，也可选 WIFI_5GHZ、WIFI_DEEP、BLE_FOCUS、IEEE_FOCUS 或 LOW_DATA。预设不会自动保存、启动或继承旧的系统设置。需要保留已有配置时，先读现有快照，再只替换目标监测组。
+
+`monitor_preview` 可以在待命时校验选台，`monitor_channel` 查询已提交计划和实际调谐结果。用 `monitor_subscribe_ex` 选择 OBS_CHANNEL 和 OBS_STATS，可按实际监听时间比较不同信道。缺测、队列丢失和成功监听但未收到帧分别表示。传统 PHY 空口估算、AP 声明的 BSS Load 和 802.15.4 ED 各自独立，均不能代替物理 CCA 测量。
+
 用 probe_get 读取配置副本，设置 wifi_monitor.enabled、band24、band5 和 management 为 1，按需启用 ble_monitor.enabled、ieee802154.enabled 和对应的 receive_enabled 或 energy。调用 monitor_apply 保存整份快照。monitor_init 后可先 monitor_subscribe 再 monitor_start(MON_ALL)。需要重启后自动运行时保存 system.mode=1。空信道列表使用默认选台策略，BLE 默认被动，CSI 默认关闭。当前通过固件内 C API 配置，完整示例见架构文档。
 
 ## 区域、Country IE 与时区
 
 `region.country` 默认 `00`（未指定），也接受全部 249 个正式分配的 ISO 3166-1 alpha-2 大写 ASCII 码。Schema 的 `choices` 包含默认值和完整国家码表。列表依据 [ISO 国家码数据集](https://github.com/datasets/country-list) 整理，可与 [IBAN 国家码表](https://www.iban.com/country-codes) 交叉核对。更新时只需维护 config.c 的 countries 和对应数量检查。
 
-每个使用中的配置文件独立设置 `country_ie`。Schema 的 `format="country-ie"`、`min=max=3` 表示固定三个 ASCII 数据字节，不计末尾 NUL。`choices=NULL` 表示由客户端组合两个选择器，避免枚举全部组合。前两字节复用 `region.country` 的 `choices` 并排除 `00`，第三字节为空格（不指定）、`I`（室内）或 `O`（室外）。例如 `GBI`、`AUO` 和 `DE `。最后一个示例末尾的 ASCII 空格必须保留，编辑器或客户端不要 trim。未使用的槽位保持空字符串。修改设备区域或任一配置文件不会联动其他字段。设备区域是用户偏好，Country IE 是测试帧数据。实际信道、频段及发射权限还要由硬件、驱动与适用法规决定。启用 Wi-Fi 后仅接受 v5.5.4 驱动支持的国家码。00 映射为 SDK 世界安全区域 01，额外限制候选集为 1–11 和 36、40、44、48，并继续执行驱动检查。
+每个使用中的配置文件独立设置 `country_ie`。Schema 的 `format="country-ie"`、`min=max=3` 表示固定三个 ASCII 数据字节，不计末尾 NUL。`choices=NULL` 表示由客户端组合两个选择器，避免枚举全部组合。前两字节复用 `region.country` 的 `choices` 并排除 `00`，第三字节为空格（不指定）、`I`（室内）或 `O`（室外）。例如 `GBI`、`AUO` 和 `DE `。最后一个示例末尾的 ASCII 空格必须保留，编辑器或客户端不要 trim。未使用的槽位保持空字符串。修改设备区域或任一配置文件不会联动其他字段。设备区域是用户偏好，Country IE 是测试帧数据。实际信道、频段及发射权限还要由硬件、驱动与适用法规决定。启用 Wi-Fi 后仅接受 v5.5.4 驱动支持的国家码。00 映射为 SDK 世界安全区域 01，默认选取 1–11 和 36、40、44、48。显式开启 wifi_monitor.dfs 后可尝试 52、56、60、64。所有候选均要通过驱动检查。
 
 `system.timezone` 是 4–63 字节的 POSIX TZ 文本，64 字节缓冲区包含 NUL。Schema 的 `choices` 为空，`format` 为 `posix-tz`。保存后下次启动应用。偏移量表示从本地时间换算到 UTC 要加的时间，符号与常见 UTC 偏移相反。
 
@@ -84,7 +88,7 @@ system.timezone=CST-8
 | `MST7` | 全年 UTC−7 |
 | `EST5EDT,M3.2.0/2,M11.1.0/2` | 冬季 UTC−5，夏季 UTC−4，3 月第二个星期日和 11 月第一个星期日当地 02 时切换 |
 
-按本工具链的 [Newlib tzset 实现](https://github.com/espressif/newlib-esp32/blob/9a0d3915/newlib/libc/time/tzset_r.c) 校验标准名和偏移，可追加夏令时名、可选偏移及一对逗号分隔的切换规则。名称限 3–10 个 ASCII 字母，尖括号内还可含数字和正负号。偏移可带正负号，时、分、秒范围分别为 0–24、0–59、0–59。规则支持 `Mm.w.d`（月 1–12、周 1–5、星期 0–6）、`J1` 至 `J365`（忽略闰日）或 0–365（含闰日），可附无符号的 `/时:分:秒`，小时 0–167（最多三位），分钟和秒各 0–59，分秒可省略。切换时间从规则日期的当地午夜算起，例如 `M3.2.0/25` 表示 3 月第二个星期日次日 01:00。UTC 偏移的小时仍限 0–24。指定夏令时名但省略两条规则时沿用 Newlib 默认切换日期。不支持 IANA 地名。v3 兼容既有时区值，无须重置 NVS。
+按本工具链的 [Newlib tzset 实现](https://github.com/espressif/newlib-esp32/blob/9a0d3915/newlib/libc/time/tzset_r.c) 校验标准名和偏移，可追加夏令时名、可选偏移及一对逗号分隔的切换规则。名称限 3–10 个 ASCII 字母，尖括号内还可含数字和正负号。偏移可带正负号，时、分、秒范围分别为 0–24、0–59、0–59。规则支持 `Mm.w.d`（月 1–12、周 1–5、星期 0–6）、`J1` 至 `J365`（忽略闰日）或 0–365（含闰日），可附无符号的 `/时:分:秒`，小时 0–167（最多三位），分钟和秒各 0–59，分秒可省略。切换时间从规则日期的当地午夜算起，例如 `M3.2.0/25` 表示 3 月第二个星期日次日 01:00。UTC 偏移的小时仍限 0–24。指定夏令时名但省略两条规则时沿用 Newlib 默认切换日期。不支持 IANA 地名。v4 兼容既有时区值，无须重置 NVS。
 
 ## Schema、启动诊断与恢复
 
@@ -112,6 +116,8 @@ system.timezone=CST-8
 ESP-IDF v5.5.4 的 `nvs_set_str()` 在调用期间执行底层 `writeItem()`。有效句柄上的 `nvs_commit()` 当前为空操作，不提供撤销能力。
 
 ## 实机回归
+
+可在配置好编译器和 ASan 的主机运行 `python tests/check_parsers.py`。在 C5 上使用 `python tests/check_monitor.py capture.log --expect beacon24 --expect beacon5 --expect ble --expect csi` 检查预期信号源。长测加 `--soak`，双板测试加 `--peer peer.log`。只有具备独立 802.15.4 发射源时才加 `--require-mac`。缺少观测会单独标记，要求必达的项目为零时脚本失败。
 
 ```sh
 idf.py -B build-pr2-test -DSDKCONFIG=build-pr2-test/sdkconfig -DPROBE_TEST=ON -DPROBE_SOAK=OFF build

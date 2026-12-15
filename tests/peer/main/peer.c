@@ -51,6 +51,30 @@ void app_main(void)
     window(true,"FFF1","FFFF",false);
     window(true,"FFF0","FFFE",false);
     window(false,"FFF0","FFFF",true);
+#ifdef PEER_EXTENDED
+    probe_config_t c=probe_defaults();
+    c.ble_monitor.enabled=c.ble_monitor.extended_scan=1;
+    c.ble_monitor.deduplicate=0;
+    c.ble_monitor.window_ms=c.ble_monitor.interval_ms=80;
+    c.ble_monitor.scan_duration_ms=c.scheduler.slice_ms=5000;
+    c.privacy.address=2;
+    strcpy(c.ble_monitor.uuids,"FFF1");
+    ESP_ERROR_CHECK(monitor_start_locked(&c,MON_BLE));
+    unsigned complete=0;
+    int64_t end=esp_timer_get_time()+4500000;
+    while(esp_timer_get_time()<end){
+        while(!monitor_read(reader,&e)){
+            if(e.meta.type==OBS_BLE&&e.ble.extended&&e.ble.sid==3&&e.length==268&&e.ble.complete_name&&
+                e.ble.name_len==7&&!memcmp(e.ble.name,"S3-EXT4",7))complete++;
+        }
+        vTaskDelay(1);
+    }
+    ESP_ERROR_CHECK(monitor_stop());
+    monitor_status_t s;
+    ESP_ERROR_CHECK(monitor_status(&s));
+    ESP_LOGI("peer","ext complete=%u fragments=%lu losses=%lu",complete,s.counts[RF_BLE].fragments,s.fragment_losses);
+    ESP_ERROR_CHECK(complete>=2?ESP_OK:ESP_FAIL);
+#endif
     ESP_ERROR_CHECK(monitor_unsubscribe(reader));
     ESP_LOGI("peer","PASS passive / active / UUID / manufacturer / passive");
 }

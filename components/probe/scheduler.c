@@ -1,12 +1,13 @@
 #include "monitor_internal.h"
 #include "radio.h"
+#include "esp_random.h"
 #include "filters.h"
 #include "freertos/semphr.h"
 #include <string.h>
 
 typedef struct {
-    uint8_t channels[32];
-    unsigned count, index, duration, remaining, weight;
+    uint8_t channels[MAX_CHANNELS];
+    unsigned attempts, count, index, duration, remaining, weight;
     int64_t period, due, waiting;
 } scan_t;
 typedef struct {
@@ -19,16 +20,63 @@ static struct {
     plan_t plan;
     radio_t radio;
     int64_t deadline, paused_at;
-    bool running, paused, cancelling;
+    bool running, paused, cancelling, failed, early;
+    uint64_t before;
 } worker;
 static monitor_status_t snapshot;
 static int64_t transition_start;
 static SemaphoreHandle_t view, clients, done;
 static QueueHandle_t commands;
+static TaskHandle_t task;
+static monitor_command_t history[8];
+static uint32_t serial;
+static bool committing;
+static monitor_command_t *current(void)
+{
+    return &history[serial % 8];
+}
+static bool busy(void)
+{
+    return current()->state >= CMD_PENDING && current()->state <= CMD_CANCEL_REQUESTED;
+}
+static bool accept(void)
+{
+    xSemaphoreTake(view, portMAX_DELAY);
+    bool ok = current()->state != CMD_CANCEL_REQUESTED;
+    committing = ok;
+    xSemaphoreGive(view);
+    return ok;
+}
+esp_err_t monitor_command(uint32_t id, monitor_command_t *out)
+{
+    if (!view || !out) return ESP_ERR_INVALID_ARG;
+    xSemaphoreTake(view, portMAX_DELAY);
+    if (!id) id = serial;
+    *out = history[id % 8];
+    xSemaphoreGive(view);
+    return id && out->id == id ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+esp_err_t monitor_cancel(uint32_t id)
+{
+    if (!view) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(view, portMAX_DELAY);
+    bool ok = id == serial && busy() && !committing;
+    if (ok) current()->state = CMD_CANCEL_REQUESTED;
+    xSemaphoreGive(view);
+    return ok ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+static void shuffle(scan_t *w)
+{
+    for (unsigned i = w->count; i > 1; i--) {
+        unsigned k = esp_random() % i;
+        unsigned tmp = w->channels[i - 1];
+        w->channels[i - 1] = w->channels[k];
+        w->channels[k] = tmp;
+    }
+}
 static struct {
     probe_config_t config;
     unsigned mask;
-    esp_err_t result;
 } request;
 static atomic_bool initialized, initializing;
 
@@ -46,7 +94,8 @@ static esp_err_t prepare(plan_t *p, const probe_config_t *c, unsigned mask)
 {
     *p = (plan_t){.mask = mask, .config = *c};
     const typeof(c->ieee802154) *m = &c->ieee802154;
-    scan_t *w = &p->scans[RF_WIFI], *b = &p->scans[RF_BLE], *a = &p->scans[RF_154], *e = &p->scans[RF_ED];
+    scan_t *w = &p->scans[RF_WIFI], *b = &p->scans[RF_BLE], *a = &p->scans[RF_154],
+           *e = &p->scans[RF_ED];
     if (!c->wifi_monitor.enabled) mask &= ~MON_WIFI;
     if (!c->ble_monitor.enabled) mask &= ~MON_BLE;
     if (!m->enabled) mask &= ~MON_154;
@@ -59,9 +108,12 @@ static esp_err_t prepare(plan_t *p, const probe_config_t *c, unsigned mask)
         s->failed_driver = failed;
         s->radio[failed].start_errors++;
         if (err == ESP_ERR_TIMEOUT) s->radio[failed].timeouts++;
+        if (err == ESP_ERR_NO_MEM) s->driver_alloc_failures++;
         ESP_LOGE("scheduler", "prepare radio=%d error=%s", failed, esp_err_to_name(err));
         return err;
     }
+    if (c->wifi_monitor.order == 1) shuffle(w);
+    TRY(pipeline_prepare(c, mask));
     b->count = !!(mask & MON_BLE);
     if (mask & MON_154) {
         a->channels[0] = m->channel;
@@ -94,7 +146,44 @@ static void phase(monitor_phase_t phase)
     s->phase = phase;
     s->mask = worker.running ? worker.plan.enabled : 0;
     s->stats_s = worker.plan.config.scheduler.stats_s;
+    if (phase == MON_IDLE && !s->stats_s) s->stats_s = 30;
     publish(s);
+}
+static void advance(rf_id_t id, int64_t now, bool failed);
+static esp_err_t release_window(bool control)
+{
+    radio_t *r = &worker.radio;
+    rf_id_t id = r->status.owner;
+    if (!id) return ESP_OK;
+    radio_metrics_t *m = &r->status.radio[id];
+    int64_t end = id == RF_ED ? ed_finished() : 0;
+    if (id == RF_ED && !end && control && r->status.phase == MON_ACTIVE) {
+        while (!end && esp_timer_get_time() < worker.deadline) {
+            vTaskDelay(1);
+            end = ed_finished();
+        }
+    }
+    if (id == RF_ED && !end && r->status.phase == MON_ACTIVE) {
+        worker.early = true;
+        m->timeouts++;
+        m->error = ESP_ERR_TIMEOUT;
+        end = -1;
+    }
+    unsigned ch = r->status.channel;
+    esp_err_t err = radio_release(r, end);
+    if (err) return err;
+    scan_t *j = &worker.plan.scans[id];
+    uint64_t elapsed = m->actual_us - worker.before;
+    if (!worker.failed) {
+        if (id == RF_ED)
+            j->remaining = end > 0 ? 0 : j->remaining;
+        else
+            j->remaining = elapsed >= j->remaining ? 0 : j->remaining - elapsed;
+    }
+    if (worker.early) pipeline_result(id, ch, m->error);
+    advance(id, esp_timer_get_time(), worker.failed || worker.early);
+    worker.failed = worker.early = false;
+    return ESP_OK;
 }
 static esp_err_t change(operation_t op)
 {
@@ -103,22 +192,24 @@ static esp_err_t change(operation_t op)
     if (op == START && worker.running) return ESP_ERR_INVALID_STATE;
     if (op == PAUSE && (!worker.running || worker.paused)) return ESP_ERR_INVALID_STATE;
     if (op == RESUME && (!worker.running || !worker.paused)) return ESP_ERR_INVALID_STATE;
-    if (op == STOP)
+    if (op == STOP) {
+        if (!accept()) return ESP_ERR_TIMEOUT;
         worker.cancelling = true;
-    else if (worker.cancelling)
+    } else if (worker.cancelling)
         return ESP_ERR_INVALID_STATE;
-    rf_id_t interrupted = r->status.owner;
-    int64_t left = worker.deadline - esp_timer_get_time();
-    TRY(radio_release(r, interrupted == RF_ED ? ed_finished() : 0));
+    TRY(release_window(true));
+    if (op == PAUSE || op == RESUME) {
+        if (!accept()) return ESP_ERR_TIMEOUT;
+    }
     if (op == STOP) {
         worker.cancelling = false;
+        pipeline_finish(MON_IDLE);
         worker.running = worker.paused = false;
         phase(MON_IDLE);
         return ESP_OK;
     }
     if (op == PAUSE) {
-        if (interrupted && interrupted != RF_ED && left > 0)
-            worker.plan.scans[interrupted].remaining += (unsigned)left;
+        pipeline_finish(MON_PAUSED);
         worker.paused_at = esp_timer_get_time();
         worker.paused = true;
         phase(MON_PAUSED);
@@ -131,6 +222,7 @@ static esp_err_t change(operation_t op)
             worker.plan.scans[i].waiting += gap;
         }
         worker.paused = false;
+        pipeline_begin(&worker.plan.config, worker.plan.enabled, false, false, false);
         phase(MON_READY);
         return ESP_OK;
     }
@@ -140,38 +232,46 @@ static esp_err_t change(operation_t op)
                            (request.config.ble_monitor.enabled ? MON_BLE : 0) |
                            (request.config.ieee802154.enabled ? MON_154 : 0);
         if (!worker.running || !(enabled & worker.plan.mask)) {
+            if (!accept()) return ESP_ERR_TIMEOUT;
             worker.running = worker.paused = false;
             r->status.plan_error = ESP_OK;
             r->status.failed_driver = RF_NONE;
             worker.plan.config = request.config;
-            pipeline_config(&request.config);
+            pipeline_begin(&request.config, 0, false, false, true);
+            driver_commit_plan(0);
+            pipeline_prepare(&request.config, 0);
             phase(MON_IDLE);
             return ESP_OK;
         }
     }
     r->status.failed_driver = RF_NONE;
-    plan_t next;
-    if (worker.paused) worker.paused_at = esp_timer_get_time();
+    static plan_t next;
+    r->status.restore_error = ESP_OK;
+
     esp_err_t err = prepare(&next, &request.config, op == APPLY ? worker.plan.mask : request.mask);
+    if (!err && !accept()) err = ESP_ERR_TIMEOUT;
     r->status.plan_error = err;
     if (err) {
         if (worker.running) {
             // The SDK may already have changed filter/country. Restore before resuming.
-            plan_t rollback;
-            if (prepare(&rollback, &worker.plan.config, worker.plan.mask)) {
+            r->status.restore_error = prepare(&next, &worker.plan.config, worker.plan.mask);
+            if (r->status.restore_error) {
+                pipeline_finish(MON_FAULT);
                 worker.running = false;
                 phase(MON_FAULT);
                 return err;
             }
-            worker.plan = rollback;
+            driver_commit_plan(worker.plan.enabled);
         }
         phase(worker.running ? (worker.paused ? MON_PAUSED : MON_READY) : MON_IDLE);
         return err;
     }
+    if (worker.paused) worker.paused_at = esp_timer_get_time();
     worker.plan = next;
     worker.running = true;
     r->cursor = r->credit = 0;
-    pipeline_config(&next.config);
+    pipeline_begin(&next.config, next.enabled, worker.paused, op == START, op == APPLY || op == START);
+    driver_commit_plan(next.enabled);
     phase(worker.paused ? MON_PAUSED : MON_READY);
     return ESP_OK;
 }
@@ -179,9 +279,24 @@ static void advance(rf_id_t id, int64_t now, bool failed)
 {
     scan_t *j = &worker.plan.scans[id];
     j->waiting = now;
-    if (failed) j->remaining = 0;
+    const probe_config_t *c = &worker.plan.config;
+    if (failed) {
+        radio_metrics_t *m = &worker.radio.status.radio[id];
+        if (j->attempts++ < c->scheduler.retries && j->remaining) {
+            m->retries++;
+            return;
+        }
+        m->skipped++;
+        j->remaining = 0;
+    }
+    if (!j->remaining) j->attempts = 0;
     if (!j->remaining && ++j->index == j->count) {
         j->index = 0;
+        if (id == RF_WIFI && c->wifi_monitor.order == 2) {
+            j->due = now;
+            return;
+        }
+        if (id == RF_WIFI && c->wifi_monitor.order == 1) shuffle(j);
         j->due += j->period;
         if (j->due < now) {
             worker.radio.status.radio[id].overruns++;
@@ -201,27 +316,33 @@ static TickType_t schedule(void)
         int64_t end = id == RF_ED ? ed_finished() : 0;
         bool active = s->phase == MON_ACTIVE && driver_active(id);
         if (active && !end && now < worker.deadline) return 1;
-        if (s->phase == MON_ACTIVE) {
-            if (id == RF_ED && !end) {
-                s->radio[id].timeouts++;
-                s->radio[id].error = ESP_ERR_TIMEOUT;
-                end = -1; // No ED completion timestamp, do not charge the watchdog grace period.
-            }
-            if (!active) {
-                s->radio[id].error = ESP_ERR_INVALID_STATE;
-                s->radio[id].interrupted++;
-            }
+        // With no competitor, renew the fixed reservation without toggling promiscuous RX.
+        if (active && id == RF_WIFI && c->wifi_monitor.order == 2 && worker.plan.enabled == MON_WIFI) {
+            unsigned us = wifi_dwell(c, s->channel) * 1000;
+            worker.deadline += us;
+            s->radio[id].planned_us += us;
+            pipeline_extend(s->channel, us);
+            xSemaphoreTake(view, portMAX_DELAY);
+            snapshot.radio[id].planned_us = s->radio[id].planned_us;
+            xSemaphoreGive(view);
+            return 1;
         }
-        if (radio_release(r, end)) return pdMS_TO_TICKS(100);
+        if (s->phase == MON_ACTIVE && !active) {
+            s->radio[id].error = ESP_ERR_INVALID_STATE;
+            s->radio[id].interrupted++;
+            worker.early = true;
+        }
+        if (release_window(false)) return pdMS_TO_TICKS(c->scheduler.recovery_ms);
         if (worker.cancelling) {
+            pipeline_finish(MON_IDLE);
             worker.running = worker.paused = worker.cancelling = false;
             phase(MON_IDLE);
             return portMAX_DELAY;
         }
-        advance(id, esp_timer_get_time(), false);
     }
     if (!worker.running || worker.paused) return portMAX_DELAY;
-    if (uxQueueMessagesWaiting(ingress.frames) > 18 || uxQueueMessagesWaiting(ingress.short_frames) > 12)
+    if (uxQueueMessagesWaiting(ingress.frames) >= c->scheduler.backlog ||
+        uxQueueMessagesWaiting(ingress.short_frames) > 12)
         return 1;
     bool ready[RF_COUNT] = {0};
     unsigned weights[RF_COUNT] = {0};
@@ -255,13 +376,18 @@ static TickType_t schedule(void)
         m->delayed++;
         m->timeouts++;
     }
-    if (!j->remaining) j->remaining = j->duration;
+    if (!j->remaining)
+        j->remaining = id == RF_WIFI ? wifi_dwell(c, j->channels[j->index]) * 1000 : j->duration;
     unsigned slice = c->scheduler.slice_ms * 1000;
     unsigned us = id == RF_ED || j->remaining < slice ? j->remaining : slice;
-    j->remaining -= us;
+    worker.before = m->actual_us;
+    pipeline_plan(id, j->channels[j->index], us, wait);
     esp_err_t err = radio_request(r, id, j->channels[j->index], c, us);
+    pipeline_result(id, j->channels[j->index], err);
+    worker.failed = err && s->owner;
     if (err) {
-        ESP_LOGW("scheduler", "radio=%d ch=%d start=%s", id, j->channels[j->index], esp_err_to_name(err));
+        ESP_LOGW("scheduler", "radio=%d ch=%d start=%s", id, j->channels[j->index],
+                 esp_err_to_name(err));
         if (!s->owner) advance(id, esp_timer_get_time(), true);
         return 1;
     }
@@ -274,8 +400,18 @@ static void scheduler(void *arg)
     for (;;) {
         operation_t op;
         if (xQueueReceive(commands, &op, wait)) {
-            request.result = change(op);
+            xSemaphoreTake(view, portMAX_DELAY);
+            bool cancelled = current()->state == CMD_CANCEL_REQUESTED;
+            if (!cancelled) current()->state = CMD_EXECUTING;
+            xSemaphoreGive(view);
+            esp_err_t result = cancelled ? ESP_ERR_TIMEOUT : change(op);
+            xSemaphoreTake(view, portMAX_DELAY);
+            current()->result = result;
+            current()->state =
+                current()->state == CMD_CANCEL_REQUESTED && result ? CMD_CANCELLED : CMD_FINISHED;
+            current()->finished_us = esp_timer_get_time();
             xSemaphoreGive(done);
+            xSemaphoreGive(view);
         }
         wait = schedule();
     }
@@ -292,7 +428,7 @@ esp_err_t monitor_init(void)
         if (!commands) commands = xQueueCreate(1, sizeof(operation_t));
         worker.radio.ops = &drivers;
         if (!clients || !view || !done || !commands ||
-            xTaskCreate(scheduler, "radio", 10240, NULL, 6, NULL) != pdPASS)
+            xTaskCreate(scheduler, "radio", 8192, NULL, 6, &task) != pdPASS)
             err = ESP_ERR_NO_MEM;
     }
     atomic_store(&initialized, !err);
@@ -303,12 +439,35 @@ static esp_err_t command(operation_t op, const probe_config_t *c, unsigned mask)
 {
     if (!atomic_load(&initialized)) return ESP_ERR_INVALID_STATE;
     if (c) TRY(probe_validate(c));
-    xSemaphoreTake(clients, portMAX_DELAY);
+    if (!xSemaphoreTake(clients, pdMS_TO_TICKS(100))) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(view, portMAX_DELAY);
+    if (busy()) {
+        xSemaphoreGive(view);
+        xSemaphoreGive(clients);
+        return ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreTake(done, 0);
+    if (!++serial) serial++;
+    *current() = (monitor_command_t){.id = serial,
+                                     .state = CMD_PENDING,
+                                     .submitted_us = esp_timer_get_time(),
+                                     .result = ESP_ERR_NOT_FINISHED};
+    committing = false;
     if (c) request.config = *c;
     request.mask = mask;
-    xQueueSend(commands, &op, portMAX_DELAY);
-    xSemaphoreTake(done, portMAX_DELAY);
-    esp_err_t result = request.result;
+    if (!xQueueSend(commands, &op, 0)) {
+        current()->state = CMD_FINISHED;
+        current()->result = ESP_FAIL;
+    }
+    xSemaphoreGive(view);
+    xSemaphoreTake(done, pdMS_TO_TICKS(4000));
+    xSemaphoreTake(view, portMAX_DELAY);
+    // After the commit point only local, infallible plan publication remains.
+    esp_err_t result =
+        busy() ? (committing ? (op == APPLY ? ESP_OK : ESP_ERR_NOT_FINISHED) : ESP_ERR_TIMEOUT)
+               : current()->result;
+    if (busy() && !committing) current()->state = CMD_CANCEL_REQUESTED;
+    xSemaphoreGive(view);
     xSemaphoreGive(clients);
     return result;
 }
@@ -322,15 +481,27 @@ esp_err_t monitor_commit_locked(const probe_config_t *c)
     if (!atomic_load(&initialized)) return ESP_OK;
     return c ? command(APPLY, c, 0) : monitor_stop();
 }
-esp_err_t monitor_apply(const probe_config_t *c) { return c ? probe_save(c) : ESP_ERR_INVALID_ARG; }
+esp_err_t monitor_apply(const probe_config_t *c)
+{
+    return c ? probe_save(c) : ESP_ERR_INVALID_ARG;
+}
 esp_err_t monitor_set_mask(unsigned mask)
 {
     if (mask & ~MON_ALL) return ESP_ERR_INVALID_ARG;
     return mask ? command(SELECT_MASK, NULL, mask) : monitor_stop();
 }
-esp_err_t monitor_stop(void) { return command(STOP, NULL, 0); }
-esp_err_t monitor_pause(void) { return command(PAUSE, NULL, 0); }
-esp_err_t monitor_resume(void) { return command(RESUME, NULL, 0); }
+esp_err_t monitor_stop(void)
+{
+    return command(STOP, NULL, 0);
+}
+esp_err_t monitor_pause(void)
+{
+    return command(PAUSE, NULL, 0);
+}
+esp_err_t monitor_resume(void)
+{
+    return command(RESUME, NULL, 0);
+}
 esp_err_t monitor_status(monitor_status_t *out)
 {
     if (!out) return ESP_ERR_INVALID_ARG;
@@ -338,10 +509,18 @@ esp_err_t monitor_status(monitor_status_t *out)
     if (atomic_load(&initialized)) {
         xSemaphoreTake(view, portMAX_DELAY);
         *out = snapshot;
+        if (out->phase == MON_ACTIVE && out->owner != RF_ED) {
+            int64_t elapsed = esp_timer_get_time() - out->active_since;
+            if (elapsed > 0) out->radio[out->owner].actual_us += elapsed;
+        }
+        out->command = *current();
+        out->radio_stack = uxTaskGetStackHighWaterMark(task);
         out->transition_overdue = (out->phase == MON_STARTING || out->phase == MON_STOPPING) &&
                                   esp_timer_get_time() - transition_start > 1000000;
+        out->transition_overdue |= busy() && esp_timer_get_time() - current()->submitted_us > 1000000;
         xSemaphoreGive(view);
     }
+    out->ed_quarantined = ed_pending_cancel();
     pipeline_status(out);
     return ESP_OK;
 }

@@ -9,7 +9,7 @@ typedef enum { CAP_ON, CAP_OFF, CAP_NO_HW, CAP_NO_BUILD, CAP_UNAVAILABLE } probe
 typedef enum {
     FEATURE_CONFIG, FEATURE_PSRAM, FEATURE_HEALTH, FEATURE_HEALTH_LOG, FEATURE_WIFI, FEATURE_BLE,
     FEATURE_154, FEATURE_STORAGE, FEATURE_TRANSPORT, FEATURE_BEACON, FEATURE_SCHEDULER,
-    FEATURE_WIFI_5, FEATURE_CSI, FEATURE_EXT_SCAN, FEATURE_ED, FEATURE_WIFI_24 = FEATURE_WIFI
+    FEATURE_WIFI_5, FEATURE_CSI, FEATURE_EXT_SCAN, FEATURE_ED, FEATURE_DFS, FEATURE_PROMISCUOUS, FEATURE_MANAGEMENT, FEATURE_CONTROL, FEATURE_DATA, FEATURE_AIRTIME, FEATURE_ACTIVE_AP, FEATURE_PASSIVE_AP, FEATURE_BLE_ACTIVE, FEATURE_BLE_PASSIVE, FEATURE_WIFI_24 = FEATURE_WIFI
 } probe_feature_t;
 typedef enum { INITIALIZING, STANDBY, MANUAL_IDLE, MODE_UNAVAILABLE, DEGRADED, MONITOR_READY } probe_state_t;
 typedef enum { CONFIG_SAVED, BOOT_READY, HEALTH_TICK } probe_event_t;
@@ -18,7 +18,7 @@ typedef struct {
     esp_chip_info_t chip;
     esp_reset_reason_t reset;
     uint32_t flash, psram, schema;
-    size_t internal_free, internal_min, external_free, external_min;
+    size_t internal_largest,external_largest,internal_free, internal_min, external_free, external_min;
     unsigned tasks, stack_free, queued, dropped;
     int64_t uptime_us;
     probe_mode_t mode;  // Selected at boot, or fallback when mode_valid is false.

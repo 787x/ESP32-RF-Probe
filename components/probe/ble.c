@@ -7,8 +7,14 @@
 static atomic_bool synced, extended;
 static bool initialized;
 static uint8_t own;
-static void sync_host(void) { atomic_store(&synced, true); }
-static void reset_host(int reason) { atomic_store(&synced, false); }
+static void sync_host(void)
+{
+    atomic_store(&synced, true);
+}
+static void reset_host(int reason)
+{
+    atomic_store(&synced, false);
+}
 static void host_task(void *arg)
 {
     nimble_port_run();
@@ -30,7 +36,12 @@ esp_err_t ble_prepare(void)
 }
 static int advertisement(struct ble_gap_event *event, void *arg)
 {
-    packet_t p = {.us = esp_timer_get_time(), .sid = 255, .tx = 127};
+    if (!atomic_load(&ingress.ble_epoch) || atomic_load(&ingress.ble_epoch) != (uintptr_t)arg) {
+        if (event->type == BLE_GAP_EVENT_EXT_DISC || event->type == BLE_GAP_EVENT_DISC)
+            atomic_fetch_add(&ingress.stale, 1);
+        return 0;
+    }
+    packet_t p = {.us = esp_timer_get_time(), .epoch = (uintptr_t)arg, .sid = 255, .tx = 127};
     const uint8_t *data;
     if (event->type == BLE_GAP_EVENT_EXT_DISC) {
         const struct ble_gap_ext_disc_desc *d = &event->ext_disc;
@@ -39,6 +50,8 @@ static int advertisement(struct ble_gap_event *event, void *arg)
         p.response = !!(d->props & 8);
         p.props = d->props;
         p.status = d->data_status;
+        p.primary_phy = d->prim_phy;
+        p.secondary_phy = d->sec_phy;
         p.adv_type = p.extended ? d->props : d->legacy_event_type;
         p.sid = d->sid;
         p.tx = d->tx_power;
@@ -70,8 +83,13 @@ esp_err_t ble_window(const probe_config_t *c)
                                              .window = (b->window_ms * 8 + 2) / 5,
                                              .passive = !b->active_scan};
     atomic_store(&extended, b->extended_scan);
-    int rc = ble_gap_ext_disc(own, 0, 0, b->controller_dedup, 0, 0, &params,
-                              b->extended_scan ? &params : NULL, advertisement, NULL);
+    static uintptr_t epoch;
+    if (!++epoch) epoch++;
+    atomic_store(&ingress.ble_epoch, epoch);
+    int rc =
+        ble_gap_ext_disc(own, 0, 0, b->controller_dedup, 0, 0, &params,
+                         b->extended_scan && b->coded ? &params : NULL, advertisement, (void *)epoch);
+    if (rc) atomic_store(&ingress.ble_epoch, 0);
     if (rc) ESP_LOGE("ble", "discovery rc=%d", rc);
     return rc ? ESP_FAIL : ESP_OK;
 }
@@ -81,4 +99,7 @@ esp_err_t ble_cancel(void)
     if (ble_gap_disc_active() && ble_gap_disc_cancel()) return ESP_FAIL;
     return ble_gap_disc_active() ? ESP_ERR_TIMEOUT : ESP_OK;
 }
-bool ble_active(void) { return atomic_load(&synced) && ble_gap_disc_active(); }
+bool ble_active(void)
+{
+    return atomic_load(&synced) && ble_gap_disc_active();
+}

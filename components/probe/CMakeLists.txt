@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS "config.c" "posix_tz.c" "platform.c" "manager.c"
-         "filters.c" "parse.c" "pipeline.c" "radio.c" "scheduler.c" "drivers.c" "ble.c"
+         "filters.c" "parse.c" "pipeline.c" "readers.c" "survey.c" "radio.c" "scheduler.c" "drivers.c" "ble.c"
     LDFRAGMENTS "release.lf"
     INCLUDE_DIRS "include"
     REQUIRES nvs_flash esp_psram spi_flash esp_timer esp_app_format esp_partition
