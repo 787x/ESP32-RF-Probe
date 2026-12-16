@@ -58,6 +58,63 @@ static bool compare(bool recording, probe_config_t *c, monitor_event_t *e, histo
     CHECK(windows && listen && samples && !fast.dropped);
     return true;
 }
+// Script contention before admission only. Successful attempts use the real
+// PR2 command and ticket. This wrapper is linked only in the verify image.
+#include <stdatomic.h>
+static atomic_uint refusals;
+extern esp_err_t __real_monitor_stop_epoch(uint32_t expected, uint32_t *ticket);
+esp_err_t __wrap_monitor_stop_epoch(uint32_t expected, uint32_t *ticket)
+{
+    if (atomic_load(&refusals)) {
+        atomic_fetch_sub(&refusals, 1);
+        *ticket = 0;
+        return ESP_ERR_INVALID_STATE;
+    }
+    return __real_monitor_stop_epoch(expected, ticket);
+}
+static bool check_stop(probe_config_t *c, history_status_t *h)
+{
+    CHECK(!probe_preset(LONG_TERM, c));
+    c->privacy.address = 2;
+    c->storage.quota_bytes = 4096;
+    c->storage.overflow = 3;
+    c->storage.mode = 2;
+    for (unsigned pass = 0; pass < 2; pass++) {
+        c->storage.enabled = 0;
+        CHECK(!probe_save(c) && !monitor_init() && !monitor_start(MON_ALL));
+        atomic_store(&refusals, pass ? 2 : 10);
+        c->storage.enabled = 1;
+        CHECK(!probe_save(c));
+        for (unsigned j = 0; j < 160; j++) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            CHECK(!history_status(h));
+            if (h->stopped && h->stop_state == (pass ? H_STOP_DONE : H_STOP_RETRY))
+                break;
+        }
+        monitor_status_t status;
+        CHECK(h->full && h->stopped && !monitor_status(&status));
+        if (!pass) {
+            CHECK(h->stop_state == H_STOP_RETRY && status.phase != MON_IDLE);
+            c->storage.enabled = 0;
+            CHECK(!probe_save(c));
+            atomic_store(&refusals, 0);
+            vTaskDelay(pdMS_TO_TICKS(1500));
+            CHECK(!history_status(h) && h->stop_state == H_STOP_EXPIRED &&
+                  !monitor_status(&status) && status.phase != MON_IDLE);
+            CHECK(!monitor_stop());
+        } else {
+            monitor_command_t command;
+            CHECK(status.phase == MON_IDLE && h->stop_state == H_STOP_DONE &&
+                  h->stop_ticket && h->stop_attempts >= 3 &&
+                  !monitor_command(h->stop_ticket, &command) &&
+                  command.state == CMD_FINISHED && command.result == ESP_OK);
+            printf("PR3 Flash STOP expiry and retry PASS attempts=%lu ticket=%lu\n",
+                   h->stop_attempts, h->stop_ticket);
+        }
+    }
+    CHECK(!probe_restore());
+    return true;
+}
 static bool verify(void)
 {
     CHECK(!probe_start());
@@ -88,7 +145,25 @@ static bool verify(void)
                h->high_id);
         return true;
     }
+    // A failed comparison can leave its isolated configuration enabled.
+    // Inspect that run before retrying, without submitting any new ACK.
+    if (c->storage.enabled) {
+        printf("PR3 previous live=%lu quota=%lu high=%llu index=%d\n",
+               h->live, h->quota, h->high_id, h->index_state);
+        history_filter_t tail = {.from = h->high_id > 400 ? h->high_id - 400 : 1};
+        history_cursor_t prev = {0};
+        for (;;) {
+            history_result_t res = history_next(&tail, &prev, r, &gap);
+            if (res == H_END) break;
+            if (res == H_GAP)
+                printf("PR3 previous gap=%llu..%llu\n", gap.first, gap.last);
+            else CHECK(res == H_RECORD || res == H_MORE);
+        }
+        CHECK(!probe_restore() && !probe_get(c) && !history_status(h));
+    }
     CHECK(!c->storage.enabled && h->high_id && history_next(&last, &cursor, r, &gap) == H_RECORD);
+    CHECK(check_stop(c, h));
+    CHECK(!history_status(h));
     uint64_t before = h->high_id;
     CHECK(!probe_preset(STORAGE_BALANCED, c));
     strcpy(c->wifi_monitor.channels, "1,6,11,36,40,44,48");
@@ -100,7 +175,10 @@ static bool verify(void)
     c->storage.batch_s = 2;
     c->storage.snapshot_s = 10;
     c->storage.ack_mask = 3;
-    c->storage.quota_bytes = 524288;
+    // Reserve the original comparison budget above retained soak and snapshot
+    // data. Pressure and legal gaps are tested separately.
+    CHECK(h->live <= 7996 * 1024 - 524288);
+    c->storage.quota_bytes = ((h->live + 4095u) & ~4095u) + 524288u;
     c->privacy.address = 2;
     c->privacy.name = c->privacy.ssid = c->privacy.manufacturer = c->privacy.service = 0;
     CHECK(compare(false, c, e, h) && before == h->high_id);
@@ -114,6 +192,8 @@ static bool verify(void)
             break;
         if (res == H_MORE)
             continue;
+        if (res != H_RECORD)
+            printf("PR3 unexpected result=%d after=%llu\n", res, cursor.after);
         CHECK(res == H_RECORD && r->persistent);
         count++;
         merged += r->windows > 1;

@@ -42,11 +42,15 @@ def require(ok, reason):
 with tempfile.TemporaryDirectory() as folder:
     work = Path(folder)
     run(work, "history_config", ["config", "history_policy", "filters", "posix_tz"])
-    run(work, "history_host", ["history_" + name for name in
+    run(work, "history_host", ["config", "filters", "posix_tz"] + ["history_" + name for name in
                                ("cache", "codec", "export", "merge", "policy", "store")])
     with (work / "export0").open("rb") as stream:
         reference = list(records(stream))
     require([r["type"] for r in reference] == list(range(12)), "incorrect type order")
+    require(reference[1]["snapshot"] and not reference[1]["source_valid"] and
+            reference[1]["rssi"] is None, "legacy AP must be unverified")
+    require(reference[3]["snapshot_us"] == 4500000 and reference[3]["rssi"] == -77,
+            "BLE snapshot")
     require(reference[5]["payload"]["dbm"] == -55, "lost ED")
     require(reference[8]["payload"]["airtime_fraction"] is None, "lost null")
     with (work / "export1").open("rb") as cbor:
@@ -58,9 +62,12 @@ with tempfile.TemporaryDirectory() as folder:
         require(not cbor.read(1), "trailing CBOR")
     with (work / "export2").open() as stream:
         rows = [json.loads(line) for line in stream]
+        require(rows[1]["rssi"] is None and not rows[1]["source_valid"] and
+                rows[3]["rssi"] == -77 and rows[3]["snapshot"], "JSON snapshot validity")
         require([decode(bytes.fromhex(row["hr3"])) for row in rows] == reference, "JSON mismatch")
     with (work / "export3").open(newline="") as stream:
         rows = list(csv.reader(stream))
+        require(rows[1][33] == "" and rows[3][33] == "-77", "CSV RSSI")
         require(all(len(r) == 38 for r in rows), "CSV columns")
         require([decode(bytes.fromhex(row[-1])) for row in rows] == reference, "CSV mismatch")
     print("PASS independent HR3 v1 / CBOR / JSONL / CSV cross-check")

@@ -599,7 +599,6 @@ void h_space(h_store_t *s)
     STATUS.blank_bytes = s->free_pages * PAGE;
     STATUS.occupied = 0;
     STATUS.readonly = STATUS.state != H_READY && STATUS.state != H_BLANK;
-    if (STATUS.readonly) STATUS.writable = 0;
     STATUS.degraded =
         STATUS.readonly || STATUS.recovery_errors || STATUS.full || STATUS.write_limited;
     memcpy(STATUS.protected_ranges, s->locks, sizeof(s->locks));
@@ -627,6 +626,8 @@ void h_space(h_store_t *s)
                 STATUS.newest = id;
         }
     }
+    if (STATUS.readonly)
+        STATUS.writable = 0;
 }
 static bool age(h_store_t *s, h_page_t *a, uint64_t seconds)
 {

@@ -1,4 +1,4 @@
-#include "history_cache.h"
+#include "history_stop.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -6,7 +6,8 @@
 #include <string.h>
 static unsigned char flash[PROBE_HISTORY_BYTES], backup[PROBE_HISTORY_BYTES];
 static int fail_write = -1, fail_read = -1, fail_erase = -1, partial;
-static unsigned erases, writes;
+static unsigned erases, writes, wear[PAGES];
+static uint64_t programmed[2];
 static bool read_flash(unsigned off, void *dst, unsigned n)
 {
     assert(off + n <= sizeof(flash));
@@ -19,6 +20,7 @@ static bool program(unsigned off, const void *src, unsigned n)
 {
     assert(off + n <= sizeof(flash));
     writes++;
+    programmed[off >= PAGE * CONTROL] += n;
     bool fail = fail_write-- == 0;
     if (fail && partial < (int)n)
         n = partial;
@@ -33,6 +35,7 @@ static bool erase(unsigned sector)
 {
     assert(sector < PAGES);
     erases++;
+    wear[sector]++;
     if (fail_erase-- == 0) {
         memset(flash + sector * PAGE, 255, partial);
         return false;
@@ -521,8 +524,15 @@ static bool cancel_late(void *ctx, const void *p, size_t n)
 static void exports(void)
 {
     reset();
-    for (unsigned i = 0; i < STORAGE_TYPES; i++)
-        assert(append(i, i + 1));
+    for (unsigned i = 0; i < STORAGE_TYPES; i++) {
+        history_record_t r = item(i, i + 1);
+        if (i == OBS_AP || i == OBS_BLE) {
+            r.event.sequence = r.first_sequence = r.event.window_id = 0;
+            r.snapshot_us = i == OBS_BLE ? 4500000 : 0;
+            if (i == OBS_AP) r.event.rssi = 0; // legacy, untrusted
+        }
+        assert(h_append(&s, &r));
+    }
     for (unsigned fmt = 0; fmt < 4; fmt++) {
         char path[32];
         sprintf(path, "export%u", fmt);
@@ -703,7 +713,7 @@ static void cache_retries(void)
         a.event.meta.timestamp_us += 1;
         c->incoming = a;
         h_consume(&s, c, false);
-        assert(s.status.filtered[type] == 1);
+        assert(s.status.filtered[type] == 1 && c->retry_count == 1);
         a.event.meta.timestamp_us += 1000000;
         c->incoming = a;
         h_consume(&s, c, false);
@@ -716,7 +726,35 @@ static void cache_retries(void)
         a.event.meta.timestamp_us += 1000000;
         c->incoming = a;
         h_consume(&s, c, false);
-        assert(!s.status.records && s.status.filtered[type] == 2);
+        assert(!s.status.records && s.status.filtered[type] == 2 && !c->retry_count);
+        // No further PR2 delivery. A denied change must be recoverable from
+        // the device table, never from the last unrelated subscription event.
+        if (type == OBS_AP) a.event.wifi.primary = 11;
+        else a.event.ble.name[0] = 'q';
+        a.event.meta.timestamp_us -= 999999;
+        c->incoming = a;
+        h_consume(&s, c, false);
+        assert(c->retry_count == 1 && !s.status.records);
+        c->source.revision = 98;
+        c->compensating = true;
+        a.event.sequence = a.event.window_id = 0;
+        a.event.meta.revision = 10;
+        a.event.meta.session = 7;
+        c->incoming = a;
+        h_consume(&s, c, true);
+        assert(!c->retry_count && s.status.records == 1);
+        assert(c->records[0].event.meta.revision == 10 && c->records[0].event.meta.session == 7 &&
+               c->records[0].snapshot_us == s.now && history_snapshot(&c->records[0]));
+        assert(h_drain(&s, c, 1, true));
+        c->incoming = a;
+        h_consume(&s, c, true);
+        assert(!s.status.records);
+        c->compensating = false;
+        s.now += 2000000;
+        c->incoming = a;
+        h_consume(&s, c, true);
+        assert(s.status.records == 1); // explicit periodic snapshot
+
         free(c);
     }
     reset();
@@ -968,10 +1006,196 @@ static void reuse_recovery(void)
          "snapshots");
 }
 
+static void unknown_index(void)
+{
+    reset();
+    assert(append(OBS_ED, 1) && append(OBS_ED, 2));
+    assert(h_ack(&s, 0, 1) && h_protect(&s, (history_range_t){2, 2}, true));
+    unsigned page = s.head;
+    memcpy(backup, flash, sizeof flash);
+    for (unsigned mode = 0; mode < 6; mode++) {
+        memcpy(flash, backup, sizeof flash);
+        unsigned before = erases;
+        if (mode < 3) flash[mode * 256 + 248] ^= 1;
+        else if (mode == 3) fail_read = 2;
+        else if (mode == 4) fail_read = page + 1;
+        else flash[page * PAGE + 28] ^= 1;
+        assert(!h_mount(&s, io, 42));
+        assert(s.status.index_state == (mode == 5 ? H_INDEX_PARTIAL : H_INDEX_NONE));
+        history_filter_t f = {0};
+        history_cursor_t c = {0};
+        history_range_t gap;
+        history_record_t r;
+        assert(history_next(&f, &c, &r, &gap) == H_ERROR && !c.started);
+        assert(history_export(&f, &c, H_BINARY, 17, collect, &s) == H_ERROR && !c.started);
+        f.from = f.to = 1;
+        assert(history_next(&f, &c, &r, &gap) == H_ERROR && !c.started);
+        if (mode == 5) assert(get(2).event.sequence == 102);
+        assert(!h_ack(&s, 0, 2) && !h_protect(&s, (history_range_t){1,1}, true));
+        assert(!h_erase_record(&s, 1) && !h_maintain(&s) && erases == before);
+    }
+    memcpy(flash, backup, sizeof flash);
+    mount_flash();
+    assert(get(1).event.sequence == 101 && get(2).protected_record && s.status.ack[0] == 1);
+    puts("PASS damaged first/middle/latest HM3, interrupted index, exact salvage, sync barrier");
+}
+static void stop_tests(void)
+{
+    reset();
+    h_cache_t *c = pool(1);
+    s.plan = 41;
+    s.config.overflow = 3;
+    s.status.quota = 1;
+    c->incoming = item(OBS_ED, 1);
+    h_consume(&s, c, false);
+    assert(!h_drain(&s, c, 1, true) && s.status.stopped && c->stop_requested);
+    esp_err_t busy[] = {ESP_ERR_INVALID_STATE, ESP_ERR_NO_MEM, ESP_ERR_TIMEOUT};
+    for (int i = 0; i < 3; i++) {
+        assert(h_stop_due(&s, c));
+        h_stop_result(&s, c, busy[i], 0, false);
+        assert(!h_stop_due(&s, c) && s.status.stop_state == H_STOP_RETRY);
+        s.now = c->stop_at;
+    }
+    assert(h_stop_due(&s, c));
+    h_stop_result(&s, c, ESP_ERR_TIMEOUT, 12, false);
+    assert(!h_stop_due(&s, c) && s.status.stop_ticket == 12);
+    h_stop_result(&s, c, ESP_ERR_TIMEOUT, 12, true);
+    assert(!h_stop_due(&s, c) && s.status.stop_state == H_STOP_CANCELLED);
+    s.now = c->stop_at;
+    assert(h_stop_due(&s, c));
+    h_stop_result(&s, c, ESP_ERR_NOT_FINISHED, 13, false);
+    assert(!h_stop_due(&s, c));
+    h_stop_result(&s, c, ESP_OK, 13, false);
+    assert(s.status.stop_state == H_STOP_DONE && !h_stop_due(&s, c));
+    for (int i = 0; i < 4; i++) {
+        memset(c, 0, sizeof(*c));
+        s.status.stopped = true;
+        h_stop_request(&s, c);
+        assert(h_stop_due(&s, c));
+        if (i == 2) {
+            h_stop_result(&s, c, ESP_ERR_NOT_FINISHED, 14, false);
+            h_stop_result(&s, c, ESP_FAIL, 14, false);
+        } else {
+            h_stop_result(&s, c, ESP_ERR_INVALID_STATE, 0, false);
+            if (!i) s.plan++;
+            if (i == 1) s.status.stopped = false;
+            if (i == 3)
+                for (int j = 1; j < 12; j++) {
+                    s.now = c->stop_at;
+                    assert(h_stop_due(&s, c));
+                    h_stop_result(&s, c, ESP_ERR_INVALID_STATE, 0, false);
+                }
+        }
+        assert(!h_stop_due(&s, c));
+        assert(s.status.stop_state == (i < 2 ? H_STOP_EXPIRED : H_STOP_FAILED));
+    }
+    free(c);
+    puts("PASS Flash STOP, busy, timeout, cancellation, async success/failure, expiry and cap");
+}
+static void wear_tests(void)
+{
+    reset();
+    assert(append(OBS_ED, 1) && s.status.control_program == 256);
+    assert(h_ack(&s, 0, 1) && h_ack(&s, 0, 1) && s.status.control_program == 512);
+    assert(h_protect(&s, (history_range_t){1, 1}, true) && s.status.control_program == 768);
+    assert(h_protect(&s, (history_range_t){1, 1}, false) && s.status.control_program == 1024);
+    uint64_t data = s.status.data_program;
+    assert(h_erase_record(&s, 1) && s.status.data_program == data + 4);
+    fail_erase = 0;
+    partial = 16;
+    assert(!h_maintain(&s));
+    mount_flash();
+    assert(s.status.retirement_program == 4 && s.status.control_program == 4 &&
+           s.status.data_erases == 1 && s.status.data_program == 0);
+    reset();
+    memset(wear, 0, sizeof wear);
+    memset(programmed, 0, sizeof programmed);
+    s.config.rollup_s = 1;
+    s.status.quota = 4096;
+    strcpy(s.config.order, "5");
+    for (unsigned i = 1; i <= 6100; i++) {
+        s.maintenance = 4;
+        assert(append(OBS_CHANNEL, i));
+    }
+    assert(s.status.control_program == programmed[0] && s.status.data_program == programmed[1]);
+    assert(s.status.control_program + s.status.data_program == s.status.written);
+    assert(s.status.rotation_program == 8ULL * s.status.control_erases);
+    assert(s.status.retirement_program == 260ULL * s.status.data_erases);
+    for (int group = 0; group <= 1; group++) {
+        unsigned low = ~0u, high = 0, total = 0;
+        for (unsigned j = group ? CONTROL : 0; j < (group ? PAGES : CONTROL); j++) {
+            if (wear[j] < low) low = wear[j];
+            if (wear[j] > high) high = wear[j];
+            total += wear[j];
+        }
+        printf("wear %s bytes=%llu erases=%u min=%u max=%u\n",
+               group ? "data" : "control", (unsigned long long)programmed[group], total, low, high);
+        assert(total == (group ? s.status.data_erases : s.status.control_erases));
+        assert(low >= 2 && high - low <= 1);
+    }
+    printf("retirement=%llu rotation=%llu\n", (unsigned long long)s.status.retirement_program,
+           (unsigned long long)s.status.rotation_program);
+}
+static void preset_tests(void)
+{
+    probe_preset_t presets[] = {LONG_TERM, STORAGE_BALANCED, STATS_ONLY};
+    for (unsigned p = 0; p < 3; p++) {
+        reset();
+        probe_config_t config;
+        assert(!probe_preset(presets[p], &config));
+        h_configure(&s, &config.storage);
+        h_cache_t *c = pool(256);
+        unsigned types[] = {OBS_STATS, OBS_CHANNEL, OBS_BLE, OBS_AP, OBS_ED, OBS_STATE};
+        for (unsigned w = 1; w <= 20; w++) {
+            s.now = w * 30000000LL;
+            for (unsigned j = 0; j < 6; j++) {
+                unsigned t = types[j];
+                c->incoming = item(t, w);
+                monitor_event_t *e = &c->incoming.event;
+                e->meta.timestamp_us = s.now;
+                if (t == OBS_CHANNEL) {
+                    e->channel_stats.from_us = s.now - 30000000;
+                    e->channel_stats.to_us = s.now;
+                }
+                if (t == OBS_STATS) {
+                    e->stats.from_us = s.now - 30000000;
+                    e->stats.to_us = s.now;
+                }
+                h_consume(&s, c, false);
+            }
+            assert(h_drain(&s, c, 256, false));
+        }
+        assert(h_drain(&s, c, 256, true));
+        assert(s.status.count[OBS_STATS] == (p == 2 ? 5 : 20));
+        assert(s.status.count[OBS_CHANNEL] == (p == 2 ? 5 : 20));
+        unsigned merged = 0, bytes = 0;
+        for (unsigned id = 1; id <= s.status.high_id; id++) {
+            history_record_t row = get(id);
+            if (row.event.meta.type == OBS_STATS || row.event.meta.type == OBS_CHANNEL) {
+                merged += row.windows;
+                bytes += H_HEADER + row.encoded_bytes;
+            }
+        }
+        assert(merged == 40);
+        printf("stats+channel HR3=%u windows=%u ", bytes, merged);
+        printf("preset %d logical=%llu charged=%llu program=%llu saved/filtered", presets[p],
+               (unsigned long long)s.status.logical, (unsigned long long)s.status.generated,
+               (unsigned long long)s.status.written);
+        for (unsigned j = 0; j < 6; j++)
+            printf(" %u/%u", s.status.count[types[j]], s.status.filtered[types[j]]);
+        puts("");
+        free(c);
+    }
+}
+
 int main(void)
 {
     printf("host index+scratch=%zu record=%zu\n", sizeof(s), sizeof(history_record_t));
     fflush(stdout);
+    unknown_index();
+    stop_tests();
+    wear_tests();
+    preset_tests();
     codec_tests();
     faults();
     sync_tests();
