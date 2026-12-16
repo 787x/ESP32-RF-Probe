@@ -371,7 +371,20 @@ history_result_t h_cached(h_store_t *s, h_cache_t *c, const history_filter_t *f,
         while (i < c->capacity && c->records[i].token != id)
             i++;
         if (i == c->capacity) {
-            *gap = (history_range_t){id, id};
+            // Collapse an arbitrarily old prefix in one bounded scan. Only
+            // absent tokens are gaps. A filtered row still ends the gap.
+            uint64_t edge = f->reverse ? (f->from ? f->from : 1) : cur->limit;
+            for (unsigned j = 0; j < c->capacity; j++) {
+                uint64_t token = c->records[j].token;
+                if (!token)
+                    continue;
+                if (f->reverse && token < id && token >= edge)
+                    edge = token + 1;
+                if (!f->reverse && token > id && token <= edge)
+                    edge = token - 1;
+            }
+            *gap = f->reverse ? (history_range_t){edge, id} : (history_range_t){id, edge};
+            cur->after = f->reverse ? edge - 1 : edge;
             return H_GAP;
         }
         if (h_match(&c->records[i], f)) {

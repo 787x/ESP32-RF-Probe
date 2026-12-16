@@ -88,7 +88,10 @@ void history_test(void)
         c->storage.batch_s = 300;
         CHECK(!probe_save(c));
         ram = (history_cursor_t){0};
-        CHECK(history_next(&cache, &ram, r, &gap) == H_RECORD);
+        rc = history_next(&cache, &ram, r, &gap);
+        printf("PR3 empty migration rc=%d token=%llu limit=%llu\n", rc,
+               rc == H_RECORD ? r->token : 0, ram.limit);
+        CHECK(rc == H_RECORD && r->token == 1 && r->pending);
         unsigned purged = h.purged;
         c->privacy.name = 1;
         CHECK(!probe_save(c) && !history_status(&h) && h.purged > purged);

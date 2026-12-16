@@ -785,6 +785,20 @@ static void ram_cursors(void)
     assert(h_drain(&s, c, 3, true));
     assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_GAP && gap.first == 3 && gap.last == 3);
     assert(get(3).event.sequence == 103 && !get(3).token);
+    c->serial = 1000000;
+    c->incoming = item(OBS_ED, 4);
+    h_consume(&s, c, false);
+    cur = (history_cursor_t){0};
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_GAP && gap.first == 1 &&
+           gap.last == 1000000);
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_RECORD && r.token == 1000001);
+    cur = (history_cursor_t){0};
+    f.reverse = true;
+    f.from = 7;
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_RECORD);
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_GAP && gap.first == 7 &&
+           gap.last == 1000000);
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_END);
     free(c);
     puts("PASS provisional tokens, reverse bounds, stale filter, end, gap after persistence");
 }

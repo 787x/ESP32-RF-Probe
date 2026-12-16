@@ -239,7 +239,8 @@ void history_finish(const probe_config_t *cfg)
                 pending += old->pending;
                 old->token = 0;
             }
-            candidate->serial = active->serial;
+            // A fresh epoch with no migrated rows has no missing prefix.
+            candidate->serial = kept ? active->serial : 0;
             candidate->deadline = active->deadline;
             ST.records -= kept;
         }
