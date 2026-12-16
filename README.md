@@ -1,7 +1,9 @@
-# ESP32-C5 RF Probe · PR2
+# ESP32-C5 RF Probe · PR3
 
-固件 0.2.0，ESP-IDF v5.5.4。ESP32-C5 以互斥时间片执行双频 Wi-Fi 被动监听、可选 CSI、NimBLE 广播扫描、IEEE 802.15.4 混杂接收和能量检测。多个 C 调用方可独立读取实时事件和统计。默认不开启监测。当前没有控制台命令、历史写入、网络管理、OTA 或 Beacon 发射服务。
+固件 0.3.0，ESP-IDF v5.5.4。ESP32-C5 以互斥时间片执行双频 Wi-Fi 被动监听、可选 CSI、NimBLE 广播扫描、IEEE 802.15.4 混杂接收和能量检测。多个 C 调用方可独立读取实时事件和统计。支持离线历史、增量读取、归档确认和流式导出。出厂待命，监测与记录默认关闭。当前没有控制台命令、网络管理、OTA 或 Beacon 发射服务。
 
+- [离线记录、配置和 PR4 接入](docs/PR3_ARCHITECTURE.md)
+- [PR3 构建、故障注入和实机数据](docs/PR3_VALIDATION.md)
 - [无线架构、配置表和示例](docs/PR2_ARCHITECTURE.md)
 - [构建、实机验证及限制](docs/PR2_VALIDATION.md)
 - [PR1 基线记录](docs/PR1_VALIDATION.md)
@@ -34,7 +36,7 @@ COM6 是本次实测端口，请按实际连接替换。使用原生 USB Serial/
 |ota_1|0x420000|0x820000|4 MiB|
 |history|0x820000|0x1000000|8064 KiB|
 
-两个应用槽按 64 KiB 对齐，不设 factory。Web 静态资源计划随应用升级，未来构建需保证整体可放入任一槽。PHY 区预留，当前不加载独立 PHY 数据。history 是自定义数据子类型 0x40，未格式化，可能含旧数据，PR3 应验证记录完整性。PSRAM 断电丢失。
+两个应用槽按 64 KiB 对齐，不设 factory。Web 静态资源计划随应用升级，未来构建需保证整体可放入任一槽。PHY 区预留，当前不加载独立 PHY 数据。history 是自定义数据子类型 0x40，首次写入前检查整个分区，未知格式保留原状。PSRAM 断电丢失。
 
 ## 配置与启动
 
@@ -51,7 +53,7 @@ COM6 是本次实测端口，请按实际连接替换。使用原生 USB Serial/
 状态值依次为 INITIALIZING=0、STANDBY=1、MANUAL_IDLE=2、MODE_UNAVAILABLE=3、DEGRADED=4、MONITOR_READY=5。硬件或配置错误时保留错误码和诊断，不自动擦除损坏或高版本 NVS。
 
 - probe_get 复制完整快照，调用者修改副本后用 probe_validate 和 probe_save。保存使用双槽 NVS Blob 和选择键 probe/snapshot。ESP_OK 表示运行计划切换已完成。加载或保存返回 ESP_ERR_NOT_FINISHED 时用 probe_apply_ticket() 取得已提交的命令 ID，结合 monitor_command 和 probe_save_phase 查询，勿重发或回滚。此期间的并发配置请求返回 ESP_ERR_INVALID_STATE，不修改 NVS。probe_load 重新读取，probe_restore 写回默认值。启动策略、日志等级、时区和健康周期在下次重启统一生效。配置读取和 RF Gate 查询立即使用最新提交值。
-- probe_export / probe_import 使用 NUL 结尾、LF 分行的 key=value 文本，最大 8192 字节含终止符。导入是整份替换，缺失可选字段回到默认值。version 必填，v1 不含 system.health_s，先补 v2 默认值，再与 v2、v3、v4 一起迁移到 v5，下次保存落盘。拒绝未知键、重复键和未知版本。数值为无符号十进制，开关用 0 或 1。仅导出 config.c 字段表列出的非敏感信息。probe_encode / probe_decode 可离线校验。
+- probe_export / probe_import 使用 NUL 结尾、LF 分行的 key=value 文本，最大 8192 字节含终止符。导入是整份替换，缺失可选字段回到默认值。version 必填，v1 不含 system.health_s，先补 v2 默认值，再与 v2–v5 一起迁移到 v6，下次保存落盘。拒绝未知键、重复键和未知版本。数值为无符号十进制，开关用 0 或 1。仅导出 config.c 字段表列出的非敏感信息。probe_encode / probe_decode 可离线校验。
 - system.name 为 1–32 字节。日志等级 0–4，默认 3。健康周期 5–3600 秒，默认 60。无线参数已开放，scheduler.task_count 仍为预留参数。各组默认值和范围见 probe_defaults 与 fields，FUTURE 和 FLAG 仅接受默认值，合法但未实现的变更返回 ESP_ERR_NOT_SUPPORTED。
 - beacon_test.enabled 固定关闭，auto_start 默认 0，rf_gate 默认 1。probe_gate_required 查询是否还需本次确认，probe_gate_confirm 只在 RAM 标记确认。关闭 Gate 跨重启保留，无额外解锁。count 为 0–2，每个 profiles[0] 或 profiles[1] 独立保存 ssid（1–32 字节）和 country_ie（三字节国家与环境前缀，如 JP 加空格、CNI、USO）。不含信道三元组，完整帧留到 PR5。此字段不写入设备监管区域。
 - probe_subscribe 在主任务分发前注册，最多 6 个监听器。任务上下文调用 probe_publish，16 项队列满时返回 ESP_ERR_TIMEOUT 并累计丢弃数。主任务 probe_dispatch 同步调用监听器，监听器应快速返回。配置已提交后通知失败不撤销提交。probe_record_meta_t 是内存元数据，不直接用作磁盘布局。
@@ -88,7 +90,24 @@ system.timezone=CST-8
 | `MST7` | 全年 UTC−7 |
 | `EST5EDT,M3.2.0/2,M11.1.0/2` | 冬季 UTC−5，夏季 UTC−4，3 月第二个星期日和 11 月第一个星期日当地 02 时切换 |
 
-按本工具链的 [Newlib tzset 实现](https://github.com/espressif/newlib-esp32/blob/9a0d3915/newlib/libc/time/tzset_r.c) 校验标准名和偏移，可追加夏令时名、可选偏移及一对逗号分隔的切换规则。名称限 3–10 个 ASCII 字母，尖括号内还可含数字和正负号。偏移可带正负号，时、分、秒范围分别为 0–24、0–59、0–59。规则支持 `Mm.w.d`（月 1–12、周 1–5、星期 0–6）、`J1` 至 `J365`（忽略闰日）或 0–365（含闰日），可附无符号的 `/时:分:秒`，小时 0–167（最多三位），分钟和秒各 0–59，分秒可省略。切换时间从规则日期的当地午夜算起，例如 `M3.2.0/25` 表示 3 月第二个星期日次日 01:00。UTC 偏移的小时仍限 0–24。指定夏令时名但省略两条规则时沿用 Newlib 默认切换日期。不支持 IANA 地名。v5 兼容既有时区值，无须重置 NVS。
+按本工具链的 [Newlib tzset 实现](https://github.com/espressif/newlib-esp32/blob/9a0d3915/newlib/libc/time/tzset_r.c) 校验标准名和偏移，可追加夏令时名、可选偏移及一对逗号分隔的切换规则。名称限 3–10 个 ASCII 字母，尖括号内还可含数字和正负号。偏移可带正负号，时、分、秒范围分别为 0–24、0–59、0–59。规则支持 `Mm.w.d`（月 1–12、周 1–5、星期 0–6）、`J1` 至 `J365`（忽略闰日）或 0–365（含闰日），可附无符号的 `/时:分:秒`，小时 0–167（最多三位），分钟和秒各 0–59，分秒可省略。切换时间从规则日期的当地午夜算起，例如 `M3.2.0/25` 表示 3 月第二个星期日次日 01:00。UTC 偏移的小时仍限 0–24。指定夏令时名但省略两条规则时沿用 Newlib 默认切换日期。不支持 IANA 地名。v6 兼容既有时区值，无须重置 NVS。
+
+## PR3 离线使用
+
+在任务上下文调用 [history.h](components/probe/include/history.h)。已有配置上只更换存储策略可从预设复制 storage 组，保留其他设置。要开机即采集，需同时选择 MONITOR_AUTO 并启用监测协议。以下为新设备完整预设，使用前确认会替换其他配置。
+
+```c
+// edit 由调用者分配，建议使用 PSRAM。
+esp_err_t enable_offline(probe_config_t *edit) {
+    esp_err_t err = probe_preset(STORAGE_BALANCED, edit);
+    if (err) return err;
+    edit->system.mode = MONITOR_AUTO;
+    edit->privacy.address = 2;
+    return probe_save(edit);
+}
+```
+
+保存若返回 ESP_ERR_NOT_FINISHED，立即保留 probe_apply_ticket() 并等待最终状态。启动模式在重启后生效。待命也可用 history_next 读取已有数据。**重新应用配置会清理旧订阅和未提交缓存**，需要保留时先停采、排空订阅并 history_flush。普通关闭、恢复默认配置均保留已提交历史。history_format 会整区擦除并更换代次，只能在关闭记录时显式调用。导出的 HR3 流可用 `python tools/history_decode.py records.bin` 检查。主机验证入口为 `python tests/check_history.py`。
 
 ## PR2 数据接口
 

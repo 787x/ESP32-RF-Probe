@@ -1,0 +1,66 @@
+"""Run portable PR3 C tests, then independently decode and compare all exports."""
+from pathlib import Path
+import csv
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "tools"))
+sys.dont_write_bytecode = True
+from history_decode import records, decode
+
+probe = root / "components/probe"
+cc = os.environ.get("CC") or shutil.which("clang") or shutil.which("gcc") or "cl"
+msvc = Path(cc).stem.lower() == "cl"
+
+
+def run(directory, name, sources):
+    exe = directory / (name + (".exe" if os.name == "nt" else ""))
+    if msvc:
+        flags = ["/nologo", "/std:clatest", "/O1", "/Zi", "/fsanitize=address",
+                 "/Dstrncasecmp=_strnicmp", "/D_CRT_SECURE_NO_WARNINGS", "/wd4114", f"/Fe:{exe}"]
+    else:
+        flags = ["-std=gnu17", "-O1", "-g", "-fsanitize=address,undefined",
+                 "-fno-omit-frame-pointer", "-o", exe]
+    includes = [root / "tests/host", probe, probe / "include"]
+    cmd = [cc, *flags, "-DCONFIG_ESP_WIFI_CSI_ENABLED", "-DCONFIG_BT_NIMBLE_EXT_SCAN",
+           *(f"-I{x}" for x in includes), root / f"tests/{name}.c",
+           *(probe / f"{s}.c" for s in sources)]
+    subprocess.run(cmd, cwd=directory, check=True)
+    subprocess.run([exe], cwd=directory, check=True)
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+with tempfile.TemporaryDirectory() as folder:
+    work = Path(folder)
+    run(work, "history_config", ["config", "history_policy", "filters", "posix_tz"])
+    run(work, "history_host", ["history_" + name for name in
+                               ("cache", "codec", "export", "merge", "policy", "store")])
+    with (work / "export0").open("rb") as stream:
+        reference = list(records(stream))
+    require([r["type"] for r in reference] == list(range(12)), "incorrect type order")
+    require(reference[5]["payload"]["dbm"] == -55, "lost ED")
+    require(reference[8]["payload"]["airtime_fraction"] is None, "lost null")
+    with (work / "export1").open("rb") as cbor:
+        for ref in reference:
+            header = cbor.read(8)
+            require(header[:6] == bytes.fromhex("8501f4f4f459"), "invalid CBOR array")
+            n = int.from_bytes(header[6:], "big")
+            require(decode(cbor.read(n)) == ref, "CBOR mismatch")
+        require(not cbor.read(1), "trailing CBOR")
+    with (work / "export2").open() as stream:
+        rows = [json.loads(line) for line in stream]
+        require([decode(bytes.fromhex(row["hr3"])) for row in rows] == reference, "JSON mismatch")
+    with (work / "export3").open(newline="") as stream:
+        rows = list(csv.reader(stream))
+        require(all(len(r) == 33 for r in rows), "CSV columns")
+        require([decode(bytes.fromhex(row[-1])) for row in rows] == reference, "CSV mismatch")
+    print("PASS independent HR3 v1 / CBOR / JSONL / CSV cross-check")

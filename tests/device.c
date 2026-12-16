@@ -158,7 +158,7 @@ static void test_failed_reload(void)
     } cases[] = {
         {"version=2\nsystem.mode=99", ESP_ERR_INVALID_ARG, CONFIG_INVALID},
         {"version=2\ntransport.usb=1", ESP_ERR_NOT_SUPPORTED, CONFIG_UNSUPPORTED},
-        {"version=6", ESP_ERR_INVALID_VERSION, CONFIG_SCHEMA_MISMATCH},
+        {"version=7", ESP_ERR_INVALID_VERSION, CONFIG_SCHEMA_MISMATCH},
         {"version=2", ESP_ERR_NVS_INVALID_HANDLE, CONFIG_IO_FAILED},
         {"version=2", ESP_ERR_NVS_NOT_FOUND, CONFIG_MISSING}
     };
@@ -198,7 +198,7 @@ static void test_failed_reload(void)
     CHECK(probe_get(&cfg) == ESP_OK && !cfg.transport.usb && !probe_gate_required());
 }
 
-static void test_preferences(void)
+static void test_preferences(probe_config_t *c)
 {
     const char *valid[] = {"UTC0","CST-8","JST-9","MST7",EASTERN,"<+0545>-5:45",
         "ABC3DEF2,J60/1:30,J300/3","ABC0DEF,59,300","EST5EDT"};
@@ -206,18 +206,17 @@ static void test_preferences(void)
         "UTC0:00:60","EST5EDT,","EST5EDT,M0.1.0,M11.1.0","EST5EDT,M3.6.0,M11.1.0",
         "EST5EDT,M3.2.7,M11.1.0","EST5EDT,M3.2.0/168,M11.1.0","EST5EDT,J0,J365",
         "EST5EDT,1,366","EST5EDT,M3.2.0","UTC0\n","UTC0!","UTC99999","<A>0"};
-    probe_config_t c;
     for (size_t i = 0; i < sizeof(valid)/sizeof(valid[0]); ++i) {
         snprintf(text,PROBE_TEXT_MAX,"version=2\nsystem.timezone=%s",valid[i]);
-        CHECK(probe_decode(text,&c) == ESP_OK && !strcmp(c.system.timezone,valid[i]));
+        CHECK(probe_decode(text,c) == ESP_OK && !strcmp(c->system.timezone,valid[i]));
     }
-    c = probe_defaults();
+    *c = probe_defaults();
     for (size_t i = 0; i < sizeof(invalid)/sizeof(invalid[0]); ++i) {
-        strcpy(c.system.timezone,invalid[i]);
-        CHECK(probe_save(&c) == ESP_ERR_INVALID_ARG);
+        strcpy(c->system.timezone,invalid[i]);
+        CHECK(probe_save(c) == ESP_ERR_INVALID_ARG);
     }
-    memset(c.system.timezone,'A',sizeof(c.system.timezone));
-    CHECK(probe_save(&c) == ESP_ERR_INVALID_SIZE);
+    memset(c->system.timezone,'A',sizeof(c->system.timezone));
+    CHECK(probe_save(c) == ESP_ERR_INVALID_SIZE);
     snprintf(text,PROBE_TEXT_MAX,"version=2\nsystem.timezone=%064d",0);
     CHECK(probe_import(text) == ESP_ERR_INVALID_SIZE);
     CHECK(probe_import("version=2\nsystem.timezone=EST5EDT,J10") == ESP_ERR_INVALID_ARG);
@@ -227,20 +226,20 @@ static void test_preferences(void)
         "\nbeacon_test.count=2\nbeacon_test.profiles[0].ssid=a\nbeacon_test.profiles[0].country_ie=GBI"
         "\nbeacon_test.profiles[1].ssid=b\nbeacon_test.profiles[1].country_ie=DE ") == ESP_OK);
     CHECK(probe_dispatch(0) && probe_load() == ESP_OK && probe_export(text,PROBE_TEXT_MAX) == ESP_OK);
-    CHECK(strstr(text,"country_ie=DE \n") && probe_decode(text,&c) == ESP_OK);
-    CHECK(!strcmp(c.system.timezone,EASTERN) && !strcmp(c.region.country,"GB"));
-    strcpy(c.region.country,"BR");
-    CHECK(probe_save(&c) == ESP_OK && probe_dispatch(0) && probe_get(&c) == ESP_OK);
-    CHECK(!strcmp(c.beacon_test.profiles[0].country_ie,"GBI") &&
-          !strcmp(c.beacon_test.profiles[1].country_ie,"DE "));
+    CHECK(strstr(text,"country_ie=DE \n") && probe_decode(text,c) == ESP_OK);
+    CHECK(!strcmp(c->system.timezone,EASTERN) && !strcmp(c->region.country,"GB"));
+    strcpy(c->region.country,"BR");
+    CHECK(probe_save(c) == ESP_OK && probe_dispatch(0) && probe_get(c) == ESP_OK);
+    CHECK(!strcmp(c->beacon_test.profiles[0].country_ie,"GBI") &&
+          !strcmp(c->beacon_test.profiles[1].country_ie,"DE "));
     const char *bad_ie[] = {"00 ","gBI","ZZO","GBX","DE","DEI!"};
     for (size_t i = 0; i < sizeof(bad_ie)/sizeof(bad_ie[0]); ++i) {
-        strncpy(c.beacon_test.profiles[0].country_ie,bad_ie[i],4);
-        CHECK(probe_validate(&c) != ESP_OK);
+        strncpy(c->beacon_test.profiles[0].country_ie,bad_ie[i],4);
+        CHECK(probe_validate(c) != ESP_OK);
     }
-    strcpy(c.beacon_test.profiles[0].country_ie,"AUO");
-    CHECK(probe_save(&c) == ESP_OK && probe_dispatch(0) && probe_load() == ESP_OK);
-    CHECK(probe_get(&c) == ESP_OK && !strcmp(c.region.country,"BR"));
+    strcpy(c->beacon_test.profiles[0].country_ie,"AUO");
+    CHECK(probe_save(c) == ESP_OK && probe_dispatch(0) && probe_load() == ESP_OK);
+    CHECK(probe_get(c) == ESP_OK && !strcmp(c->region.country,"BR"));
 }
 
 static void test_transition_times(void)
@@ -367,7 +366,10 @@ static void run_tests(void)
     CHECK(s.internal_min <= s.internal_free && s.external_min <= s.external_free && s.tasks);
     CHECK(probe_capability(FEATURE_CONFIG) == CAP_ON && probe_capability(FEATURE_PSRAM) == CAP_ON);
     for (int i = FEATURE_WIFI; i <= FEATURE_SCHEDULER; ++i)
-        CHECK(probe_capability(i) == (i<=FEATURE_154 ? CAP_OFF : i==FEATURE_SCHEDULER ? CAP_ON : CAP_NO_BUILD));
+        CHECK(probe_capability(i) == (i<=FEATURE_STORAGE ? CAP_OFF : i==FEATURE_SCHEDULER ? CAP_ON : CAP_NO_BUILD));
+    CHECK(!s.running.recording && probe_capability(FEATURE_HISTORY_READ)==CAP_ON &&
+          probe_capability(FEATURE_HISTORY_SYNC)==CAP_ON &&
+          probe_capability(FEATURE_RAW_FRAMES)==CAP_NO_BUILD);
     CHECK(probe_get(&work[0]) == ESP_OK && work[0].version == PROBE_SCHEMA);
     CHECK(probe_subscribe(observe) == ESP_OK && probe_dispatch(0));
     CHECK(probe_publish((probe_event_t)99) == ESP_ERR_INVALID_ARG);
@@ -376,7 +378,7 @@ static void run_tests(void)
     CHECK(probe_select(SCHEDULED) == MODE_UNAVAILABLE && probe_select(BEACON_AUTO) == MODE_UNAVAILABLE);
     CHECK(probe_export(text,PROBE_TEXT_MAX) == ESP_OK && probe_decode(text,&work[1]) == ESP_OK);
     CHECK(work[1].system.mode == work[0].system.mode && work[1].beacon_test.rf_gate == work[0].beacon_test.rf_gate);
-    CHECK(probe_import("version=6") == ESP_ERR_INVALID_VERSION);
+    CHECK(probe_import("version=7") == ESP_ERR_INVALID_VERSION);
     CHECK(probe_import("version=2\ntransport.usb=1") == ESP_ERR_NOT_SUPPORTED);
     CHECK(probe_import("version=2\nsystem.mode=7") == ESP_ERR_INVALID_ARG);
     CHECK(probe_import("version=2\nsystem.mode=2\nsystem.mode=3") == ESP_ERR_INVALID_ARG);
@@ -428,7 +430,7 @@ static void run_tests(void)
         vTaskDelay(pdMS_TO_TICKS(1800));
         esp_restart();
     }
-    test_preferences();
+    test_preferences(work);
     test_failed_save(false);
     test_failed_reload();
     test_failed_save(true);

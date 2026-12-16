@@ -1,3 +1,4 @@
+#include "history_internal.h"
 #include "monitor_internal.h"
 #include "parse.h"
 #include "filters.h"
@@ -894,6 +895,7 @@ void pipeline_begin(const probe_config_t *c, unsigned mask, bool paused, bool fr
     flush(now);
     rotate(now);
     if (memcmp(&cfg.privacy, &c->privacy, sizeof(c->privacy))) readers_purge();
+    if (revised && !fresh) readers_history_boundary();
     if (fresh) session++;
     if (revised || !revision) revision++;
     cfg = *c;

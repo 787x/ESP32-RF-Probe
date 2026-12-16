@@ -1,0 +1,104 @@
+# PR3 离线记录与历史服务
+
+目标 ESP32-C5，ESP-IDF v5.5.4。公共 API 见 [history.h](../components/probe/include/history.h)，测量口径沿用 [PR2](PR2_ARCHITECTURE.md)。验证数据见 [PR3_VALIDATION](PR3_VALIDATION.md)。
+
+## 数据路径
+
+1. probe_start 加载 NVS 后在启动监测之前挂载 history。待命和手动模式同样可查历史。首次挂载顺序读取全部 8064 KiB，空白时先生成临时随机代次，首次写入才提交。存储失败保留诊断，不用它替代无线驱动状态。FEATURE_STORAGE 表示记录路径，FEATURE_HISTORY_READ、FEATURE_HISTORY_SYNC 和 FEATURE_HISTORY_EXPORT 单独查询。FEATURE_RAW_FRAMES 为 CAP_NO_BUILD。
+2. history.c 使用 readers.c 的共享订阅实现。统计、信道和状态单独使用 DROP_LOW，容量取 min(256, 16 + monitor_estimate.records × (1 + ceil(stall_ms / 统计周期毫秒)))。详细流 DROP_NEW，仅订阅已选类型，容量为 min(256, 8 + floor(各类限速之和 × stall_ms / 1000))，不限速类型按 256 Hz 估算。每路按 monitor_event_t 大小给字节上限，PR2 以所选最大类型对齐分配。硬上限、状态洪峰和超预算停顿均可导致丢失。
+3. 内部栈 5120 B、优先级 3 的任务每次休眠一 tick，再通过 monitor_read 先处理至多 256 条统计流和 32 条详细流。统计和原始事件不会进入 Flash 回调。monitor_queue 读投递计数。快照每轮最多读四个 monitor_ap_record 或 monitor_ble_record 槽，只读隐私处理后的内容。快照以最近观测时间为准，reader、sequence、capture 为 0，不能当作新接收。AP 变化依赖 128 个直接映射的声明指纹槽，比较 SSID、信道、带宽、PHY 和主要安全声明，碰撞会影响去重。隐藏地址时保守保留。BLE 使用 PR2 changed 和 appearances。每条独立解码。
+4. history_cache.c 使用 PSRAM 固定记录池，容量 min(records, floor(cache_kib × 1024 / sizeof(history_record_t)))，cache、pending、peak 按槽占用计。RAM 模式读取 token，永远不分配持久 ID。混合模式可同时放 RAM 项和待提交项。仅 Flash 模式下一轮即尝试写入。其他模式依照最早待写时间、待写槽字节数或记录高水位启动排空。容量触发时允许在低水位且低于批量阈值后暂停，超时继续排空。每轮最多 writes 条，维护最多 maintenance 次尝试。队列与缓存均无逐事件堆分配。
+5. 单个服务互斥量串行化索引、缓存和 Flash 操作。调用使用内部栈，普通入口最多等锁 500 ms，持锁期间不调用客户端 sink。只有明确的 stop-monitor 策略在释放锁后请求 monitor_stop。Flash 分区操作经 512 B 内部缓冲分段，未修改 SPI1 或 PSRAM 配置。单核共享缓存下写擦仍可能暂停执行。吞吐受实际介质及无线负载影响。
+6. history_flush 在进入时固定待提交 token 上界，按预算释放锁让出运行时间，新到记录不扩大承诺范围。成功代表范围内所有 Flash 项已提交并读回，RAM 项仍然易失。PR2 队列中尚未被读取的事件不属于本次 flush。需完整尾窗时先 monitor_stop，再等待订阅排空。停止、暂停和恢复由 PR2 结窗，消费者仍然运行。未提交数据可能因配置切换、溢出或断电消失。
+
+### 事务和隐私
+
+v1–v5 沿用旧迁移，保留显式 storage.enabled、mode、quota_bytes、batch_s、retention_days、overflow 和 compression。缺省记录关闭。v6 新字段不能写入低版本文本。普通导出沿用字段白名单，历史另行读取。默认 NETWORK_STANDBY 无扫描。RF Gate、OTA、网络和 Beacon 行为未变。
+
+运行中保存先验证并申请候选缓存和订阅，再写 NVS 双槽及选择键。候选读者暂停收件，旧读者保留至提交。替换时复用原有读者位置，可与两个外部订阅者共存。调度器在旧尾窗与新 revision 间切换已准备的队列。存储任务在事务中暂停消费，使用新策略要等 manager.c 真正采用配置。失败释放候选，恢复旧路径。加载共用此流程，跳过 NVS 写入。ESP_ERR_NOT_FINISHED 时立即取 probe_apply_ticket()，SAVE_COMMITTED 期间 probe_get 仍为旧值。查询 monitor_command 及 SAVE_EFFECTIVE、SAVE_DIVERGED 和 synchronized。CONFIG_SAVED 仅作通知。沿用 PR2 的断电限制，选择键提交后运行采用前复位可能加载候选。
+
+每次成功采用完整配置，包括重新加载，会撤销旧缓存游标，清除旧未读队列与缓存并统计 purged。未提交缓存计入 cache_loss。继续启用时尽力记录切换损失。先 flush 可缩小损失范围。隐私修改不追溯既有 Flash 记录。已返回的副本归调用者管理。历史内容可能有标识符和设备声明，PR4 需独立鉴权。逻辑删除、回收和整区格式化均不承诺取证级安全擦除。
+
+## 配置 Schema 6
+
+以下键均以 storage. 开头，由 probe_schema_field 枚举。数值为十进制，布尔为 0 或 1。除申请资源失败外，保存并采用后生效。KiB 为 1024 B。原始统计周期 scheduler.stats_s、保存周期、批量提交周期和未来 reporting.period_s 分别独立。
+
+|键|默认|范围及含义|
+|---|---|---|
+|enabled / mode|0 / 0|开关。模式 0 混合按类型，1 全部已选类型仅 RAM，2 全部已选类型写 Flash。类型目的地 0 始终关闭|
+|cache_kib / records|768 / 512|16–3072 KiB，8–2048 槽，取更小约束|
+|batch_s / batch_kib|30 / 64|1–3600 秒，1–3072 KiB 且不大于 cache_kib|
+|high / low|80 / 40|2–100%、0–99%，low < high|
+|internal_kib / reserve_kib|24 / 2048|内部 8–128、PSRAM 256–6144 KiB，申请后检查，cache_kib + reserve_kib ≤ 8192。驱动以后仍可分配|
+|writes / maintenance / stall_ms|8 / 2 / 1500|每轮 1–64 条、1–16 次，订阅估算停顿 1–60000 ms|
+|ram_full|2|0 丢新，1 替换最旧，2 选不高于来件的最低优先级再选最旧，3 停记录，4 请求停扫描。手动 flush 保护期间满则丢新|
+|quota_bytes / free_kib|8257536 / 0|4096–8257536 B，4096 步长。保留 0–7900 KiB 逻辑余量。有效上限还受控制区和备用扇区约束|
+|retention_days / cleanup|30 / 1|0–3650 天，0 不限时。后台自动维护开关。容量压力下的 order 独立|
+|overflow / order|0 / 1235|0 依序执行，1 丢新，2 停记录，3 请求停扫描。0–5 个不重复的策略数字，耗尽后丢新|
+|soft_mask|0|0–4095，按类型位允许超出非零 maxKiB 借用，压力下优先返还|
+|stats_s / snapshot_s|0 / 0|各 0–86400 秒。0 分别为不跨窗合并、关闭定期快照|
+|changes|1|开启 AP、BLE 变化筛选。周期快照独立|
+|protocols / bands / channel|0 / 0 / 0|0 全部。协议位 1 Wi-Fi、2 BLE、4 MAC、8 ED，合计 0–15。频段位 1 低频、2 高频，合计 0–3。信道 1–177 精确相等。总表全局，状态不按信道排除|
+|compression|1|开启零游程压缩，仅缩小时采用|
+|age_s / rollup_s|0 / 0|0–315360000 秒和 0–86400 秒，均零关闭或均正。源段最新记录最小年龄和一次合并最大跨度|
+|ack_mask|1|1–15，位 0–3 对应四个逻辑客户端，所有选中客户端均确认才算已归档|
+|warn_kib / limit_kib|0 / 0|本次启动分区编程量 0–10000000 KiB，0 关闭，启用限额时告警不高于限额。擦除另计|
+|query_budget / export_chunk|16 / 512|每次调用最多检查 1–128 个逻辑候选 ID，单次回调 1–4096 B 上限，调用者可再收窄|
+
+rule[0] 至 rule[11] 各为 13–34 字节的七项 CSV，顺序为目的地、详细度、优先级、最大 Hz、天数、最大 KiB、最低 KiB。目的地 0 关闭、1 RAM、2 Flash。详细度 0 元数据，1 解析值或 CSI 摘要，2 仅 CSI IQ。统计、状态和系统记录固定 1。CSI 仍依赖 PR2 的 csi_summary、csi_raw 及硬件。优先级 0–9 越大越高。限速 0–1000 Hz，0 不限制，按类型单独限速，故障状态绕过，统计与系统记录填 0。天数 0 继承、1–3650 指定、3651 不限时。空间各 0–8064 KiB，最大为 0 不设额外上限，否则不得小于最低值及超过全局配额。最低之和加 free_kib 不得超过有效上限。
+
+|下标|类型|默认七项|
+|---|---|---|
+|0|Wi-Fi 帧|0,1,1,0,0,0,0|
+|1|AP|2,1,3,5,0,0,0|
+|2|CSI|0,1,1,0,0,0,0|
+|3|BLE|2,1,2,5,0,0,0|
+|4|802.15.4|0,1,1,0,0,0,0|
+|5|ED 单样本|0,1,2,0,0,0,0|
+|6|综合统计|2,1,8,0,0,0,0|
+|7|状态|2,1,8,1,0,0,0|
+|8|信道统计含 ED|2,1,7,0,0,0,0|
+|9、10|损失、归档|2,1,9,0,0,0,0|
+|11|诊断|2,1,8,0,0,0,0|
+
+probe_preset 输出完整配置。LONG_TERM 启用上述策略，STORAGE_BALANCED 另开 ED 与 300 秒快照，DETAIL 开启 0–5 的解析详情并各限 50 Hz，关闭变化筛选，仍需源端实际生成事件。RAM_ONLY 仅易失，STORAGE_OFF 关闭。旧 BALANCED 不自动启用存储。预设不自动切换启动模式。
+
+## Flash 格式、恢复和容量
+
+history 位于 [0x820000, 0x1000000)，数据 subtype 0x40。2016 个 4096 B 扇区中，前 16 个用于循环控制日志，至少保留一个空扇区给替换，理论记录区上限 7996 KiB。每扇区最多 32 条，按类型和启动分组，信道统计还按协议、信道分组，合并结果单独放置。依据最新位置循环找空段。单一类型的半满段、保护、坏尾和预留都会进一步降低有效容量。
+
+* HR3 v1 采用小端。32 B 头按偏移列出，0 为 HR3 加版本字节 1，4 为 64 位 generation，12 为 64 位 ID，20 和 22 为 16 位编码体长和原体长，24 为类型，25 为压缩编号，26–27 保留为零，28 为 CRC32。CRC 字段置零后对头及编码体计算，与 zlib.crc32 一致。整条最多 2048 B。编码 0 为原文，1 为零游程，非零逐字节复制，00 后接 1–255 个零的计数。
+* 字段顺序见 [对称编解码](../components/probe/history_codec.c) 和 [独立解码器](../tools/history_decode.py)。体以 16 位 Schema 开始，PR2 事件为 3，系统事件为 1。仅写有效成员，数组有界，payload_bytes 描述来源事件内的提供长度，不能用于切分 HR3。指标采用有效字节和可选 IEEE 754 binary32，缺失解码为 NaN 或 JSON null。detail=0 只有元数据，partial 为来源截断。未知版本、长度溢出、CRC 失败均拒绝。
+* 分区内 HR3 向上补齐 4 B，再写 4 B COM1 提交标志，另留 4 B 删除字，初始全 FF，显式清理写零。读回校验后发布索引。新段首条使用相同边界。部分写入只保留可验证的记录，未提交尾封存，边界不确定时停止该段扫描。损坏时只读已验证部分。I/O 失败停止写入，重启重新检查。空白以外的未知布局不会自动格式化。
+* HM3 v1 控制快照固定 256 B，含代次、快照序号、ID 高水位、四个 ACK 和八个保护区间，248 为 CRC，252 为 COM1。轮换时先保留最近已提交槽。启动取有效快照并遍历记录重建索引，包含墓碑的最大 ID。删除或回收最高 ID 前先保证高水位已提交。索引仅在 PSRAM，近期 8192 个槽提示必须再次核对 ID。格式化重新分配随机代次。
+* history_status 中 quota 是全局逻辑上限，live 为有效记录含对齐和标记，occupied 包含段内已用前缀，reclaimable 为其中非活跃空间。blank_bytes 为空扇区总字节，writable 为扣除备用扇区并计入可追加尾部的物理估计，具体类型未必能利用全部尾部。overhead 包含控制区和不可用尾部。written 记录成功分区编程请求字节，erased 为擦除字节。两者不包含芯片内部写放大。forecast_s 为按启动以来原记录产生的已提交字节速率估算，零代表尚不可估算或不足一秒。受丢失、配额、混合类型和负载变化影响。
+
+### 淘汰和降采样
+
+order 从左到右尝试。1 过期，2 所有必要客户端确认，3 严格低于来件优先级，4 旧统计合并，5 最旧段。优先级相同按首个有效 ID，软配额超额者优先归还。硬配额冲突仅考虑同类型段。自动过期及合并另由 cleanup 每秒尝试。所有策略均跳过封存段、含保护项的段及会跌破最低空间的段。保护可使同段其他项暂时不能回收。history_preview 给出一项候选及原因，首末 ID 之间可能有其他段的记录。显式 history_clear 按过滤逐条清理，跳过保护，可先 preview。非原子多条清理失败后检查 removed。保护按完全相同区间解除，重叠区间仍有效。
+
+按单调时间判龄，仅处理当前同一 boot 的整段。无可信跨启动时间时旧启动数据只能通过容量策略或显式操作清理。UTC 仅在来源明确有效时存在，PR2 当前未提供自动校时。ID 始终按提交顺序，不随墙钟变化。统计合并要求同来源、会话、revision、订阅、时间基准和连续边界，信道及口径一致。溢出拒绝合并。计数、直方图、样本总和与样本数分别累加，最值只取有样本的窗口。分母用实际监听时间，存在 uncertain_us 时相关速率缺失。唯一数不可合并，编码 UINT32_MAX。bss_by_ap 为各窗 AP 等权样本池，bss_load 仍按逐样本，ED、传统 PHY 估算均不能当作物理信道占用。
+
+保存周期合并在缓存中完成，强制提交或窗口中断可产生短记录。历史降采样支持一级可配置时间跨度，限同一完整源段。rolled 记录另获新 ID，value 和 end 给源段首末 ID，subject 指源段号。先提交并核验替代项再擦原段，复位按源段及 ID 核对完成未结束的替换。同步客户端应用替代项时须按来源、信道及 first_window 到 window_id 替换原统计，不能把 ID 间隔内所有类型一起删除。
+
+## PR4 接入
+
+每位读取者自行保存 history_cursor_t。零初始化获取快照，续读保持过滤器和游标。from、to 为含端点 ID，since_us 到 until_us 左闭右开，utc 只选有效绝对时间。types 为位图，protocol 使用 RF_*，band 为 24 或 5。boot、session、revision、channel 为精确匹配，零不限制。reverse 返回最新优先。cache 单独查询易失区，使用 token 和 epoch，pending 标明等待写入。写入、回收不等待读者。跨传输不要复制 C 结构体内存，分别传递字段，64 位 ID 推荐十进制字符串。
+
+```c
+// PR4 按次调用，row 和 cursor 由调用者持有。
+history_result_t page(history_cursor_t *cursor, history_record_t *row,
+                      history_range_t *gap) {
+    const history_filter_t all = {0};
+    return history_next(&all, cursor, row, gap);
+}
+// 新增量请求以已知 generation 和 after 初始化，started=false。
+// history_cursor_t c = {.generation = generation, .after = last_seen};
+```
+
+* H_RECORD 为一条，H_MORE 表示过滤工作预算已用尽，可继续。H_GAP 提供缺失范围，原因未知，游标越过缺口。H_END 结束当前上界，后续用新游标增量读。H_STALE 需重新协商，H_ERROR 保留错误。查询结果以快照上界限制新增数据，记录本身不被锁定。
+* 无线质量看 sample state、incomplete、partial、归属不确定和覆盖字段。订阅按 reader、delivery_window、batch_index、batch_count、generated 和排空后的 windows_expected 检查。delivery_missing 是发现时已知缺数，尾缺另记。storage_missing 为该类型累计缓存和写入丢失快照。系统损失 reason 1 部分批，2 整批区间，3 订阅丢弃，4 重配清理，5 写入异常，6 导出 ID 缺口。系统事件本身也受配额影响。无记录不表示安静。
+* history_ack(generation, client, through) 明确确认该客户端已持久保存整个前缀，包含全部类型。读取、发送、过滤和回调成功均不更新 ACK。存在未解决缺口时不要推进。旧值和重复值幂等，超出高水位拒绝。每次进度前进提交控制快照，客户端应合并确认。history_protect 和 history_clear 均核对代次。
+* history_export 每次导出一条或一个缺口，按 chunk 分片。sink 返回 false 为取消，丢弃本次部分输出并重试原游标。二进制为 HR3 拼接，缺口使用 ID 0 的损失事件。CBOR 序列元素为 [1, gap, protected, archived, HR3 字节串]。JSON Lines 和 CSV 带无损 hr3 十六进制列。CSV 无表头，CRLF 换行，字段仅数值和十六进制，不直接插入用户文本，无需引号转义。
+
+CSV 顺序为 `version,gap,generation,id,token,pending,type,schema,boot,session,revision,mono_us,utc_valid,utc_us,sequence,window,capture,protocol,band,channel,detail,partial,uncertain,delivery_missing,storage_missing,windows,rolled,protected,archived,a,b,c,hr3`。utc_valid=0 时忽略 utc_us。detail=0 忽略观测摘要列。a/b/c 依次为 Wi-Fi 与 AP 的类型/子类型/SSID 长度，CSI 的 IQ 长度/平方和/摘要存在，BLE 的次数/名称长度/变化，MAC 的类型/LQI/安全，ED 的 dBm/保留/保留，总表的起止时间/不完整标志，状态的阶段/所有者/错误，信道的监听微秒/帧数/采样状态，系统的原因/值/终点。完整测量质量和明细见 HR3。

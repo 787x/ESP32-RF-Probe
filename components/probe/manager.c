@@ -1,3 +1,4 @@
+#include "history_internal.h"
 #include "probe.h"
 #include "esp_heap_caps.h"
 #include "monitor_internal.h"
@@ -8,7 +9,9 @@
 #include <stdatomic.h>
 #include <string.h>
 
-#ifdef PROBE_TEST
+#ifdef PROBE_HISTORY_TEST
+#define CONFIG_NS "pr3_test"
+#elif defined(PROBE_TEST)
 #define CONFIG_NS "probe_test"
 #else
 #define CONFIG_NS "probe"
@@ -74,6 +77,7 @@ probe_save_phase_t probe_save_phase(void) { return atomic_load(&progress); }
 
 static void adopt_locked(const probe_config_t *cfg)
 {
+    history_finish(cfg);
     current = *cfg;
     loaded = true;
     set_status(CONFIG_READY,ESP_OK);
@@ -94,6 +98,7 @@ bool probe_finish_pending(uint32_t id, esp_err_t result)
         adopt_locked(scratch);
         progress = SAVE_EFFECTIVE;
     } else {
+        history_finish(NULL);
         persistence.synchronized = false;
         persistence.save_error = result;
         progress = SAVE_DIVERGED;
@@ -107,7 +112,10 @@ bool probe_finish_pending(uint32_t id, esp_err_t result)
 static esp_err_t apply_locked(const probe_config_t *cfg, bool save)
 {
     progress = SAVE_APPLYING;
-    esp_err_t err = monitor_apply_locked(cfg, &ticket);
+    esp_err_t err = save ? ESP_OK : history_stage(cfg);
+    if (err) return err;
+    err = monitor_apply_locked(cfg, &ticket);
+    if (err && !ticket) history_finish(NULL);
     if (ticket) {
         if (cfg != scratch) *scratch = *cfg;
         pending_save = save;
@@ -140,8 +148,16 @@ static esp_err_t write_locked(const probe_config_t *cfg)
     ticket = 0;
     progress = SAVE_VALIDATED;
     bool old_slot = slot_b, had_blob=blob_selected;
+    // Reserve subscribers and PSRAM before publishing a candidate selector.
+    err = history_stage(cfg);
+    if (err) {
+        persistence.save_error=err;
+        progress=SAVE_FAILED;
+        return err;
+    }
     progress = SAVE_WRITING;
     err = store_encoded_locked();
+    if (err) history_finish(NULL);
     // Keep clients on the previous snapshot until both the SDK and NVS agree.
     // A detached worker completes adoption only after the caller releases lock.
     if (!err) {
@@ -248,6 +264,7 @@ static esp_err_t load_snapshot(bool initialize)
         progress = SAVE_FAILED;
     }
     if (err && !initialize) {
+        history_suspend();
         esp_err_t stop = monitor_shutdown_locked();
         if (stop) ESP_LOGE(PROBE_TAG,"monitor shutdown failed: %s",esp_err_to_name(stop));
     }

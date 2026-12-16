@@ -1,3 +1,4 @@
+#include "history_internal.h"
 #include "monitor_internal.h"
 #include "esp_heap_caps.h"
 #include "freertos/semphr.h"
@@ -12,8 +13,12 @@ typedef struct {
     uint16_t order[MAX_RECORDS], stride;
     uint16_t index, expected;
     uint8_t *data;
+    bool paused;
 } reader_t;
 static reader_t readers[READERS];
+// Not published to the parser. Reconfiguration works with both other readers in use.
+static reader_t *spare[2];
+static monitor_subscription_t replace[2], staged[2];
 static uint32_t generation;
 static atomic_uint drops;
 static SemaphoreHandle_t guard;
@@ -26,6 +31,8 @@ static reader_t *find_reader(uint32_t id)
 {
     for (unsigned i = 0; i < READERS; i++)
         if (readers[i].id == id) return readers + i;
+    if (id) for (unsigned i=0; i<2; i++)
+        if (spare[i] && spare[i]->id==id) return spare[i];
     return NULL;
 }
 static unsigned size_of(unsigned t, bool brief)
@@ -41,7 +48,8 @@ static unsigned size_of(unsigned t, bool brief)
                                      sizeof(monitor_channel_stats_t)};
     return offsetof(monitor_event_t, wifi) + (brief && t < OBS_STATS ? 0 : sizes[t]);
 }
-esp_err_t monitor_subscribe_ex(const monitor_options_t *o, monitor_subscription_t *id)
+static esp_err_t subscribe(const monitor_options_t *o, monitor_subscription_t *id,
+                           unsigned ix, monitor_subscription_t previous)
 {
     if (!guard) return ESP_ERR_INVALID_STATE;
     if (!o || !id || !o->capacity || o->capacity > MAX_RECORDS || o->types >> OBS_COUNT ||
@@ -58,13 +66,21 @@ esp_err_t monitor_subscribe_ex(const monitor_options_t *o, monitor_subscription_
     if (o->budget && bytes > o->budget) return ESP_ERR_NO_MEM;
     uint8_t *data = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!data) return ESP_ERR_NO_MEM;
+    reader_t *next=previous ? heap_caps_calloc(1,sizeof(reader_t),MALLOC_CAP_SPIRAM) : NULL;
+    if(previous && !next){free(data);return ESP_ERR_NO_MEM;}
     xSemaphoreTake(guard, portMAX_DELAY);
-    reader_t *r = find_reader(0);
+    reader_t *r = previous ? (find_reader(previous) && !spare[ix] ? next : NULL) : find_reader(0);
     if (r) {
         do {
             generation++;
         } while (!generation || find_reader(generation));
         *id = r->id = generation;
+        r->paused=ix<2;
+        if(ix<2){
+            staged[ix]=generation;
+            replace[ix]=previous;
+            spare[ix]=next;
+        }
         r->data = data;
         r->stride = stride;
         r->options = *o;
@@ -73,9 +89,42 @@ esp_err_t monitor_subscribe_ex(const monitor_options_t *o, monitor_subscription_
             r->order[i] = i;
     }
     xSemaphoreGive(guard);
-    if (!r) free(data);
+    if (!r) {free(data);free(next);}
     return r ? ESP_OK : ESP_ERR_NO_MEM;
 }
+esp_err_t monitor_subscribe_ex(const monitor_options_t *o, monitor_subscription_t *id)
+{
+    return subscribe(o,id,2,0);
+}
+
+esp_err_t readers_history_prepare(const monitor_options_t *o,monitor_subscription_t *id,
+                                  unsigned ix,monitor_subscription_t previous)
+{
+    if(ix>=2)return ESP_ERR_INVALID_ARG;
+    return subscribe(o,id,ix,previous);
+}
+
+// This runs at the revision boundary, after the old trailer. No allocation or flash access.
+void readers_history_boundary(void)
+{
+    if(!guard)return;
+    xSemaphoreTake(guard,portMAX_DELAY);
+    for(unsigned i=0;i<2;i++)if(staged[i]){
+        reader_t *next=find_reader(staged[i]);
+        reader_t *old=replace[i]?find_reader(replace[i]):NULL;
+        if(next){
+            next->paused=false;
+            if(old){
+                reader_t tmp=*old;
+                *old=*next;
+                *next=tmp;
+            }
+        }
+        staged[i]=replace[i]=0;
+    }
+    xSemaphoreGive(guard);
+}
+
 esp_err_t monitor_subscribe(monitor_subscription_t *id)
 {
     return monitor_subscribe_ex(&(monitor_options_t){.capacity = 96, .overflow = DROP_LOW}, id);
@@ -109,6 +158,10 @@ static esp_err_t access_reader(uint32_t id, monitor_event_t *e, monitor_queue_t 
         else if (!e) {
             free(r->data);
             r->id = 0;
+            for(unsigned i=0;i<2;i++){
+                if(staged[i]==id)staged[i]=replace[i]=0;
+                if(spare[i]==r){free(spare[i]);spare[i]=NULL;break;}
+            }
         } else if (!r->queue.queued)
             err = ESP_ERR_TIMEOUT;
         else {
@@ -146,7 +199,7 @@ void readers_batch(uint64_t window, const uint8_t counts[5])
 {
     xSemaphoreTake(guard,portMAX_DELAY);
     for (reader_t *r=readers;r<readers+READERS;r++) {
-        if (!r->id) continue;
+        if (!r->id || r->paused) continue;
         monitor_options_t *o=&r->options;
         unsigned n=!o->types || (o->types & (1u<<OBS_STATS));
         if (!o->types || (o->types & (1u<<OBS_CHANNEL))) {
@@ -181,7 +234,7 @@ void readers_send(const monitor_event_t *e)
     if (!batch) xSemaphoreTake(guard, portMAX_DELAY);
     for (reader_t *r = readers; r < readers + READERS; r++) {
         monitor_options_t *o = &r->options;
-        if (!r->id || (o->types && !(o->types & (1u << t))) ||
+        if (!r->id || r->paused || (o->types && !(o->types & (1u << t))) ||
             (mask && o->protocols && !(mask & o->protocols)) ||
             (id == RF_WIFI && o->bands && !(o->bands & (e->channel > 14 ? 2 : 1))))
             continue;
