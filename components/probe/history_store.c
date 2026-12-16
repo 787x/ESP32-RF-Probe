@@ -2,7 +2,12 @@
 #include <string.h>
 #define META 256u
 #define COMMIT 0x314d4f43u
-#define LIVE 0xffffffffu
+#define RETIRED (COMMIT & ~1u)
+#define ROTATE_START 2u
+#define ROTATE_DONE 64u
+#define ROTATION (ROTATE_START | ROTATE_DONE)
+#define CONTROL_COST (META + 8u)
+#define PER_PAGE (PAGE / META)
 #define STATUS s->status
 static bool blank(const uint8_t *p, unsigned n)
 {
@@ -50,29 +55,66 @@ static bool budget(h_store_t *s, unsigned bytes)
     STATUS.write_limited = true;
     return false;
 }
-static bool writable(h_store_t *s) { return STATUS.state == H_READY; }
-// Rotate immutable metadata snapshots. The last published slot is never erased first.
+static bool writable(h_store_t *s)
+{
+    return STATUS.state == H_READY;
+}
+// All transitions clear exactly one NOR bit. The previous committed slot
+// witnesses rotation even when the target sector is only partially erased.
+static bool mark(h_store_t *s, uint32_t word)
+{
+    unsigned off = s->slot * META + 252;
+    h_put(s->buf, word, 4);
+    if (!program(s, off, s->buf, 4) || !fetch(s, off, s->buf, 4))
+        return false;
+    if (h_get(s->buf, 4) != word)
+        return fault(s, H_IO);
+    s->marker = word;
+    return true;
+}
+static bool rotate(h_store_t *s, unsigned page)
+{
+    if (!fetch(s, page * PAGE, s->buf, PAGE))
+        return false;
+    if (s->marker & ROTATE_START) {
+        if (blank(s->buf, PAGE))
+            return true;
+        if (!mark(s, s->marker & ~ROTATE_START))
+            return false;
+    }
+    if (!erase(s, page) || !fetch(s, page * PAGE, s->buf, PAGE))
+        return false;
+    if (!blank(s->buf, PAGE))
+        return fault(s, H_IO);
+    return mark(s, s->marker & ~ROTATE_DONE);
+}
+// Never erase the page containing the most recent snapshot.
 static bool checkpoint(h_store_t *s)
 {
     if (!writable(s) || !budget(s, META) || s->serial == UINT64_MAX)
         return false;
-    unsigned slot = s->serial ? (s->slot + 1) % (CONTROL * PAGE / META) : 0;
+    unsigned slot = s->serial || s->initial_torn ? (s->slot + 1) % (CONTROL * PER_PAGE) : 0;
     unsigned off = slot * META;
-    if (!(off % PAGE) && s->serial && !erase(s, off / PAGE))
-        return false;
-    if (off % PAGE) {
+    for (unsigned tries = 0; tries <= 2 * PER_PAGE; tries++) {
+        if (!(off % PAGE) && s->serial && (s->marker & ROTATE_DONE)) {
+            if (off / PAGE != (s->slot / PER_PAGE + 1) % CONTROL || !budget(s, CONTROL_COST) ||
+                !rotate(s, off / PAGE))
+                return false;
+            break;
+        }
         if (!fetch(s, off, s->buf, META))
             return false;
-        if (!blank(s->buf, META)) {
-            slot = ((off / PAGE + 1) % CONTROL) * PAGE / META;
-            off = slot * META;
-            if (!erase(s, off / PAGE))
-                return false;
-        }
+        if (blank(s->buf, META))
+            break;
+        if (tries == 2 * PER_PAGE || (off / PAGE != s->slot / PER_PAGE && (off + META) % PAGE == 0))
+            return fault(s, H_CORRUPT);
+        slot = (slot + 1) % (CONTROL * PER_PAGE);
+        off = slot * META;
     }
     uint8_t *p = s->buf;
     memset(p, 0, META);
-    memcpy(p, "HM3\1", 4);
+    memcpy(p, "HM3\2", 4);
+    h_put(p + 188, s->retire, 4);
     h_put(p + 4, STATUS.generation, 8);
     h_put(p + 12, s->serial + 1, 8);
     h_put(p + 20, STATUS.high_id, 8);
@@ -89,13 +131,25 @@ static bool checkpoint(h_store_t *s)
         return false;
     if (memcmp(p, s->codec.raw, META))
         return fault(s, H_IO);
+    s->marker = COMMIT;
     s->slot = slot;
     s->serial++;
     s->checkpoint = STATUS.high_id;
     return true;
 }
+static bool torn(const uint8_t *p, const char *magic)
+{
+    if (blank(p, 4))
+        return false;
+    for (unsigned i = 0; i < 4; i++)
+        if (p[i] != (uint8_t)magic[i])
+            return (p[i] & magic[i]) == magic[i] && blank(p + i + 1, 3 - i);
+    return true;
+}
 static bool metadata(h_store_t *s)
 {
+    unsigned damaged = 0, incomplete = 0;
+    uint16_t skipped[CONTROL] = {0};
     for (unsigned i = 0; i < CONTROL; i++) {
         if (!fetch(s, i * PAGE, s->buf, PAGE))
             return false;
@@ -103,20 +157,23 @@ static bool metadata(h_store_t *s)
             uint8_t *p = s->buf + j;
             if (blank(p, META))
                 continue;
-            if (memcmp(p, "HM3\1", 4))
+            if (h_get(p + 252, 4) != COMMIT && (h_get(p + 252, 4) & COMMIT) == COMMIT &&
+                ((torn(p, "HM3\2") || torn(p, "HM3\1")) &&
+                 ((!memcmp(p, "HM3\2", 4) || !memcmp(p, "HM3\1", 4)) || blank(p + 4, META - 4))) &&
+                (blank(p + 252, 4) || h_get(p + 248, 4) == h_crc(p, 248))) {
+                skipped[i] |= 1u << (j / META);
+                incomplete++;
+                continue;
+            }
+            uint32_t word = h_get(p + 252, 4);
+            bool completed = p[3] == 2 && h_get(p + 188, 4) && (word | ROTATION) == RETIRED;
+            if ((!completed && (word | ROTATION) != COMMIT) || (word & ROTATION) == ROTATE_START ||
+                h_get(p + 248, 4) != h_crc(p, 248)) {
+                damaged |= 1u << i;
+                continue;
+            }
+            if (memcmp(p, "HM3\1", 4) && memcmp(p, "HM3\2", 4))
                 return fault(s, H_INCOMPATIBLE);
-            if (h_get(p + 252, 4) != COMMIT) {
-                if (blank(p + 252, 4)) {
-                    STATUS.recovery_errors++;
-                    continue;
-                }
-                fault(s, H_CORRUPT);
-                continue;
-            }
-            if (h_get(p + 248, 4) != h_crc(p, 248)) {
-                fault(s, H_CORRUPT);
-                continue;
-            }
             uint64_t g = h_get(p + 4, 8), serial = h_get(p + 12, 8);
             if (!g || !serial || (s->serial && STATUS.generation != g))
                 return fault(s, H_CORRUPT);
@@ -124,6 +181,10 @@ static bool metadata(h_store_t *s)
                 continue;
             STATUS.generation = g;
             s->serial = serial;
+            s->marker = word;
+            s->retire = !completed && p[3] == 2 ? h_get(p + 188, 4) : 0;
+            if (s->retire && (s->retire < CONTROL || s->retire >= PAGES))
+                return fault(s, H_CORRUPT);
             s->slot = (i * PAGE + j) / META;
             STATUS.high_id = s->checkpoint = h_get(p + 20, 8);
             for (int k = 0; k < 4; k++)
@@ -132,6 +193,25 @@ static bool metadata(h_store_t *s)
                 s->locks[k] =
                     (history_range_t){h_get(p + 60 + 16 * k, 8), h_get(p + 68 + 16 * k, 8)};
         }
+    }
+    unsigned page = s->slot / PER_PAGE, index = s->slot % PER_PAGE;
+    bool rotating = s->serial && (s->marker & ROTATION) == ROTATE_DONE;
+    if (damaged && (!rotating || damaged != (1u << ((page + 1) % CONTROL))))
+        return fault(s, s->serial ? H_CORRUPT : H_INCOMPATIBLE);
+    if (rotating) {
+        if (s->retire || ((skipped[page] | ((2u << index) - 1)) & UINT16_MAX) != UINT16_MAX)
+            return fault(s, H_CORRUPT);
+        if (!rotate(s, (page + 1) % CONTROL))
+            return false;
+    }
+    if (!s->serial && incomplete) {
+        if (incomplete >= CONTROL * PER_PAGE)
+            return fault(s, H_CORRUPT);
+        for (unsigned slot = 0; slot < incomplete; slot++)
+            if (!(skipped[slot / PER_PAGE] & (1u << (slot % PER_PAGE))))
+                return fault(s, H_CORRUPT);
+        s->initial_torn = true;
+        s->slot = incomplete - 1;
     }
     return true;
 }
@@ -193,13 +273,18 @@ bool h_protect(h_store_t *s, history_range_t r, bool enable)
 }
 void h_configure(h_store_t *s, const storage_config_t *c)
 {
+    for (unsigned i = 0; i < s->used_pages; i++)
+        s->pages[s->occupied[i]].incompatible = false;
     s->config = *c;
     STATUS.enabled = c->enabled;
     STATUS.full = STATUS.stopped = STATUS.write_limited = false;
     STATUS.quota = c->quota_bytes < (PAGES - CONTROL - 1) * PAGE ? c->quota_bytes
                                                                  : (PAGES - CONTROL - 1) * PAGE;
-    for (int i = 0; i < STORAGE_TYPES; i++)
+    for (int i = 0; i < STORAGE_TYPES; i++) {
         history_rule(c->rule[i], s->rules + i);
+        if (!s->rules[i].dest || c->mode == 1 || (c->mode != 2 && s->rules[i].dest == 1))
+            s->rules[i].min = 0;
+    }
 }
 static void account(h_store_t *s, h_page_t *a, unsigned j, bool add)
 {
@@ -209,7 +294,10 @@ static void account(h_store_t *s, h_page_t *a, unsigned j, bool add)
     STATUS.count[a->type] += add ? 1 : -1;
     a->live += n;
 }
-static unsigned span(unsigned n) { return ((n + 3) & ~3u) + 8; }
+static unsigned span(unsigned n)
+{
+    return ((n + 3) & ~3u) + 8;
+}
 static void occupy(h_store_t *s, unsigned page)
 {
     if (!s->allocated[page]) {
@@ -224,6 +312,7 @@ static void index_record(h_store_t *s, h_page_t *a, const history_record_t *r, u
     unsigned j = a->count++;
     unsigned page = a - s->pages;
     occupy(s, page);
+    a->incompatible = false;
     if (live) {
         uint16_t *hint = &s->recent[e->meta.id % RECENT];
         if (!*hint || s->pages[*hint / SLOTS].ids[*hint % SLOTS] < e->meta.id)
@@ -269,22 +358,35 @@ static bool scan(h_store_t *s, unsigned i)
         uint8_t *p = s->buf + a->used;
         if (blank(p, left))
             break;
-        if (a->count == SLOTS || left < H_HEADER || memcmp(p, "HR3\1", 4))
+        if (a->count == SLOTS || left < H_HEADER || !torn(p, "HR3\1"))
             return fault(s, H_CORRUPT);
         unsigned n = H_HEADER + h_get(p + 20, 2);
         if (n > H_MAX || span(n) > left || h_get(p + span(n) - 8, 4) != COMMIT) {
             a->sealed = true;
             STATUS.recovery_errors++;
-            // Never recycle an ambiguous tail. A fully erased commit word is an interrupted append.
-            if (n > H_MAX || span(n) > left || !blank(p + span(n) - 8, left - span(n) + 8))
-                return fault(s, H_CORRUPT);
+            if (n > H_MAX || span(n) > left) {
+                if (!blank(p + 22, left - 22) || (memcmp(p, "HR3\1", 4) && !blank(p + 4, left - 4)))
+                    return fault(s, H_CORRUPT);
+            } else {
+                uint8_t *mark = p + span(n) - 8;
+                if (memcmp(p, "HR3\1", 4) || h_get(p + 4, 8) != STATUS.generation ||
+                    !h_get(p + 12, 8) || (h_get(mark, 4) & COMMIT) != COMMIT ||
+                    !blank(mark + 4, left - span(n) + 4))
+                    return fault(s, H_CORRUPT);
+                if (!blank(mark, 4)) {
+                    memcpy(s->codec.wire, p, n);
+                    if (!h_decode(&s->codec, &s->work, n) ||
+                        s->work.generation != STATUS.generation)
+                        return fault(s, H_CORRUPT);
+                }
+            }
             break;
         }
         memcpy(s->codec.wire, p, n);
         history_record_t *r = &s->work;
         uint32_t tag = h_get(p + span(n) - 4, 4);
         if (!h_decode(&s->codec, r, n) || r->generation != STATUS.generation || !r->event.meta.id ||
-            r->pending || r->token || (tag && tag != LIVE) ||
+            r->pending || r->token ||
             (a->count && (a->type != r->event.meta.type || a->rolled != r->rolled))) {
             // The commit tag establishes a plausible frame boundary. All later frames
             // must still pass independent CRC and generation checks. No more writes.
@@ -293,7 +395,8 @@ static bool scan(h_store_t *s, unsigned i)
             a->used += span(n);
             continue;
         }
-        index_record(s, a, r, n, tag == LIVE);
+        // A partial tombstone remains live until explicit retry.
+        index_record(s, a, r, n, tag != 0);
         if (r->event.meta.id == STATUS.high_id)
             s->head = i;
     }
@@ -314,17 +417,43 @@ static bool read_at(h_store_t *s, unsigned i, unsigned j, history_record_t *r)
     STATUS.reads++;
     return true;
 }
+// No new allocation until the completion bit has committed.
+static bool complete_retirement(h_store_t *s)
+{
+    unsigned i = s->retire;
+    if (!fetch(s, i * PAGE, s->buf, PAGE))
+        return false;
+    // A newer incarnation can never be the object of this intent.
+    if (!memcmp(s->buf, "HR3\1", 4) && h_get(s->buf + 12, 8) > s->checkpoint) {
+        unsigned n = H_HEADER + h_get(s->buf + 20, 2);
+        if (n <= H_MAX && h_get(s->buf + span(n) - 8, 4) == COMMIT) {
+            memcpy(s->codec.wire, s->buf, n);
+            if (h_decode(&s->codec, &s->work, n))
+                return fault(s, H_CORRUPT);
+        }
+    }
+    if (!blank(s->buf, PAGE) && (!erase(s, i) || !fetch(s, i * PAGE, s->buf, PAGE)))
+        return false;
+    if (!blank(s->buf, PAGE))
+        return fault(s, H_IO);
+    // Single NOR 1->0 transition after erase verification. The immutable
+    // snapshot and its CRC stay intact. Never allocate before readback.
+    if (!mark(s, RETIRED))
+        return false;
+    s->retire = 0;
+    return true;
+}
 static bool release(h_store_t *s, unsigned i, unsigned reason)
 {
     h_page_t *a = s->pages + i;
-    if (!writable(s) || a->sealed)
+    if (!writable(s) || !budget(s, (CONTROL_COST + 4)))
         return false;
-    if (STATUS.high_id > s->checkpoint) {
-        for (unsigned j = 0; j < a->count; j++)
-            if (a->ids[j] == STATUS.high_id && !checkpoint(s))
-                return false;
+    s->retire = i;
+    if (!checkpoint(s)) {
+        s->retire = 0;
+        return false;
     }
-    if (!erase(s, i))
+    if (!complete_retirement(s))
         return false;
     STATUS.last_eviction = reason;
     STATUS.last_evicted_type = a->type;
@@ -383,7 +512,7 @@ bool h_mount(h_store_t *s, h_io_t io, uint64_t generation)
     s->io = io;
     STATUS.total = PROBE_HISTORY_BYTES;
     STATUS.state = H_READY;
-    if (!metadata(s))
+    if (!metadata(s) || (s->retire && !complete_retirement(s)))
         return false;
     for (unsigned i = CONTROL; i < PAGES; i++)
         if (!scan(s, i) && STATUS.state == H_IO)
@@ -430,8 +559,11 @@ bool h_erase_record(h_store_t *s, uint64_t id)
                 if (!budget(s, 4))
                     return false;
                 uint32_t zero = 0;
-                if (!program(s, i * PAGE + a->offset[j] + a->size[j] - 4, &zero, 4))
+                unsigned off = i * PAGE + a->offset[j] + a->size[j] - 4;
+                if (!program(s, off, &zero, 4) || !fetch(s, off, s->buf, 4))
                     return false;
+                if (h_get(s->buf, 4))
+                    return fault(s, H_IO);
                 account(s, a, j, false);
                 a->ids[j] = 0;
                 STATUS.evicted[0]++;
@@ -459,7 +591,8 @@ void h_space(h_store_t *s)
             continue;
         STATUS.occupied += a->used;
         STATUS.reclaimable += a->used - a->live;
-        if (!a->sealed && a->count < SLOTS && PAGE - a->used >= span(H_HEADER + 108))
+        if (!a->sealed && a->count && a->ids[a->count - 1] && a->count < SLOTS &&
+            PAGE - a->used >= span(H_HEADER + 108))
             STATUS.writable += PAGE - a->used;
         else
             STATUS.overhead += PAGE - a->used;
@@ -492,7 +625,7 @@ static unsigned find_victim(h_store_t *s, unsigned t, bool same, const char *ord
             unsigned i = s->occupied[u];
             h_page_t *a = s->pages + i;
             unsigned k = a->type;
-            if (!a->live || a->sealed || (same && t != k))
+            if (!a->live || (same && t != k))
                 continue;
             history_rule_t rule = s->rules[k];
             if (STATUS.bytes[k] - a->live < rule.min * 1024u)
@@ -500,7 +633,7 @@ static unsigned find_victim(h_store_t *s, unsigned t, bool same, const char *ord
             unsigned days = rule.days ? rule.days : s->config.retention_days;
             if (reason == 1 && (days == 3651 || !age(s, a, days * 86400ULL)))
                 continue;
-            if (reason == 3 && (rule.priority >= s->rules[t].priority || rule.priority > priority))
+            if (reason == 3 && (rule.priority >= s->rules[t].priority))
                 continue;
             if (reason == 4 &&
                 ((k != OBS_STATS && k != OBS_CHANNEL) || a->rolled || a->count < 2 ||
@@ -519,10 +652,13 @@ static unsigned find_victim(h_store_t *s, unsigned t, bool same, const char *ord
                         break;
                     }
                 }
-            // Within a strategy prefer a borrower, without bypassing protection or minima.
+            // Within a strategy prefer a borrower, without bypassing protection or
+            // minima.
             bool over = (s->config.soft_mask & (1u << k)) && STATUS.bytes[k] > rule.quota * 1024u;
             if (blocked || (borrowed && !over) ||
-                (over == borrowed && (reason != 3 || rule.priority == priority) && first >= oldest))
+                (over == borrowed &&
+                 ((reason == 3 && rule.priority > priority) ||
+                  ((reason != 3 || rule.priority == priority) && first >= oldest))))
                 continue;
             borrowed = over;
             pick = i;
@@ -537,8 +673,20 @@ static unsigned find_victim(h_store_t *s, unsigned t, bool same, const char *ord
 }
 bool h_victim(h_store_t *s, unsigned t, history_victim_t *out)
 {
-    return t < STORAGE_TYPES && !s->config.overflow &&
-           find_victim(s, t, false, s->config.order, out);
+    if (t >= STORAGE_TYPES || !writable(s) || STATUS.write_limited)
+        return false;
+    unsigned max = s->rules[t].quota * 1024u;
+    bool same = max && !(s->config.soft_mask & (1u << t)) && STATUS.bytes[t] >= max;
+    if (!same && s->free_pages <= 1) {
+        for (unsigned u = 0; u < s->used_pages; u++) {
+            h_page_t *a = s->pages + s->occupied[u];
+            if (!a->live) {
+                *out = (history_victim_t){{0, 0}, a->type, 0, PAGE};
+                return true;
+            }
+        }
+    }
+    return !s->config.overflow && find_victim(s, t, same, s->config.order, out);
 }
 static unsigned destination(h_store_t *s, history_record_t *r, unsigned bytes, unsigned exclude)
 {
@@ -640,10 +788,15 @@ static bool rollup(h_store_t *s, unsigned i)
     if (!n || span(n) >= a->live || !writable(s))
         return false;
     unsigned k = destination(s, r, span(n), i);
-    if (!k || !commit(s, r, k, n))
+    if (!k) {
+        STATUS.error = ESP_ERR_NOT_FINISHED;
+        return false;
+    }
+    if (!budget(s, n + 4 + (CONTROL_COST + 4)) || !commit(s, r, k, n))
         return false;
     STATUS.rollups++;
-    // A verified replacement is the commit point. Mount completes a pending retirement.
+    // A verified replacement is the commit point. Mount completes a pending
+    // retirement.
     if (!release(s, i, 4))
         return fault(s, H_IO);
     return true;
@@ -662,32 +815,37 @@ static bool reclaim(h_store_t *s, unsigned t, bool same, const char *order)
             return release(s, i, v.reason);
         if (rollup(s, i))
             return true;
-        if (!writable(s))
+        if (!writable(s) || STATUS.write_limited || STATUS.error == ESP_ERR_NOT_FINISHED)
             return false;
         s->pages[i].incompatible = true;
-        order = strchr(order, '4') + 1;
+        if (!s->maintenance) {
+            STATUS.error = ESP_ERR_NOT_FINISHED;
+            return false;
+        }
+        s->maintenance--;
     }
     return false;
 }
 bool h_maintain(h_store_t *s)
 {
-    if (s->config.mode == 1 || !s->config.cleanup || !s->config.enabled || !writable(s) ||
-        !s->maintenance)
+    if (STATUS.write_limited || s->config.mode == 1 || !s->config.cleanup || !s->config.enabled ||
+        !writable(s) || !s->maintenance)
         return false;
     for (unsigned u = 0; u < s->used_pages; u++) {
         unsigned i = s->occupied[u];
         h_page_t *a = s->pages + i;
-        if (a->count && !a->live && !a->sealed) {
+        if (!a->live) {
             s->maintenance--;
             return release(s, i, 0);
         }
     }
+    STATUS.error = ESP_OK;
     return reclaim(s, 0, false, s->config.age_s ? "14" : "1");
 }
 bool h_append(h_store_t *s, history_record_t *r)
 {
     unsigned t = r->event.meta.type;
-    if (t >= STORAGE_TYPES || STATUS.stopped)
+    if (t >= STORAGE_TYPES)
         return false;
     if (STATUS.state == H_BLANK) {
         STATUS.state = H_READY;
@@ -716,16 +874,39 @@ bool h_append(h_store_t *s, history_record_t *r)
         if (!same && STATUS.live + need + reserve <= STATUS.quota && k &&
             (s->pages[k].count || s->free_pages > 1))
             return commit(s, r, k, n);
+        if (!k || (!s->pages[k].count && s->free_pages <= 1)) {
+            unsigned garbage = 0;
+            for (unsigned u = 0; u < s->used_pages; u++)
+                if (!s->pages[s->occupied[u]].live) {
+                    garbage = s->occupied[u];
+                    break;
+                }
+            if (garbage) {
+                if (!s->maintenance) {
+                    STATUS.error = ESP_ERR_NOT_FINISHED;
+                    return false;
+                }
+                s->maintenance--;
+                if (!release(s, garbage, 0))
+                    return false;
+                continue;
+            }
+        }
         if (s->config.overflow)
             break;
         if (!s->maintenance) {
             STATUS.error = ESP_ERR_NOT_FINISHED;
             return false;
         }
-        if (!reclaim(s, t, same, s->config.order))
+        if (!budget(s, n + 4 + CONTROL_COST + 4))
+            return false;
+        if (!reclaim(s, t, same, s->config.order)) {
+            if (STATUS.error || STATUS.write_limited)
+                return false;
             break;
+        }
     }
-    STATUS.full = STATUS.state == H_READY;
+    STATUS.full = STATUS.state == H_READY && !STATUS.write_limited;
     if (STATUS.full && s->config.overflow >= 2)
         STATUS.stopped = true;
     return false;
@@ -750,7 +931,10 @@ bool h_cursor(const history_filter_t *f, history_cursor_t *c)
     bytes[57] = f->cache;
     uint32_t hash = h_crc(bytes, sizeof(bytes));
     if (c->started)
-        return c->filter_hash == hash;
+        return c->filter_hash == hash && c->limit <= (f->to ? f->to : UINT64_MAX) &&
+               (!f->reverse || c->after <= c->limit);
+    if (c->done || c->limit)
+        return false;
     c->filter_hash = hash;
     return true;
 }
@@ -760,7 +944,8 @@ history_result_t h_next(h_store_t *s, const history_filter_t *f, history_cursor_
     if (STATUS.state != H_READY && STATUS.state != H_BLANK &&
         !(STATUS.state == H_CORRUPT && s->serial))
         return H_ERROR;
-    if (!h_cursor(f, c) || (c->started && (!c->generation || c->limit > STATUS.high_id)) ||
+    if (c->epoch || !h_cursor(f, c) ||
+        (c->started && (!c->generation || c->limit > STATUS.high_id)) ||
         (!c->started && c->after && (!c->generation || c->after > STATUS.high_id)))
         return H_STALE;
     if (c->generation && c->generation != STATUS.generation)

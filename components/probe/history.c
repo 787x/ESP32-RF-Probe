@@ -1,11 +1,12 @@
+#include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
+#include "esp_partition.h"
+#include "esp_random.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "history_cache.h"
 #include "history_internal.h"
 #include "monitor_internal.h"
-#include "esp_heap_caps.h"
-#include "esp_partition.h"
-#include "esp_random.h"
-#include "esp_memory_utils.h"
-#include "freertos/semphr.h"
 #include <string.h>
 
 #define EXTERNAL (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
@@ -16,7 +17,18 @@ static h_cache_t *active, *candidate;
 static SemaphoreHandle_t guard;
 static const esp_partition_t *partition;
 static TaskHandle_t writer;
-static bool started, staging;
+static bool started, staging, reuse;
+static uint8_t privacy[sizeof(((probe_config_t *)0)->privacy)];
+static void receive(h_cache_t *c, unsigned ix, unsigned budget);
+static bool same_storage(const storage_config_t *a, const storage_config_t *b)
+{
+    if (memcmp(a, b, offsetof(storage_config_t, order)) || strcmp(a->order, b->order))
+        return false;
+    for (unsigned i = 0; i < STORAGE_TYPES; i++)
+        if (strcmp(a->rule[i], b->rule[i]))
+            return false;
+    return true;
+}
 static uint64_t epoch;
 static int64_t since, rate_at;
 static uint64_t rate_bytes;
@@ -63,9 +75,15 @@ static bool erase_flash(unsigned i)
 static bool enter(void)
 {
     uint8_t local = 0;
-    return store && guard && esp_ptr_internal(&local) && xSemaphoreTake(guard, pdMS_TO_TICKS(500));
+    if (!store || !guard || !esp_ptr_internal(&local) || !xSemaphoreTake(guard, pdMS_TO_TICKS(500)))
+        return false;
+    store->plan = monitor_plan_epoch();
+    return true;
 }
-static void leave(void) { xSemaphoreGive(guard); }
+static void leave(void)
+{
+    xSemaphoreGive(guard);
+}
 static void drop(h_cache_t *c, bool count)
 {
     if (!c)
@@ -74,17 +92,19 @@ static void drop(h_cache_t *c, bool count)
         if (c->sub[i]) {
             monitor_queue_t q;
             if (count && !monitor_queue(c->sub[i], &q)) {
-                ST.purged += q.queued + q.privacy_purged - c->queue[i].privacy_purged;
+                if (!i && (q.queued || c->batch.count || q.windows_expected != c->batch.window))
+                    h_loss(&ST.unsettled_batches, 1);
+                h_loss(&ST.purged, q.queued + q.privacy_purged - c->queue[i].privacy_purged);
                 for (int j = 0; j < OBS_COUNT; j++)
-                    ST.delivery[j] += q.by_type[j] - c->queue[i].by_type[j];
+                    h_loss(&ST.delivery[j], q.by_type[j] - c->queue[i].by_type[j]);
             }
             monitor_unsubscribe(c->sub[i]);
         }
     if (count) {
         for (unsigned i = 0; i < c->capacity; i++)
             if (c->records[i].token)
-                ST.cache_loss[c->records[i].event.meta.type]++;
-        ST.purged += ST.records;
+                h_loss(&ST.cache_loss[c->records[i].event.meta.type], 1);
+        h_loss(&ST.purged, ST.records);
         ST.records = ST.pending = ST.cache = 0;
     }
     memset(c, 0, c->allocated);
@@ -101,6 +121,18 @@ static esp_err_t allocate_cache(const probe_config_t *cfg)
     esp_err_t err = monitor_estimate(cfg, &e);
     if (err)
         return err;
+    unsigned batches =
+        1 + (p->stall_ms + cfg->scheduler.stats_s * 1000 - 1) / (cfg->scheduler.stats_s * 1000);
+    unsigned records = e.records * batches + 16;
+    if (records > 256)
+        records = 256;
+    if (active && same_storage(p, &store->config) &&
+        !memcmp(privacy, &cfg->privacy, sizeof(privacy)) &&
+        active->ap_slots == cfg->scheduler.ap_slots &&
+        active->ble_slots == cfg->ble_monitor.records && active->queue[0].capacity == records) {
+        reuse = true;
+        return ESP_OK;
+    }
     unsigned cap = p->cache_kib * 1024 / sizeof(history_record_t);
     if (cap > p->records)
         cap = p->records;
@@ -113,11 +145,6 @@ static esp_err_t allocate_cache(const probe_config_t *cfg)
     c->capacity = cap;
     c->ap_slots = cfg->scheduler.ap_slots;
     c->ble_slots = cfg->ble_monitor.records;
-    unsigned batches =
-        1 + (p->stall_ms + cfg->scheduler.stats_s * 1000 - 1) / (cfg->scheduler.stats_s * 1000);
-    unsigned records = e.records * batches + 16;
-    if (records > 256)
-        records = 256;
     unsigned details = 0, rate = 0;
     for (unsigned t = 0; t < OBS_STATS; t++) {
         history_rule_t rule;
@@ -164,6 +191,7 @@ esp_err_t history_stage(const probe_config_t *cfg)
         leave();
         return ESP_ERR_INVALID_STATE;
     }
+    reuse = false;
     esp_err_t err = allocate_cache(cfg);
     if (err) {
         drop(candidate, false);
@@ -179,10 +207,46 @@ void history_finish(const probe_config_t *cfg)
     if (!staging)
         return;
     xSemaphoreTake(guard, portMAX_DELAY);
+    if (reuse) {
+        staging = reuse = false;
+        leave();
+        return;
+    }
     if (cfg) {
+        store->plan = monitor_plan_epoch();
         readers_history_boundary();
         unsigned before = ST.purged;
+        bool private_change = memcmp(privacy, &cfg->privacy, sizeof(privacy)) != 0;
+        memcpy(privacy, &cfg->privacy, sizeof(privacy));
+        unsigned kept = 0, pending = 0;
+        if (candidate && active && !private_change) {
+            // Drain only the finite old queues. Never write or evict Flash during
+            // APPLY.
+            for (unsigned i = 0; i < 2; i++)
+                receive(active, i, 256);
+            const storage_config_t *p = &cfg->storage;
+            for (unsigned i = 0; i < active->capacity && kept < candidate->capacity; i++) {
+                history_record_t *old = active->records + i;
+                if (!old->token)
+                    continue;
+                unsigned t = old->event.meta.type;
+                history_rule_t rule;
+                history_rule(p->rule[t], &rule);
+                bool flash = p->mode != 1 && (p->mode == 2 || rule.dest == 2);
+                if (!rule.dest || flash != old->pending || rule.detail != store->rules[t].detail)
+                    continue;
+                candidate->records[kept++] = *old;
+                pending += old->pending;
+                old->token = 0;
+            }
+            candidate->serial = active->serial;
+            candidate->deadline = active->deadline;
+            ST.records -= kept;
+        }
         drop(active, true);
+        ST.records = kept;
+        ST.cache = kept * sizeof(history_record_t);
+        ST.pending = pending * sizeof(history_record_t);
         active = candidate;
         epoch = nonce();
         h_configure(store, &cfg->storage);
@@ -191,10 +255,13 @@ void history_finish(const probe_config_t *cfg)
         if (active) {
             for (int i = 0; i < 2; i++) {
                 ST.sub_bytes += active->queue[i].bytes;
+                unsigned cap = active->queue[i].capacity;
                 memset(&active->queue[i], 0, sizeof(monitor_queue_t));
+                active->queue[i].capacity = cap;
             }
-            h_notice(store, active, HIST_DIAGNOSTIC, 1, 0, ST.state, ST.recovery_errors);
-            if (before != ST.purged)
+            if (kept < active->capacity)
+                h_notice(store, active, HIST_DIAGNOSTIC, 1, 0, ST.state, ST.recovery_errors);
+            if (before != ST.purged && ST.records < active->capacity)
                 h_notice(store, active, HIST_LOSS, 4, 0, ST.purged - before, 0);
         }
     } else
@@ -244,6 +311,12 @@ static void snapshots(h_cache_t *c)
             c->snapshot_at = store->now + store->config.snapshot_s * 1000000LL;
             break;
         }
+        unsigned type = i < c->ap_slots ? OBS_AP : OBS_BLE;
+        unsigned hz = store->rules[type].hz;
+        if (hz && c->last[type] && store->now - c->last[type] < 1000000LL / hz) {
+            c->snapshot_index--;
+            break;
+        }
         memset(&c->incoming, 0, sizeof(c->incoming));
         monitor_event_t *e = &c->incoming.event;
         e->meta = c->source;
@@ -282,13 +355,18 @@ static void run(void *arg)
         bool stop = false;
         store->now = esp_timer_get_time();
         ST.stack = uxTaskGetStackHighWaterMark(NULL);
-        if (active && !staging && !ST.stopped) {
+        uint32_t plan = 0;
+        uint64_t instance = epoch;
+        if (active && !staging) {
             receive(active, 0, 256);
             receive(active, 1, 32);
-            snapshots(active);
+            if (!ST.stopped)
+                snapshots(active);
             store->maintenance = store->config.maintenance;
-            if (!active->flushing && !h_drain(store, active, store->config.writes, false) &&
-                !ST.stopped && ST.state == H_READY && !ST.full)
+            if (!active->flushing && !ST.write_limited &&
+                (ST.state == H_READY || ST.state == H_BLANK) && !(ST.stopped && ST.full) &&
+                !h_drain(store, active, store->config.writes, false) && !ST.stopped &&
+                ST.state == H_READY && !ST.full)
                 h_notice(store, active, HIST_LOSS, 5, 0, 1, 0);
             if (!active->flushing && store->now >= maintain_at) {
                 maintain_at = store->now + 1000000;
@@ -297,7 +375,17 @@ static void run(void *arg)
         }
         if (active && !staging) {
             stop = active->stop_requested;
+            plan = active->stop_epoch;
+            if (stop)
+                active->stop_sent = true;
             active->stop_requested = false;
+        }
+        if (ST.stop_ticket && ST.stop_result == ESP_ERR_NOT_FINISHED) {
+            monitor_command_t result;
+            if (monitor_command(ST.stop_ticket, &result))
+                ST.stop_result = ESP_ERR_NOT_FOUND;
+            else if (result.state == CMD_FINISHED || result.state == CMD_CANCELLED)
+                ST.stop_result = result.result;
         }
         if (store->now - rate_at >= 1000000) {
             uint32_t rate = (ST.written - rate_bytes) * 1000000 / (store->now - rate_at);
@@ -308,9 +396,13 @@ static void run(void *arg)
         }
         leave();
         if (stop) {
-            esp_err_t rc = monitor_stop();
+            uint32_t ticket = 0;
+            esp_err_t rc = monitor_stop_epoch(plan, &ticket);
             xSemaphoreTake(guard, portMAX_DELAY);
-            ST.stop_result = rc;
+            if (epoch == instance) {
+                ST.stop_ticket = ticket;
+                ST.stop_result = rc;
+            }
             leave();
         }
     }
@@ -397,7 +489,8 @@ history_result_t history_next(const history_filter_t *f, history_cursor_t *c, hi
         return H_ERROR;
     history_result_t rc;
     if (f->cache) {
-        if (c->started && c->epoch != epoch)
+        if (((c->started || c->after) && (!c->epoch || c->generation != ST.generation)) ||
+            (c->generation && c->generation != ST.generation) || (c->epoch && c->epoch != epoch))
             rc = H_STALE;
         else {
             c->epoch = epoch;
@@ -428,9 +521,10 @@ esp_err_t history_flush(void)
     unsigned rounds = active->capacity + PAGES;
     while (rounds--) {
         store->now = esp_timer_get_time();
+        store->plan = monitor_plan_epoch();
         store->maintenance = store->config.maintenance;
         if (!h_drain(store, active, store->config.writes, true)) {
-            rc = ESP_FAIL;
+            rc = ST.error ? ST.error : ST.full || ST.write_limited ? ESP_ERR_NO_MEM : ESP_FAIL;
             break;
         }
         unsigned i = 0;

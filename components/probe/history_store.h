@@ -27,10 +27,11 @@ typedef struct {
     history_range_t locks[LOCKS];
     uint64_t serial, boot, checkpoint;
     int64_t now;
-    unsigned slot, head, free_pages, maintenance;
+    uint32_t plan, marker;
+    unsigned retire, slot, head, free_pages, maintenance;
     // One-based physical slot hints, always validated against the authoritative index.
     uint16_t recent[RECENT], occupied[PAGES], used_pages;
-    bool allocated[PAGES];
+    bool initial_torn, allocated[PAGES];
     h_page_t pages[PAGES];
     h_io_t io;
     history_codec_t codec;

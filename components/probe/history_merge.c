@@ -148,7 +148,7 @@ bool h_merge(history_record_t *a, const history_record_t *b)
         x->meta.wall_time_valid != y->meta.wall_time_valid ||
         (x->meta.wall_time_valid &&
          x->meta.wall_us - x->meta.timestamp_us != y->meta.wall_us - y->meta.timestamp_us) ||
-        a->reader != b->reader || x->window_id >= b->first_window)
+        a->reader != b->reader || !b->first_window || x->window_id != b->first_window - 1)
         return false;
     if (x->meta.type == OBS_STATS) {
         if (!total(&x->stats, &y->stats))
@@ -157,7 +157,8 @@ bool h_merge(history_record_t *a, const history_record_t *b)
         return false;
     ADD(a->windows, b->windows);
     ADD(a->delivery_missing, b->delivery_missing);
-    a->storage_missing = b->storage_missing;
+    if (b->storage_missing > a->storage_missing)
+        a->storage_missing = b->storage_missing;
     x->meta.timestamp_us = y->meta.timestamp_us;
     x->meta.wall_us = y->meta.wall_us;
     x->window_id = y->window_id;

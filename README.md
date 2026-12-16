@@ -107,7 +107,7 @@ esp_err_t enable_offline(probe_config_t *edit) {
 }
 ```
 
-保存若返回 ESP_ERR_NOT_FINISHED，立即保留 probe_apply_ticket() 并等待最终状态。启动模式在重启后生效。待命也可用 history_next 读取已有数据。**重新应用配置会清理旧订阅和未提交缓存**，需要保留时先停采、排空订阅并 history_flush。普通关闭、恢复默认配置均保留已提交历史。history_format 会整区擦除并更换代次，只能在关闭记录时显式调用。导出的 HR3 流可用 `python tools/history_decode.py records.bin` 检查。主机验证入口为 `python tests/check_history.py`。
+保存若返回 ESP_ERR_NOT_FINISHED，立即保留 probe_apply_ticket() 并等待最终状态。启动模式在重启后生效。待命也可用 history_next 读取已有数据。设备名称、日志等级、仅保存的 reporting.period_s 和相同配置重载可复用存储订阅与缓存。隐私变化会清理旧缓存，关闭或缩容可能丢弃未提交记录。需要完整尾窗时先停采、排空订阅并 history_flush。HM3 v2 为普通回收和控制区轮换记录擦除授权，兼容读取 v1，写入 v2 后请勿降级到旧 PR3。普通关闭、恢复默认配置均保留已提交历史。history_format 会整区擦除并更换代次，只能在关闭记录时显式调用。导出的 HR3 流可用 `python tools/history_decode.py records.bin` 检查。主机验证入口为 `python tests/check_history.py`。
 
 ## PR2 数据接口
 

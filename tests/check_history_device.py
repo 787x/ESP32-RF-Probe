@@ -18,6 +18,8 @@ def require(value, reason):
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("capture", type=Path)
 parser.add_argument("--progress", action="store_true")
+parser.add_argument("--reliability", action="store_true",
+                    help="also check loss samples, config reuse and post-reboot LONG_TERM run")
 args = parser.parse_args()
 raw = args.capture.read_bytes()
 log = raw.decode(errors="replace")
@@ -58,3 +60,23 @@ if not args.progress:
             and boots[1][2] == boots[0][2], "recovery generation or high ID mismatch")
     require("PR3 RECOVERY PASS" in log and "PR3 DONE" in log, "recovery did not finish")
     print("PASS history stress and software reboot")
+
+if args.reliability:
+    quality = re.findall(r"PR3 quality windows=(\d+) incomplete=(\d+).*?ble_loss=(\d+,\d+,\d+)", log)
+    require(quality and all(row[2] == "0,0,0" for row in quality), "BLE loss or missing quality")
+    require(int(last["roll"]) > 1 and int(last["oldest"]) > int(boots[0][1]), "no turnover")
+    require(int(last["written"]) > 0 and int(last["generated"]) > 0, "no persisted records")
+    print("windows / incomplete", *quality[-1][:2])
+    print("programmed / original charged", int(last["written"]) / int(last["generated"]))
+    if not args.progress:
+        require("PR3 reuse and allocation rollback PASS" in log and
+                "PR3 privacy purge PASS" in log, "missing configuration checks")
+        post = re.search(r"PR3 LONG_TERM PASS stats_s=30 seconds=(\d+) high=(\d+) commits=(\d+) "
+                         r"generated=(\d+) written=(\d+) erased=(\d+)", log)
+        require(post, "missing LONG_TERM run")
+        seconds, high, commits, generated, written, erased = map(int, post.groups())
+        require(seconds >= 90 and high == int(boots[1][1]) + commits and commits > 0
+                and generated > 0 and written > 0, "post-restart accounting mismatch")
+        print("LONG_TERM mean B", generated/commits, "generated B/s", generated/seconds,
+              "program B/s", written/seconds, "erased B", erased,
+              "7996 KiB estimate h", 7996*1024*seconds/generated/3600)

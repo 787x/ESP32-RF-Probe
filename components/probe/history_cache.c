@@ -27,12 +27,22 @@ static void discard(h_store_t *s, history_record_t *r)
     ST.cache -= sizeof(*r);
     memset(r, 0, sizeof(*r));
 }
+static uint32_t losses(h_store_t *s, unsigned t)
+{
+    uint64_t n = (uint64_t)ST.write_loss[t] + ST.cache_loss[t];
+    return n > UINT32_MAX ? UINT32_MAX : (uint32_t)n;
+}
+static void invalidate(h_cache_t *c, unsigned type)
+{
+    if (type == OBS_AP || type == OBS_BLE)
+        memset(c->changes, 0, sizeof(c->changes));
+}
 static bool cache(h_store_t *s, h_cache_t *c, history_record_t *r)
 {
     unsigned t = r->event.meta.type;
     history_rule_t rule = s->rules[t];
     if (!rule.dest || ST.stopped) {
-        ST.filtered[t]++;
+        h_loss(&ST.filtered[t], 1);
         return false;
     }
     unsigned i = 0;
@@ -41,7 +51,7 @@ static bool cache(h_store_t *s, h_cache_t *c, history_record_t *r)
     if (i == c->capacity) {
         // A manual flush pins the already accepted range for a bounded time.
         if (c->flushing) {
-            ST.cache_loss[t]++;
+            h_loss(&ST.cache_loss[t], 1);
             return false;
         }
         if (CFG.ram_full == 1) {
@@ -54,20 +64,23 @@ static bool cache(h_store_t *s, h_cache_t *c, history_record_t *r)
         } else if (CFG.ram_full == 2)
             i = oldest(s, c, false, rule.priority);
         if (i == c->capacity) {
-            ST.cache_loss[t]++;
+            h_loss(&ST.cache_loss[t], 1);
             if (CFG.ram_full >= 3) {
                 ST.stopped = true;
                 c->stop_requested = CFG.ram_full == 4;
+                c->stop_epoch = s->plan;
             }
             return false;
         }
-        ST.cache_loss[c->records[i].event.meta.type]++;
+        h_loss(&ST.cache_loss[c->records[i].event.meta.type], 1);
+        invalidate(c, c->records[i].event.meta.type);
         discard(s, c->records + i);
     }
     r->generation = ST.generation;
     r->token = ++c->serial;
     r->pending = CFG.mode != 1 && (CFG.mode == 2 || rule.dest == 2);
-    r->storage_missing = ST.write_loss[t] + ST.cache_loss[t];
+    r->storage_missing = losses(s, t);
+    r->event.meta.id = 0;
     c->records[i] = *r;
     ST.records++;
     ST.cache += sizeof(*r);
@@ -104,7 +117,7 @@ static void close_batch(h_store_t *s, h_cache_t *c)
         return;
     b->lost += b->count - b->index;
     if (b->lost) {
-        ST.partial_batches++;
+        h_loss(&ST.partial_batches, 1);
         h_notice(s, c, HIST_LOSS, 1, c->sub[0], b->window, b->lost);
     }
     b->index = b->lost = b->count = 0;
@@ -113,7 +126,7 @@ static void skip_batches(h_store_t *s, h_cache_t *c, uint32_t through)
 {
     h_batch_t *b = &c->batch;
     if (through > b->window) {
-        ST.missing_batches += through - b->window;
+        h_loss(&ST.missing_batches, through - b->window);
         h_notice(s, c, HIST_LOSS, 2, c->sub[0], b->window + 1, through);
         b->window = through;
     }
@@ -130,13 +143,14 @@ static void track(h_store_t *s, h_cache_t *c, monitor_event_t *e)
         b->count = e->batch_count;
         b->generated = e->generated;
     }
+    unsigned before = b->lost;
     if (e->batch_index > b->index + 1)
         b->lost += e->batch_index - b->index - 1;
     if (e->batch_index <= b->index || e->batch_count != b->count || e->generated != b->generated ||
         e->generated < b->count || e->batch_index > b->count)
         b->lost++;
     b->index = e->batch_index > b->count ? b->count : e->batch_index;
-    c->incoming.delivery_missing = b->lost;
+    c->incoming.delivery_missing = b->lost - before;
     if (b->index == b->count)
         close_batch(s, c);
 }
@@ -146,11 +160,11 @@ void h_queue(h_store_t *s, h_cache_t *c, unsigned ix, const monitor_queue_t *q)
     for (int i = 0; i < OBS_COUNT; i++) {
         unsigned lost = q->by_type[i] - prev->by_type[i];
         if (lost) {
-            ST.delivery[i] += lost;
+            h_loss(&ST.delivery[i], lost);
             h_notice(s, c, HIST_LOSS, 3, i, lost, q->lost_window);
         }
     }
-    ST.purged += q->privacy_purged - prev->privacy_purged;
+    h_loss(&ST.purged, q->privacy_purged - prev->privacy_purged);
     if (!ix && !q->queued) {
         close_batch(s, c);
         skip_batches(s, c, q->windows_expected);
@@ -161,14 +175,25 @@ void h_queue(h_store_t *s, h_cache_t *c, unsigned ix, const monitor_queue_t *q)
         ST.last_expected = q->last_expected;
         ST.lost_window = q->lost_window;
         ST.closed_window = q->closed_window;
-        ST.undersized += q->undersized - prev->undersized;
+        h_loss(&ST.undersized, q->undersized - prev->undersized);
     }
     *prev = *q;
 }
-static bool changed(h_cache_t *c, monitor_event_t *e)
+static bool changed(h_cache_t *c, monitor_event_t *e, unsigned *key_out, unsigned *value_out)
 {
-    if (e->meta.type == OBS_BLE)
-        return e->ble.changed || e->ble.appearances <= 1;
+    if (e->meta.type == OBS_BLE) {
+        ble_obs_t *b = &e->ble;
+        if (!memcmp(b->addr, "\0\0\0\0\0", 6))
+            return true;
+        *key_out = h_crc(b->addr, 6) ^ 0xb1e00000u ^ b->sid ^ ((unsigned)b->response << 16) ^
+                   ((unsigned)b->addr_type << 8);
+        *value_out = h_crc(b, offsetof(ble_obs_t, changed)) ^
+                     h_crc(&b->tx, offsetof(ble_obs_t, first_us) - offsetof(ble_obs_t, tx)) ^
+                     h_crc(&b->primary_phy,
+                           offsetof(ble_obs_t, appearances) - offsetof(ble_obs_t, primary_phy));
+        unsigned i = *key_out % 128;
+        return !*key_out || c->changes[i].key != *key_out || c->changes[i].value != *value_out;
+    }
     wifi_obs_t *a = &e->wifi;
     if (!a->has_bssid || !memcmp(a->bssid, "\0\0\0\0\0", 6))
         return true;
@@ -178,10 +203,10 @@ static bool changed(h_cache_t *c, monitor_event_t *e)
                       a->privacy, a->pmf,       a->owe,     a->pmf_required, e->channel};
     uint32_t value = h_crc(desc, sizeof(desc)) ^ h_crc(a->ssid, a->ssid_len) ^ a->group_cipher ^
                      a->pairwise ^ a->akm;
+    *key_out = key;
+    *value_out = value;
     if (key && c->changes[slot].key == key && c->changes[slot].value == value)
         return false;
-    c->changes[slot].key = key;
-    c->changes[slot].value = value;
     return true;
 }
 void h_consume(h_store_t *s, h_cache_t *c, bool snapshot)
@@ -200,16 +225,23 @@ void h_consume(h_store_t *s, h_cache_t *c, bool snapshot)
     r->first_sequence = e->sequence;
     h_source(r);
     track(s, c, e);
+    r->storage_missing = losses(s, t);
+    unsigned key = 0, value = 0;
     history_rule_t rule = s->rules[t];
-    if (!rule.dest || ST.stopped ||
+    if (!rule.dest ||
         (r->protocol && CFG.protocols && !(CFG.protocols & (1u << (r->protocol - 1)))) ||
         (r->band && CFG.bands && !(CFG.bands & (r->band == 5 ? 2 : 1))) ||
         (CFG.channel && t != OBS_STATS && t != OBS_STATE && CFG.channel != e->channel) ||
-        (!snapshot && CFG.changes && (t == OBS_AP || t == OBS_BLE) && !changed(c, e)) ||
+        (CFG.changes && (t == OBS_AP || t == OBS_BLE) && !changed(c, e, &key, &value) &&
+         !snapshot) ||
         (!snapshot && rule.hz &&
          !(t == OBS_STATE && (e->state.error || e->state.phase == MON_FAULT)) && c->last[t] &&
          e->meta.timestamp_us - c->last[t] < 1000000LL / rule.hz)) {
-        ST.filtered[t]++;
+        h_loss(&ST.filtered[t], 1);
+        return;
+    }
+    if (ST.stopped) {
+        h_loss(&ST.cache_loss[t], 1);
         return;
     }
     if (!rule.detail) {
@@ -218,7 +250,7 @@ void h_consume(h_store_t *s, h_cache_t *c, bool snapshot)
         memset(&e->wifi, 0, sizeof(*e) - offsetof(monitor_event_t, wifi));
     } else if (t == OBS_CSI && rule.detail == 1) {
         if (!e->csi.summary) {
-            ST.filtered[t]++;
+            h_loss(&ST.filtered[t], 1);
             return;
         }
         e->detail = 2;
@@ -244,8 +276,13 @@ void h_consume(h_store_t *s, h_cache_t *c, bool snapshot)
             }
         }
     }
-    if (cache(s, c, r) && !snapshot)
-        c->last[t] = e->meta.timestamp_us;
+    if (cache(s, c, r)) {
+        c->last[t] = snapshot ? s->now : e->meta.timestamp_us;
+        if (key) {
+            c->changes[key % 128].key = key;
+            c->changes[key % 128].value = value;
+        }
+    }
 }
 bool h_drain(h_store_t *s, h_cache_t *c, unsigned budget, bool force)
 {
@@ -282,11 +319,15 @@ bool h_drain(h_store_t *s, h_cache_t *c, unsigned budget, bool force)
         if (!h_append(s, &c->trial)) {
             if (ST.error == ESP_ERR_NOT_FINISHED && (!force || c->flushing))
                 break;
-            if (ST.stopped && CFG.overflow == 3)
+            if (ST.full && CFG.overflow == 3 && !c->stop_sent && !c->stop_requested) {
+                c->stop_epoch = s->plan;
                 c->stop_requested = true;
-            if (force)
+            }
+            if (force || ST.stopped || ST.write_limited || ST.state == H_IO ||
+                ST.state == H_CORRUPT)
                 return false; // Caller still owns a retryable pending item.
-            ST.write_loss[t]++;
+            invalidate(c, t);
+            h_loss(&ST.write_loss[t], 1);
             ok = false;
         }
         discard(s, r);
@@ -305,21 +346,25 @@ history_result_t h_cached(h_store_t *s, h_cache_t *c, const history_filter_t *f,
 {
     if (!h_cursor(f, cur))
         return H_STALE;
-    if (!c)
-        return H_END;
+    uint64_t high = c ? c->serial : 0;
+    if ((cur->started && cur->limit > high) || (!cur->started && cur->after > high))
+        return H_STALE;
     if (!cur->started) {
-        cur->limit = c->serial;
+        cur->limit = high;
         if (f->to && cur->limit > f->to)
             cur->limit = f->to;
         cur->started = true;
-        if (f->reverse && !cur->after)
+        if (f->reverse && (!cur->after || cur->after > cur->limit))
             cur->after = cur->limit;
         if (!f->reverse && f->from && cur->after < f->from - 1)
             cur->after = f->from - 1;
     }
     for (unsigned k = 0; k < (CFG.query_budget ? CFG.query_budget : 16); k++) {
-        if (f->reverse ? (!cur->after || cur->after < f->from) : cur->after >= cur->limit)
+        if (cur->done ||
+            (f->reverse ? (!cur->after || cur->after < f->from) : cur->after >= cur->limit)) {
+            cur->done = true;
             return H_END;
+        }
         uint64_t id = f->reverse ? cur->after : cur->after + 1;
         cur->after = f->reverse ? id - 1 : id;
         unsigned i = 0;

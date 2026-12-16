@@ -50,5 +50,18 @@ int main(void)
     assert(probe_decode("version=6\nstorage.soft_mask=1", &c) == ESP_ERR_INVALID_ARG);
     assert(probe_decode("version=6\nstorage.rule[3]=2,1,9,0,0,2,3", &c) == ESP_ERR_INVALID_ARG);
     assert(probe_decode("version=6\nstorage.ack_mask=0", &c) == ESP_ERR_INVALID_ARG);
+    assert(!probe_preset(LONG_TERM, &c));
+    c.reporting.period_s = 90;
+    assert(!probe_encode(&c, text, sizeof(text)) && !probe_decode(text, &d) &&
+           d.reporting.period_s == 90);
+    c.reporting.push = 1;
+    assert(probe_validate(&c) == ESP_ERR_NOT_SUPPORTED);
+    c.reporting.push = 0;
+    c.storage.quota_bytes = 4096;
+    strcpy(c.storage.rule[0], "1,1,1,1,0,0,4");
+    strcpy(c.storage.rule[1], "2,1,1,1,0,0,4");
+    assert(!probe_validate(&c));
+    c.storage.mode = 2;
+    assert(probe_validate(&c) == ESP_ERR_INVALID_ARG);
     puts("configuration PASS");
 }

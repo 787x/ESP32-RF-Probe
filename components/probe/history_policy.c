@@ -31,7 +31,8 @@ bool history_valid(const storage_config_t *s)
             return false;
         if ((s->soft_mask & (1u << i)) && !r.quota)
             return false;
-        total += r.min;
+        if (r.dest && s->mode != 1 && (s->mode == 2 || r.dest == 2))
+            total += r.min;
     }
     if (total > s->quota_bytes / 1024 || total > 7996)
         return false;

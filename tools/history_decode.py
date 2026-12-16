@@ -156,6 +156,7 @@ def decode(data):
     out.update(r.group("I", "reader windows delivery_missing storage_missing"))
     out["rolled"] = r.number()
     out.update(r.group("Q", "first_window first_sequence token"))
+    out["provisional"] = bool(out["token"])
     out["pending"] = r.number()
     if t >= 9 or out["rolled"]:
         out.update(r.group("I", "reason subject"))

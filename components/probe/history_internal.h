@@ -11,3 +11,5 @@ void history_exported(void);
 void readers_history_boundary(void);
 esp_err_t readers_history_prepare(const monitor_options_t *o, monitor_subscription_t *id,
                                   unsigned ix, monitor_subscription_t previous);
+uint32_t monitor_plan_epoch(void);
+esp_err_t monitor_stop_epoch(uint32_t expected, uint32_t *ticket);

@@ -123,7 +123,7 @@ static const field_t fields[] = {
     STR(storage.rule[11],13,NULL),
 #undef FIELD_VERSION
 #define FIELD_VERSION 1
-    FLAG(reporting.push), FLAG(reporting.pull), MEASURE(reporting.period_s,1,86400,"s"),
+    FLAG(reporting.push), FLAG(reporting.pull), SEC(reporting.period_s,1,86400),
     ENUM(reporting.format,2,true), FLAG(transport.usb), FLAG(transport.ble), FLAG(transport.wifi),
     MEASURE(transport.usb_chunk,64,4096,"bytes"), MEASURE(transport.ble_chunk,1,512,"bytes"),
     FUTURE(transport.wifi_port,1,65535), FLAG(beacon_test.enabled),
@@ -213,6 +213,7 @@ esp_err_t probe_schema_field(size_t index, probe_field_t *out)
     };
     out->apply = f->reserved ? "unavailable" : !strncmp(f->key,"system.",7) ? "boot" :
         !strncmp(f->key,"beacon_test.",12)?"config-only":"stop-drain-replan";
+    if(!strcmp(f->key,"reporting.period_s")) out->apply="config-only";
     if(!strcmp(f->key,"wifi_monitor.dfs"))out->dependency="band5 + country + driver confirmation";
     if(!strcmp(f->key,"wifi_monitor.order"))out->dependency="fixed: exactly one channel";
     if(!strcmp(f->key,"ble_monitor.coded"))out->dependency="extended_scan";

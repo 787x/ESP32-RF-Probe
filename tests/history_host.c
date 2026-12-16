@@ -207,7 +207,7 @@ static void faults(void)
             assert(!append(OBS_ED, 2));
             fail_write = -1;
             bool good = h_mount(&s, io, 42);
-            assert(good || s.status.state == H_CORRUPT);
+            assert(good && s.status.state == H_READY);
             assert(get(1).event.dbm == -55 && get(1).event.sequence == 101);
             assert(s.status.high_id == (step && cut >= 4 ? 2 : 1));
             if (s.status.high_id == 2)
@@ -513,6 +513,11 @@ static bool collect(void *ctx, const void *p, size_t n)
     assert(n <= 17);
     return !ctx && fwrite(p, 1, n, output) == n;
 }
+static bool cancel_late(void *ctx, const void *p, size_t n)
+{
+    assert(p && n && n <= 17);
+    return ++*(unsigned *)ctx < 3;
+}
 static void exports(void)
 {
     reset();
@@ -526,13 +531,429 @@ static void exports(void)
         history_cursor_t c = {0};
         history_filter_t f = {0};
         assert(history_export(&f, &c, fmt, 17, collect, &s) == H_ERROR && !c.started);
-        for (unsigned i = 0; i < STORAGE_TYPES; i++)
+        for (unsigned i = 0; i < STORAGE_TYPES; i++) {
+            history_cursor_t before = c;
+            unsigned chunks = 0;
+            assert(history_export(&f, &c, fmt, 17, cancel_late, &chunks) == H_ERROR && chunks == 3);
+            assert(!memcmp(&c, &before, sizeof(c)));
             assert(history_export(&f, &c, fmt, 17, collect, NULL) == H_RECORD);
+        }
         assert(history_export(&f, &c, fmt, 17, collect, NULL) == H_END);
         fclose(output);
     }
     puts("PASS streaming exports, cancellation and retry");
 }
+// The oracle below knows the operation order and the independent source
+// values, never reads the recovered directory to decide what should survive.
+static void retirement_cuts(void)
+{
+    for (int roll = 0; roll <= 1; roll++) {
+        reset();
+        if (roll) {
+            cfg.age_s = 10;
+            cfg.rollup_s = 60;
+        }
+        for (unsigned i = 1; i <= 5; i++)
+            assert(append(roll ? OBS_CHANNEL : OBS_ED, i));
+        assert(append(OBS_STATE, 6));
+        assert(h_protect(&s, (history_range_t){6, 6}, true));
+        assert(h_ack(&s, 1, 6));
+        memcpy(backup, flash, sizeof(flash));
+        const int cuts[] = {0, 1, 2, 3, 4, 17, 188, 249, 252, 1024, 2048, 3072, 4096};
+        // Normal path: HM3 body, commit, erase, completion word.
+        // Rollup adds HR3 body and commit before HM3.
+        for (int op = -1; op < 3 + 2 * roll; op++) {
+            for (unsigned j = 0; j < sizeof(cuts) / sizeof(*cuts); j++) {
+                memcpy(flash, backup, sizeof(flash));
+                mount_flash();
+                partial = cuts[j];
+                if (op < 0)
+                    fail_erase = 0;
+                else
+                    fail_write = op;
+                if (roll)
+                    assert(!h_maintain(&s));
+                else {
+                    s.status.quota = s.status.live;
+                    strcpy(s.config.order, "5");
+                    assert(!append(OBS_ED, 7));
+                }
+                bool retired = op < 0 || op >= 2 || (op == 1 && partial >= 4);
+                if (op < 0 && !partial) {
+                    fail_erase = 0;
+                    partial = 71;
+                    assert(!h_mount(&s, io, 777) && s.status.state == H_IO);
+                    fail_write = 0;
+                    partial = 0;
+                    assert(!h_mount(&s, io, 777) && s.status.state == H_IO);
+                }
+                mount_flash();
+                mount_flash();
+                assert(s.status.state == H_READY && s.status.generation == 42);
+                assert(s.status.ack[1] == 6 && get(6).protected_record &&
+                       get(6).event.sequence == 106);
+                assert(s.status.high_id == 6 + (roll && retired));
+                assert(s.status.count[roll ? OBS_CHANNEL : OBS_ED] == (retired ? roll : 5));
+                if (!retired) {
+                    for (unsigned i = 1; i <= 5; i++) {
+                        history_record_t r = get(i);
+                        assert(r.event.sequence == 100 + i);
+                        assert(roll ? r.event.channel_stats.frames == i : r.event.dbm == -55);
+                    }
+                } else if (roll) {
+                    history_record_t r = get(7);
+                    assert(r.rolled && r.windows == 5 && r.event.channel_stats.frames == 15);
+                    assert(h_erase_record(&s, 7));
+                    mount_flash();
+                    assert(!s.status.count[OBS_CHANNEL] && s.status.high_id == 7);
+                }
+                assert(append(OBS_ED, 88));
+                mount_flash();
+                assert(get(7 + (roll && retired)).event.sequence == 188);
+                assert(get(6).protected_record);
+            }
+        }
+    }
+    puts("PASS ordinary and rollup retirement: torn intent, 0/25/50/75/100% erase, replay cuts, "
+         "reuse");
+}
+static void rotation_cuts(void)
+{
+    reset();
+    assert(append(OBS_ED, 1) && append(OBS_ED, 2));
+    // Import an old HM3 v1 image. The HR3 record bytes stay unchanged.
+    flash[3] = 1;
+    h_put(flash + 248, h_crc(flash, 248), 4);
+    mount_flash();
+    assert(get(1).event.sequence == 101);
+    assert(h_ack(&s, 0, 1));
+    history_range_t first = {1, 1};
+    for (unsigned i = 0; i < 254; i++)
+        assert(h_protect(&s, first, !(i % 2)));
+    assert(s.serial == 256 && s.slot == 255);
+    memcpy(backup, flash, sizeof(flash));
+    const int cuts[] = {0, 1, 19, 249, 1024, 2048, 3072, 4095, 4096};
+    for (unsigned j = 0; j < sizeof(cuts) / sizeof(*cuts); j++) {
+        memcpy(flash, backup, sizeof(flash));
+        mount_flash();
+        fail_erase = 0;
+        partial = cuts[j];
+        assert(!h_ack(&s, 0, 2));
+        mount_flash();
+        assert(s.status.ack[0] == 1 && !get(1).protected_record);
+        assert(h_ack(&s, 0, 2));
+        mount_flash();
+        assert(s.status.ack[0] == 2 && append(OBS_ED, 3));
+    }
+    for (int cut = 0; cut <= 4; cut++) {
+        memcpy(flash, backup, sizeof(flash));
+        mount_flash();
+        fail_write = 0;
+        partial = cut;
+        assert(!h_erase_record(&s, 1));
+        mount_flash();
+        assert(s.status.count[OBS_ED] == (cut < 4 ? 2 : 1) && get(2).event.sequence == 102);
+        if (cut < 4)
+            assert(get(1).event.sequence == 101 && h_erase_record(&s, 1));
+        assert(append(OBS_ED, 3));
+    }
+    for (int op = 0; op < 2; op++)
+        for (int cut = 0; cut <= 4; cut++) {
+            reset();
+            fail_write = op;
+            partial = cut;
+            assert(!append(OBS_ED, 1));
+            mount_flash();
+            assert(append(OBS_ED, 2));
+            mount_flash();
+            assert(get(1).event.sequence == 102);
+        }
+    puts("PASS HM3 v1 import, rotation cuts, partial deletion and interrupted bootstrap");
+}
+
+static h_cache_t *pool(unsigned n)
+{
+    h_cache_t *c = calloc(1, sizeof(*c) + n * sizeof(history_record_t));
+    assert(c);
+    c->capacity = n;
+    return c;
+}
+static void cache_retries(void)
+{
+    for (unsigned type = OBS_AP; type <= OBS_BLE; type += OBS_BLE - OBS_AP) {
+        reset();
+        h_cache_t *c = pool(1);
+        s.config.changes = true;
+        s.rules[type].hz = 1;
+        history_record_t a = item(type, 1);
+        if (type == OBS_AP) {
+            a.event.wifi.has_bssid = true;
+            a.event.wifi.bssid[0] = 42;
+        } else {
+            a.event.ble.addr[0] = 42;
+            a.event.ble.appearances = 5;
+        }
+        c->incoming = a;
+        h_consume(&s, c, false);
+        assert(s.status.records == 1);
+        if (type == OBS_AP)
+            a.event.wifi.primary = 6;
+        else
+            a.event.ble.name[0] = 'z';
+        a.event.meta.timestamp_us += 1;
+        c->incoming = a;
+        h_consume(&s, c, false);
+        assert(s.status.filtered[type] == 1);
+        a.event.meta.timestamp_us += 1000000;
+        c->incoming = a;
+        h_consume(&s, c, false);
+        assert(s.status.cache_loss[type] == 1);
+        assert(h_drain(&s, c, 1, true));
+        c->incoming = a;
+        h_consume(&s, c, false);
+        assert(s.status.records == 1 && c->records[0].storage_missing == 1);
+        assert(h_drain(&s, c, 1, true));
+        a.event.meta.timestamp_us += 1000000;
+        c->incoming = a;
+        h_consume(&s, c, false);
+        assert(!s.status.records && s.status.filtered[type] == 2);
+        free(c);
+    }
+    reset();
+    h_cache_t *c = pool(1);
+    s.config.ram_full = 4;
+    s.plan = 17;
+    for (unsigned i = 1; i <= 3; i++) {
+        c->incoming = item(OBS_ED, i);
+        h_consume(&s, c, false);
+    }
+    assert(s.status.stopped && c->stop_requested && c->stop_epoch == 17 &&
+           s.status.cache_loss[OBS_ED] == 2);
+    assert(h_drain(&s, c, 1, true) && !s.status.pending && get(1).event.sequence == 101);
+    free(c);
+    reset();
+    c = pool(8);
+    s.config.stats_s = 2;
+    s.status.cache_loss[OBS_STATS] = 3;
+    s.status.write_loss[OBS_STATS] = 2;
+    for (unsigned i = 1; i <= 2; i++) {
+        c->incoming = item(OBS_STATS, i);
+        h_consume(&s, c, false);
+    }
+    assert(c->records[0].windows == 2 && c->records[0].storage_missing == 5);
+    assert(h_drain(&s, c, 1, true) && get(1).storage_missing == 5);
+    for (unsigned i = 2; i <= 3; i++) {
+        c->incoming = item(OBS_CHANNEL, i);
+        c->incoming.event.delivery_window = 1;
+        c->incoming.event.batch_count = c->incoming.event.generated = 4;
+        c->incoming.event.batch_index = i;
+        h_consume(&s, c, false);
+        assert(c->incoming.delivery_missing == (i == 2));
+    }
+    monitor_queue_t q = {.windows_expected = 2};
+    h_queue(&s, c, 0, &q);
+    h_queue(&s, c, 0, &q);
+    assert(s.status.partial_batches == 1 && s.status.missing_batches == 1);
+    free(c);
+    puts("PASS accepted AP/BLE changes, RAM stop and drain, loss snapshots and batch deltas");
+}
+static void ram_cursors(void)
+{
+    reset();
+    h_cache_t *c = pool(3);
+    history_range_t gap;
+    history_record_t r;
+    history_filter_t f = {.cache = true, .reverse = true, .from = 2, .to = 2};
+    history_cursor_t cur = {.after = 3};
+    for (unsigned i = 1; i <= 3; i++) {
+        c->incoming = item(OBS_ED, i);
+        h_consume(&s, c, false);
+    }
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_RECORD && r.token == 2 && !r.event.meta.id &&
+           r.pending);
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_END && cur.done);
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_END);
+    f.from = 3;
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_STALE);
+    cur = (history_cursor_t){0};
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_END);
+    f = (history_filter_t){.cache = true};
+    cur = (history_cursor_t){.after = 4};
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_STALE);
+    cur = (history_cursor_t){.after = 1};
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_RECORD && r.token == 2);
+    assert(h_drain(&s, c, 3, true));
+    assert(h_cached(&s, c, &f, &cur, &r, &gap) == H_GAP && gap.first == 3 && gap.last == 3);
+    assert(get(3).event.sequence == 103 && !get(3).token);
+    free(c);
+    puts("PASS provisional tokens, reverse bounds, stale filter, end, gap after persistence");
+}
+static void pressure(void)
+{
+    reset();
+    cfg.cleanup = 0;
+    cfg.overflow = 1;
+    cfg.rollup_s = 1;
+    h_configure(&s, &cfg);
+    // One channel window per page by duration. Consume the real directory
+    // down to the last spare sector, with a protected page and a dead one.
+    for (unsigned i = 1; i < PAGES - CONTROL; i++)
+        assert(append(OBS_CHANNEL, i));
+    assert(s.free_pages == 1 && !append(OBS_ED, 1));
+    assert(h_protect(&s, (history_range_t){1, 1}, true));
+    assert(h_erase_record(&s, 2) && !h_maintain(&s));
+    assert(append(OBS_ED, 3));
+    mount_flash();
+    assert(get(1).protected_record && s.status.count[OBS_CHANNEL] == PAGES - CONTROL - 2);
+    assert(get(PAGES - CONTROL).event.sequence == 103);
+    reset();
+    assert(append(OBS_ED, 1));
+    fail_write = 0;
+    partial = 12;
+    assert(!append(OBS_ED, 2));
+    mount_flash();
+    assert(h_protect(&s, (history_range_t){1, 1}, true));
+    s.status.quota = s.status.live;
+    assert(!append(OBS_ED, 2));
+    assert(h_protect(&s, (history_range_t){1, 1}, false));
+    s.status.quota += 24;
+    assert(append(OBS_ED, 2));
+    mount_flash();
+    assert(s.status.count[OBS_ED] == 1 && get(2).event.sequence == 102);
+    reset();
+    s.config.age_s = 1;
+    s.config.rollup_s = 2;
+    strcpy(s.config.order, "45");
+    for (unsigned i = 1; i <= 4; i++) {
+        history_record_t r = item(OBS_CHANNEL, i);
+        if (i == 1)
+            r.event.meta.revision++;
+        assert(h_append(&s, &r));
+    }
+    s.status.quota = s.status.live;
+    s.maintenance = 1;
+    assert(!append(OBS_ED, 5) && s.status.error == ESP_ERR_NOT_FINISHED && !s.status.evicted[5]);
+    s.maintenance = 2;
+    assert(append(OBS_ED, 5));
+    assert(!s.status.evicted[5] && s.status.rollups == 1);
+    mount_flash();
+    assert(get(1).event.meta.revision == 4 && get(2).event.sequence == 102 && get(5).rolled &&
+           get(6).event.sequence == 105);
+    puts("PASS full physical directory, cleanup off, sealed protection, ordered rollup across "
+         "budgets");
+}
+
+static void boundary_cuts(void)
+{
+    reset();
+    assert(append(OBS_STATE, 1));
+    memcpy(backup, flash, sizeof(flash));
+    // Different type forces allocation of a fresh page, including a fully
+    // programmed first record whose commit never began.
+    for (int stage = 0; stage <= 1; stage++) {
+        for (int cut = 0; cut <= (stage ? 4 : 152); cut++) {
+            memcpy(flash, backup, sizeof(flash));
+            mount_flash();
+            fail_write = stage;
+            partial = cut;
+            assert(!append(OBS_ED, 2));
+            mount_flash();
+            bool committed = stage && cut == 4;
+            assert(s.status.high_id == 1 + committed && get(1).event.sequence == 101);
+            if (!committed && (stage || cut))
+                assert(h_maintain(&s) && s.free_pages == PAGES - CONTROL - 1);
+            if (committed)
+                assert(get(2).event.sequence == 102);
+            assert(append(OBS_ED, 3));
+            mount_flash();
+            assert(get(2 + committed).event.sequence == 103);
+        }
+    }
+    reset();
+    assert(append(OBS_ED, 1));
+    for (unsigned i = 1; i < 256; i++)
+        assert(h_protect(&s, (history_range_t){1, 1}, i % 2));
+    assert(s.slot == 255);
+    memcpy(backup, flash, sizeof(flash));
+    // Start witness, completion witness, snapshot body, publication word.
+    for (unsigned stage = 0; stage < 4; stage++) {
+        for (unsigned cut = 0; cut <= 4; cut++) {
+            memcpy(flash, backup, sizeof(flash));
+            mount_flash();
+            partial = cut;
+            fail_write = stage;
+            assert(!h_ack(&s, 0, 1));
+            mount_flash();
+            assert(get(1).protected_record && s.status.ack[0] == (stage == 3 && cut == 4));
+            assert(h_ack(&s, 0, 1));
+            mount_flash();
+            assert(get(1).protected_record && s.status.ack[0] == 1);
+        }
+    }
+    // Lose power twice while erasing a control sector.
+    memcpy(flash, backup, sizeof(flash));
+    mount_flash();
+    fail_erase = 0;
+    partial = 101;
+    assert(!h_ack(&s, 0, 1));
+    fail_erase = 0;
+    partial = 2041;
+    assert(!h_mount(&s, io, 42) && s.status.state == H_IO);
+    mount_flash();
+    assert(get(1).protected_record && h_ack(&s, 0, 1));
+    unsigned before = erases;
+    flash[88] ^= 1;
+    assert(!h_mount(&s, io, 42) && s.status.state == H_CORRUPT && erases == before);
+    puts(
+        "PASS first-record byte cuts, control witnesses, repeated interruption, unapproved damage");
+}
+
+static void reuse_recovery(void)
+{
+    reset();
+    assert(append(OBS_ED, 1));
+    unsigned target = s.head;
+    assert(h_erase_record(&s, 1));
+    assert(h_maintain(&s));
+    unsigned intent = s.slot * 256;
+    // Force reallocation of the very same page before the next snapshot.
+    s.head = target - 1;
+    assert(append(OBS_ED, 2) && s.head == target);
+    mount_flash();
+    assert(get(2).event.sequence == 102 && s.status.high_id == 2);
+    unsigned before = erases;
+    flash[intent + 252] |= 1; // model damaged completion bit replaying an old intent
+    assert(!h_mount(&s, io, 42) && s.status.state == H_CORRUPT && erases == before);
+    flash[intent + 252] &= 0xfe;
+    mount_flash();
+    assert(get(2).event.sequence == 102);
+
+    reset();
+    s.config.age_s = 1;
+    s.config.rollup_s = 2;
+    for (unsigned i = 1; i <= 2; i++) {
+        history_record_t r = item(OBS_STATS, i);
+        r.storage_missing = 9;
+        r.delivery_missing = i;
+        assert(h_append(&s, &r));
+    }
+    s.config.limit_kib = 1;
+    s.status.written = 1000;
+    assert(!h_maintain(&s) && s.status.write_limited);
+    assert(!s.pages[s.head].incompatible && s.status.count[OBS_STATS] == 2);
+    cfg.age_s = 1;
+    cfg.rollup_s = 2;
+    h_configure(&s, &cfg);
+    assert(h_maintain(&s));
+    mount_flash();
+    assert(get(3).storage_missing == 9 && get(3).delivery_missing == 3);
+    uint32_t loss = UINT32_MAX - 1;
+    h_loss(&loss, 9);
+    assert(loss == UINT32_MAX);
+    puts("PASS same-page reuse, stale intent rejection, write allowance retry, rollup loss "
+         "snapshots");
+}
+
 int main(void)
 {
     printf("host index+scratch=%zu record=%zu\n", sizeof(s), sizeof(history_record_t));
@@ -545,6 +966,13 @@ int main(void)
     cache_tests();
     checkpoints();
     model();
+    reuse_recovery();
+    boundary_cuts();
+    cache_retries();
+    ram_cursors();
+    pressure();
+    retirement_cuts();
+    rotation_cuts();
     exports();
     puts("history PASS");
     return 0;

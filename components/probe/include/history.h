@@ -28,6 +28,7 @@ typedef struct {
     history_state_t state;
     bool enabled, stopped, full, warning, write_limited, readonly, degraded;
     esp_err_t error, stop_result;
+    uint32_t stop_ticket, unsettled_batches;
     uint64_t generation, high_id, oldest, newest, ack[4], written, erased, logical, generated;
     uint32_t total, quota, live, writable, reclaimable, protected_bytes, overhead, occupied,
         blank_bytes;
@@ -60,6 +61,8 @@ typedef enum { H_RECORD, H_GAP, H_END, H_STALE, H_ERROR, H_MORE } history_result
 // All public operations use internal task stacks. Filter bounds are inclusive for IDs,
 // [since, until) for time. A zero selector is unrestricted. Reuse an unchanged filter.
 // Start with a zero cursor, or generation + after for forward incremental reads.
+// RAM records (token != 0, id == 0) are provisional, including RAM-only aggregates.
+// Use generation + epoch + after to resume RAM. Reverse after is inclusive.
 // A call returns at most one item. Continue on H_GAP and H_MORE. H_END ends this snapshot.
 esp_err_t history_status(history_status_t *out);
 history_result_t history_next(const history_filter_t *filter, history_cursor_t *cursor,

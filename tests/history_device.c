@@ -1,12 +1,15 @@
-// Isolated test NVS. Run only on a backed-up board with an erased history partition.
+// Isolated test NVS. Run only on a backed-up board with an erased history
+// partition.
 #include "history.h"
-#include "probe.h"
-#include "esp_timer.h"
+extern uint32_t monitor_plan_epoch(void);
+extern esp_err_t monitor_stop_epoch(uint32_t expected, uint32_t *ticket);
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include <string.h>
+#include "probe.h"
 #include <stdio.h>
+#include <string.h>
 #define CHECK(x)                                                                                   \
     do {                                                                                           \
         if (!(x)) {                                                                                \
@@ -50,6 +53,48 @@ void history_test(void)
         printf("PR3 RECOVERY PASS id=%llu sequence=%llu wifi=%lu\n", r->event.meta.id,
                r->event.sequence, (unsigned long)r->event.stats.counts[RF_WIFI].received);
         CHECK(!probe_restore() && !history_status(&h) && h.high_id);
+        uint64_t base = h.high_id, written = h.written, erased = h.erased, generated = h.generated;
+        unsigned commits = h.flushed;
+        CHECK(!probe_preset(LONG_TERM, c));
+        c->privacy.address = 2;
+        c->privacy.name = c->privacy.ssid = c->privacy.manufacturer = c->privacy.service = 0;
+        CHECK(!probe_save(c) && !monitor_init());
+        history_cursor_t ram = {0};
+        history_filter_t cache = {.cache = true};
+        CHECK(history_next(&cache, &ram, r, &gap) == H_RECORD && r->pending);
+        uint32_t stale = monitor_plan_epoch(), ticket = 0;
+        strcpy(c->system.name, "PR3-reuse");
+        c->system.log_level = 2;
+        c->reporting.period_s = 90;
+        CHECK(!probe_save(c) && !probe_save(c) && !probe_load());
+        // Resource preflight must fail without invalidating the existing token.
+        unsigned reserve = c->storage.reserve_kib;
+        c->storage.reserve_kib = 6144;
+        CHECK(probe_save(c) == ESP_ERR_NO_MEM);
+        c->storage.reserve_kib = reserve;
+        CHECK(history_next(&cache, &ram, r, &gap) == H_END && !history_status(&h) && h.pending);
+        printf("PR3 reuse and allocation rollback PASS epoch=%llu pending=%lu\n", ram.epoch,
+               h.pending);
+        CHECK(!monitor_start(MON_ALL));
+        CHECK(monitor_stop_epoch(stale, &ticket) == ESP_ERR_INVALID_STATE && !ticket);
+        vTaskDelay(pdMS_TO_TICKS(95000));
+        CHECK(!monitor_stop_epoch(monitor_plan_epoch(), &ticket));
+        vTaskDelay(pdMS_TO_TICKS(500));
+        CHECK(!history_flush() && !history_status(&h) && h.high_id > base && !h.pending);
+        printf("PR3 LONG_TERM PASS stats_s=%lu seconds=95 high=%llu commits=%lu "
+               "generated=%llu written=%llu erased=%llu heap=%lu ext=%lu stack=%lu\n",
+               c->scheduler.stats_s, h.high_id, h.flushed - commits, h.generated - generated,
+               h.written - written, h.erased - erased, h.internal_min, h.external_min, h.stack);
+        c->storage.batch_s = 300;
+        CHECK(!probe_save(c));
+        ram = (history_cursor_t){0};
+        CHECK(history_next(&cache, &ram, r, &gap) == H_RECORD);
+        unsigned purged = h.purged;
+        c->privacy.name = 1;
+        CHECK(!probe_save(c) && !history_status(&h) && h.purged > purged);
+        CHECK(history_next(&cache, &ram, r, &gap) == H_STALE);
+        printf("PR3 privacy purge PASS purged=%lu\n", h.purged - purged);
+        CHECK(!probe_restore());
         printf("PR3 DONE\n");
         return;
     }
@@ -98,9 +143,11 @@ void history_test(void)
         if (sec % 5)
             continue;
         CHECK(!history_status(&h) && !probe_info(&info));
-        printf("PR3 s=%d state=%u high=%llu live=%lu pending=%lu peak=%lu written=%llu erased=%llu "
+        printf("PR3 s=%d state=%u high=%llu live=%lu pending=%lu peak=%lu "
+               "written=%llu erased=%llu "
                "generated=%llu roll=%lu oldest=%llu heap=%u/%u ext=%u/%u alloc=%lu "
-               "stack=%lu/%lu/%lu delivery=%lu/%lu cache=%lu/%lu write=%lu/%lu wifi=%lu ble=%lu "
+               "stack=%lu/%lu/%lu delivery=%lu/%lu cache=%lu/%lu write=%lu/%lu "
+               "wifi=%lu ble=%lu "
                "ed=%lu cmp=%u export=%u\n",
                sec, h.state, h.high_id, h.live, h.pending, h.peak, h.written, h.erased, h.generated,
                h.rollups, h.oldest, info.internal_free, info.internal_min, info.external_free,
@@ -112,7 +159,8 @@ void history_test(void)
                exports);
         if (!(sec % 30) || sec == 1810)
             printf("PR3 quality windows=%llu incomplete=%u unassigned=%llu "
-                   "listen_us=%llu,%llu,%llu,%llu ble_loss=%lu,%lu,%lu drops=%lu rate=%lu peak=%lu "
+                   "listen_us=%llu,%llu,%llu,%llu ble_loss=%lu,%lu,%lu drops=%lu "
+                   "rate=%lu peak=%lu "
                    "forecast=%llu live_stats=%lu live_ch=%lu\n",
                    windows, incomplete, uncertain, listen[1], listen[2], listen[3], listen[4],
                    h.delivery[OBS_BLE], h.cache_loss[OBS_BLE], h.write_loss[OBS_BLE],
