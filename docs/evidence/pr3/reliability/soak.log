@@ -1,0 +1,1395 @@
+I (2055) esp_psram: SPI SRAM memory test OK
+I (2064) cpu_start: Pro cpu start user code
+I (2064) cpu_start: cpu freq: 240000000 Hz
+I (2064) app_init: Application information:
+I (2064) app_init: Project name:     rf_probe
+I (2064) app_init: App version:      0.3.0
+I (2064) app_init: Compile time:     Dec 16 2026 11:20:29
+I (2065) app_init: ELF file SHA256:  d118a0630...
+I (2065) app_init: ESP-IDF:          v5.5.4
+I (2065) efuse_init: Min chip rev:     v1.0
+I (2065) efuse_init: Max chip rev:     v1.99 
+I (2065) efuse_init: Chip rev:         v1.2
+I (2066) heap_init: Initializing. RAM available for dynamic allocation:
+I (2066) heap_init: At 408309C0 len 0002BBE0 (174 KiB): RAM
+I (2066) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2066) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2067) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2068) spi_flash: detected chip: boya
+I (2068) spi_flash: flash io: dio
+W (2068) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2069) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2069) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2071) main_task: Started on CPU0
+I (2071) main_task: Calling app_main()
+I (6301) probe: mode=0 state=1; network/management unavailable; beacon=off
+PR3 start state=2 schema=6 high=37025 generation=1561846962677852750 scanning=0
+W (7381) wifi:WDEV_RXCCK_DELAY:960
+W (7381) wifi:WDEV_RXOFDM_DELAY:256
+W (7381) wifi:WDEV_RX_11G_OFDM_DELAY:257
+W (7381) wifi:WDEV_TXCCK_DELAY:630
+W (7381) wifi:WDEV_TXOFDM_DELAY:94
+W (7381) wifi:ACK_TAB0   :0x   90a0b, QAM16:0x9 (24Mbps), QPSK:0xa (12Mbps), BPSK:0xb (6Mbps)
+W (7381) wifi:CTS_TAB0   :0x   90a0b, QAM16:0x9 (24Mbps), QPSK:0xa (12Mbps), BPSK:0xb (6Mbps)
+W (7381) wifi:WDEVBEAMFORMCONF:0x61d7120, HE_BF_RPT_RA_SET_OPT:1
+W (7381) wifi:WDEVVHTBEAMFORMCONF: 0x61d7120, WDEV_VHT_BEAMFORMEE_ENA: 1, WDEV_VHT_NG_SEL: 0
+W (7381) wifi:(agc)0x600a7128:0xd218d800, min.avgNF:0xce->0xd2(dB), RCalCount:0x18d, min.RRssi:0x800(-128.00)
+W (7381) wifi:MODEM_SYSCON_WIFI_BB_CFG_REG(0x600a9c18):0x10003802
+W (7381) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (7381) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (7381) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (7381) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (7381) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (7381) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (7381) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (7381) wifi:(phy)rate:0x8(    48Mbps), pwr:17, txing:17
+W (7381) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (7381) wifi:(phy)rate:0xa(    12Mbps), pwr:19, txing:19
+W (7381) wifi:(phy)rate:0xb(     6Mbps), pwr:19, txing:19
+W (7381) wifi:(phy)rate:0xc(    54Mbps), pwr:17, txing:17
+W (7381) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (7381) wifi:(phy)rate:0xe(    18Mbps), pwr:19, txing:19
+W (7381) wifi:(phy)rate:0xf(     9Mbps), pwr:19, txing:19
+W (7391) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:19, bw40:18), txing:19, HE pwr(bw20:19), txing:19
+W (7391) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:19, bw40:18), txing:19, HE pwr(bw20:19), txing:19
+W (7391) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:18, bw40:17), txing:18, HE pwr(bw20:18), txing:18
+W (7391) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:18, bw40:17), txing:18, HE pwr(bw20:18), txing:18
+W (7391) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (7391) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (7391) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (7391) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (7391) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:19, bw40:16), txing:19, HE pwr(bw20:16), txing:16
+W (7391) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:18, bw40:16), txing:18, HE pwr(bw20:15), txing:15
+W (7391) wifi:(hal)co_hosted_bss:0, max_indicator:0, bitmask:0xff, mBSSIDsEnable:0
+PR3 s=5 state=2 high=37061 live=261108 pending=64584 peak=94392 written=10804 erased=94208 generated=5280 roll=0 oldest=33963 heap=60288/57180 ext=5107560/5107560 alloc=1954912 stack=4152/4584/3032 delivery=0/0 cache=0/0 write=0/0 wifi=122 ble=176 ed=10 cmp=0 export=0
+PR3 SAMPLE 485233014eaaef9b89cbac15c390000000000000ff00a1050601000004fea737030001d8414ed909f3831601000301000318f36f0006f1000701000b010007c00511000111000111000102000603000301000c010007f10010986e51000518f36f000607030046f1fd0d00093d00033d00173d000398d06a0005fff3ffffffffffffa2f798af0700092e00032e00172e0003108d610005a1f2ffffffffffff9feffd8b06003ba411000a04000304001704000343926c00054dfeffffffffffff91983d000f1300130b00131900630600ff00ff00392c000307000701000392ffffffffffffff92ff92ff003001000391ffffffffffffff91ff91ff004001000392ffffffffffffff92ff92ff004001000398ffffffffffffff98ff98ff0010
+PR3 s=10 state=2 high=37138 live=261716 pending=79488 peak=94392 written=22252 erased=106496 generated=16340 roll=0 oldest=34148 heap=57588/57180 ext=5107560/5100252 alloc=1954912 stack=4140/4488/3032 delivery=0/0 cache=0/0 write=0/0 wifi=265 ble=299 ed=20 cmp=0 export=0
+PR3 s=15 state=2 high=37241 live=261032 pending=36432 peak=94392 written=38744 erased=131072 generated=32076 roll=0 oldest=34411 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4140/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=358 ble=463 ed=29 cmp=0 export=1038
+PR3 s=20 state=2 high=37328 live=261128 pending=8280 peak=94392 written=53015 erased=147456 generated=45784 roll=0 oldest=34740 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=470 ble=617 ed=40 cmp=0 export=1756
+PR3 s=25 state=2 high=37401 live=259488 pending=38088 peak=94392 written=66249 erased=184320 generated=55932 roll=5 oldest=34776 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=593 ble=774 ed=49 cmp=1 export=2051
+PR3 s=30 state=2 high=37493 live=259312 pending=13248 peak=94392 written=82870 erased=221184 generated=69776 roll=10 oldest=34940 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=689 ble=920 ed=59 cmp=1 export=2348
+PR3 quality windows=14 incomplete=1 unassigned=0 listen_us=12966294,7240576,6061924,63223 ble_loss=0,0,0 drops=0 rate=2466 peak=6773 forecast=123 live_stats=43 live_ch=630
+PR3 s=35 state=2 high=37593 live=259224 pending=18216 peak=94392 written=98960 erased=258048 generated=83432 roll=15 oldest=35144 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=820 ble=1087 ed=69 cmp=2 export=3407
+PR3 s=40 state=2 high=37675 live=260364 pending=0 peak=94392 written=112601 erased=282624 generated=95796 roll=16 oldest=35255 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=972 ble=1249 ed=80 cmp=2 export=4116
+PR3 s=45 state=2 high=37745 live=259232 pending=33120 peak=94392 written=124819 erased=303104 generated=105956 roll=20 oldest=35330 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=1107 ble=1394 ed=89 cmp=3 export=4405
+PR3 s=50 state=2 high=37838 live=256992 pending=4968 peak=94392 written=141146 erased=339968 generated=119768 roll=25 oldest=35481 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=1211 ble=1547 ed=100 cmp=3 export=4708
+PR3 s=55 state=2 high=37910 live=259720 pending=36432 peak=94392 written=153278 erased=360448 generated=130104 roll=30 oldest=35481 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=1365 ble=1679 ed=109 cmp=4 export=5755
+PR3 s=60 state=2 high=38000 live=261180 pending=9936 peak=94392 written=168499 erased=380928 generated=143828 roll=33 oldest=35713 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=1466 ble=1802 ed=120 cmp=4 export=6478
+PR3 quality windows=29 incomplete=3 unassigned=0 listen_us=27013965,14818451,12553620,131307 ble_loss=0,0,0 drops=0 rate=2649 peak=6773 forecast=114 live_stats=45 live_ch=687
+PR3 s=65 state=2 high=38072 live=256056 pending=39744 peak=94392 written=181066 erased=409600 generated=154084 roll=37 oldest=35751 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=1586 ble=1941 ed=129 cmp=5 export=6770
+PR3 s=70 state=2 high=38173 live=259984 pending=0 peak=94392 written=197790 erased=434176 generated=168728 roll=42 oldest=35882 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=1708 ble=2067 ed=139 cmp=5 export=7070
+PR3 s=75 state=2 high=38245 live=258804 pending=33120 peak=94392 written=210275 erased=466944 generated=178864 roll=47 oldest=35920 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=1815 ble=2224 ed=149 cmp=6 export=8129
+PR3 s=80 state=2 high=38336 live=261108 pending=3312 peak=94392 written=225743 erased=487424 generated=192832 roll=50 oldest=35942 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=1919 ble=2373 ed=159 cmp=6 export=8844
+PR3 s=85 state=2 high=38409 live=257908 pending=33120 peak=94392 written=238460 erased=516096 generated=202808 roll=55 oldest=35944 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=2039 ble=2545 ed=169 cmp=7 export=9139
+PR3 s=90 state=2 high=38501 live=260592 pending=4968 peak=94392 written=254660 erased=548864 generated=216768 roll=60 oldest=35946 heap=60284/57180 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=2159 ble=2714 ed=180 cmp=7 export=9436
+PR3 quality windows=44 incomplete=5 unassigned=0 listen_us=41187064,22387875,19008700,199111 ble_loss=0,0,0 drops=0 rate=2719 peak=6773 forecast=112 live_stats=51 live_ch=640
+PR3 s=95 state=2 high=38572 live=259756 pending=36432 peak=94392 written=266775 erased=573440 generated=227004 roll=64 oldest=36016 heap=60284/57172 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=2289 ble=2865 ed=189 cmp=8 export=10490
+PR3 s=100 state=2 high=38663 live=261396 pending=9936 peak=94392 written=282168 erased=593920 generated=240908 roll=67 oldest=36151 heap=60284/57172 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=2432 ble=3017 ed=199 cmp=8 export=11220
+PR3 s=105 state=2 high=38751 live=262008 pending=14904 peak=94392 written=297361 erased=622592 generated=253868 roll=71 oldest=36227 heap=57588/57172 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=2571 ble=3153 ed=209 cmp=9 export=11509
+PR3 s=110 state=2 high=38835 live=260684 pending=1656 peak=94392 written=312350 erased=659456 generated=265976 roll=76 oldest=36263 heap=60284/57172 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=2701 ble=3280 ed=220 cmp=10 export=11806
+PR3 s=115 state=2 high=38907 live=261000 pending=33120 peak=94392 written=324651 erased=688128 generated=276196 roll=81 oldest=36264 heap=60284/57172 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=2865 ble=3406 ed=229 cmp=11 export=12863
+PR3 s=120 state=2 high=38999 live=261168 pending=3312 peak=94392 written=340760 erased=716800 generated=290296 roll=84 oldest=36268 heap=60284/57172 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=2971 ble=3559 ed=239 cmp=11 export=13582
+PR3 quality windows=59 incomplete=11 unassigned=0 listen_us=55531442,29907919,25489931,267197 ble_loss=0,0,0 drops=0 rate=2757 peak=6773 forecast=111 live_stats=38 live_ch=608
+PR3 s=125 state=2 high=39072 live=259292 pending=33120 peak=94392 written=353588 erased=745472 generated=300760 roll=88 oldest=36270 heap=60284/56364 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=3108 ble=3705 ed=249 cmp=12 export=13877
+PR3 s=130 state=2 high=39164 live=262036 pending=6624 peak=94392 written=369752 erased=774144 generated=314524 roll=93 oldest=36272 heap=60284/56364 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=3205 ble=3852 ed=260 cmp=12 export=14177
+PR3 s=135 state=2 high=39243 live=257908 pending=36432 peak=94392 written=383169 erased=815104 generated=325128 roll=98 oldest=36276 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=3326 ble=4018 ed=269 cmp=13 export=15240
+PR3 s=140 state=2 high=39332 live=259108 pending=9936 peak=94392 written=398804 erased=839680 generated=338996 roll=101 oldest=36281 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=3426 ble=4184 ed=279 cmp=13 export=15953
+PR3 s=145 state=2 high=39420 live=260520 pending=13248 peak=94392 written=413688 erased=860160 generated=351932 roll=105 oldest=36362 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=3588 ble=4345 ed=289 cmp=14 export=16249
+PR3 s=150 state=2 high=39502 live=260664 pending=1656 peak=94392 written=427411 erased=888832 generated=363540 roll=110 oldest=36419 heap=60276/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=3728 ble=4512 ed=299 cmp=14 export=16549
+PR3 quality windows=74 incomplete=13 unassigned=0 listen_us=69546796,37561574,31987583,335344 ble_loss=0,0,0 drops=0 rate=2782 peak=6773 forecast=110 live_stats=34 live_ch=523
+PR3 s=155 state=2 high=39575 live=260308 pending=33120 peak=94392 written=439869 erased=913408 generated=373952 roll=115 oldest=36556 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=3861 ble=4688 ed=309 cmp=15 export=17600
+PR3 s=160 state=2 high=39666 live=260484 pending=3312 peak=94392 written=455580 erased=942080 generated=387648 roll=118 oldest=36589 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=3991 ble=4822 ed=319 cmp=15 export=18325
+PR3 s=165 state=2 high=39740 live=259044 pending=36432 peak=94392 written=468213 erased=966656 generated=398244 roll=122 oldest=36648 heap=57588/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=4145 ble=4978 ed=329 cmp=16 export=18617
+PR3 s=170 state=2 high=39833 live=260284 pending=6624 peak=94392 written=484256 erased=995328 generated=412028 roll=127 oldest=36663 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=4277 ble=5106 ed=340 cmp=16 export=18920
+PR3 s=175 state=2 high=39907 live=258900 pending=36432 peak=94392 written=497833 erased=1040384 generated=422492 roll=132 oldest=36668 heap=57580/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=4382 ble=5256 ed=349 cmp=17 export=19977
+PR3 s=180 state=2 high=39997 live=261656 pending=6624 peak=94392 written=513894 erased=1073152 generated=436276 roll=135 oldest=36673 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=4487 ble=5378 ed=359 cmp=17 export=20696
+PR3 quality windows=89 incomplete=14 unassigned=0 listen_us=83891736,45155024,38470852,403144 ble_loss=0,0,0 drops=0 rate=2799 peak=6773 forecast=109 live_stats=31 live_ch=512
+PR3 s=185 state=2 high=40070 live=259176 pending=36432 peak=94392 written=527235 erased=1114112 generated=446308 roll=140 oldest=36677 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=4629 ble=5520 ed=369 cmp=18 export=20991
+PR3 s=190 state=2 high=40162 live=262084 pending=6624 peak=94392 written=545011 erased=1171456 generated=460444 roll=144 oldest=36686 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=4764 ble=5677 ed=379 cmp=18 export=21288
+PR3 s=195 state=2 high=40234 live=260848 pending=38088 peak=94392 written=559018 erased=1232896 generated=470488 roll=148 oldest=36696 heap=57588/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=4877 ble=5843 ed=389 cmp=19 export=22353
+PR3 s=200 state=2 high=40334 live=261704 pending=6624 peak=94392 written=578076 erased=1298432 generated=485312 roll=152 oldest=36707 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=4984 ble=5983 ed=399 cmp=19 export=23072
+PR3 s=205 state=2 high=40406 live=258304 pending=36432 peak=94392 written=591880 erased=1343488 generated=495476 roll=156 oldest=36720 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=5111 ble=6132 ed=409 cmp=20 export=23361
+PR3 s=210 state=2 high=40497 live=260344 pending=11592 peak=94392 written=607460 erased=1372160 generated=509044 roll=161 oldest=36752 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=5223 ble=6279 ed=420 cmp=20 export=23664
+PR3 quality windows=104 incomplete=17 unassigned=0 listen_us=97796471,52766788,44989986,470860 ble_loss=0,0,0 drops=0 rate=2844 peak=6773 forecast=109 live_stats=33 live_ch=367
+PR3 s=215 state=2 high=40594 live=260524 pending=1656 peak=94392 written=624036 erased=1400832 generated=523420 roll=166 oldest=36857 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=5381 ble=6436 ed=429 cmp=21 export=24722
+PR3 s=220 state=2 high=40666 live=258448 pending=4968 peak=94392 written=636030 erased=1421312 generated=533820 roll=169 oldest=36960 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=5492 ble=6577 ed=439 cmp=22 export=25442
+PR3 s=225 state=2 high=40737 live=256644 pending=36432 peak=94392 written=648491 erased=1449984 generated=543960 roll=173 oldest=37029 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=5670 ble=6738 ed=449 cmp=23 export=25737
+PR3 s=230 state=2 high=40829 live=259028 pending=11592 peak=94392 written=664491 erased=1474560 generated=557960 roll=178 oldest=37032 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=5812 ble=6863 ed=459 cmp=23 export=26034
+PR3 s=235 state=2 high=40928 live=261156 pending=1656 peak=94392 written=681035 erased=1507328 generated=572308 roll=183 oldest=37167 heap=57580/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=5950 ble=7029 ed=469 cmp=24 export=27098
+PR3 s=240 state=2 high=41001 live=258840 pending=1656 peak=94392 written=693209 erased=1527808 generated=582888 roll=186 oldest=37294 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=6063 ble=7165 ed=480 cmp=25 export=27812
+PR3 quality windows=119 incomplete=19 unassigned=0 listen_us=112143751,60347459,51487871,538563 ble_loss=0,0,0 drops=0 rate=2845 peak=6773 forecast=109 live_stats=24 live_ch=400
+PR3 s=245 state=2 high=41069 live=257260 pending=34776 peak=94392 written=705034 erased=1548288 generated=592600 roll=190 oldest=37329 heap=60284/56112 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=6194 ble=7300 ed=489 cmp=26 export=28104
+PR3 s=250 state=2 high=41159 live=259932 pending=11592 peak=94392 written=720605 erased=1576960 generated=606148 roll=195 oldest=37335 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=6320 ble=7435 ed=500 cmp=26 export=28401
+PR3 s=255 state=2 high=41234 live=259752 pending=38088 peak=94392 written=733118 erased=1601536 generated=616616 roll=200 oldest=37336 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=6441 ble=7575 ed=509 cmp=27 export=29453
+PR3 s=260 state=2 high=41330 live=261128 pending=1656 peak=94392 written=748985 erased=1622016 generated=631016 roll=203 oldest=37391 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=6578 ble=7733 ed=519 cmp=27 export=30179
+PR3 s=265 state=2 high=41411 live=258424 pending=33120 peak=94392 written=762552 erased=1650688 generated=642340 roll=207 oldest=37428 heap=57588/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=6702 ble=7882 ed=529 cmp=28 export=30471
+PR3 s=270 state=2 high=41502 live=259512 pending=6624 peak=94392 written=778375 erased=1679360 generated=655916 roll=212 oldest=37437 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=6845 ble=8009 ed=540 cmp=28 export=30774
+PR3 quality windows=134 incomplete=19 unassigned=0 listen_us=126524388,67928050,57954391,606677 ble_loss=0,0,0 drops=0 rate=2845 peak=6773 forecast=109 live_stats=30 live_ch=329
+PR3 s=275 state=2 high=41575 live=259216 pending=36432 peak=94392 written=790839 erased=1703936 generated=666328 roll=217 oldest=37465 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=6971 ble=8162 ed=549 cmp=29 export=31826
+PR3 s=280 state=2 high=41662 live=261960 pending=13248 peak=94392 written=805646 erased=1728512 generated=679624 roll=220 oldest=37495 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=7075 ble=8339 ed=559 cmp=29 export=32552
+PR3 s=285 state=2 high=41759 live=260876 pending=0 peak=94392 written=822112 erased=1753088 generated=693916 roll=224 oldest=37503 heap=57588/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=7228 ble=8483 ed=569 cmp=30 export=32845
+PR3 s=290 state=2 high=41833 live=259300 pending=4968 peak=94392 written=835010 erased=1785856 generated=704480 roll=229 oldest=37534 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=7342 ble=8589 ed=580 cmp=31 export=33142
+PR3 s=295 state=2 high=41905 live=259164 pending=36432 peak=94392 written=847041 erased=1810432 generated=714444 roll=234 oldest=37546 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=7486 ble=8716 ed=589 cmp=32 export=34212
+PR3 s=300 state=2 high=41997 live=261580 pending=9936 peak=94392 written=862590 erased=1830912 generated=728512 roll=237 oldest=37577 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=7614 ble=8857 ed=599 cmp=32 export=34926
+PR3 quality windows=149 incomplete=20 unassigned=0 listen_us=140912122,75435946,64438067,674394 ble_loss=0,0,0 drops=0 rate=2841 peak=6773 forecast=109 live_stats=27 live_ch=270
+PR3 s=305 state=2 high=42071 live=256848 pending=38088 peak=94392 written=875521 erased=1863680 generated=738684 roll=242 oldest=37669 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=7754 ble=9001 ed=609 cmp=33 export=35221
+PR3 s=310 state=2 high=42168 live=259524 pending=3312 peak=94392 written=891834 erased=1888256 generated=753020 roll=247 oldest=37674 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=7856 ble=9134 ed=620 cmp=33 export=35521
+PR3 s=315 state=2 high=42240 live=258976 pending=34776 peak=94392 written=904148 erased=1912832 generated=763252 roll=252 oldest=37831 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=7980 ble=9270 ed=629 cmp=34 export=36573
+PR3 s=320 state=2 high=42330 live=258324 pending=4968 peak=94392 written=919263 erased=1937408 generated=777048 roll=254 oldest=37965 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=8100 ble=9410 ed=640 cmp=34 export=37301
+PR3 s=325 state=2 high=42401 live=256776 pending=36432 peak=94392 written=931688 erased=1957888 generated=787408 roll=258 oldest=38005 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=8231 ble=9572 ed=649 cmp=35 export=37590
+PR3 s=330 state=2 high=42494 live=260008 pending=11592 peak=94392 written=947558 erased=1982464 generated=801224 roll=263 oldest=38096 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=8351 ble=9724 ed=660 cmp=35 export=37897
+PR3 quality windows=164 incomplete=23 unassigned=0 listen_us=154864715,83089128,70988641,742112 ble_loss=0,0,0 drops=0 rate=2840 peak=6773 forecast=108 live_stats=21 live_ch=257
+PR3 s=335 state=2 high=42583 live=258264 pending=13248 peak=94392 written=962751 erased=2015232 generated=814192 roll=268 oldest=38173 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=8479 ble=9897 ed=669 cmp=36 export=38953
+PR3 s=340 state=2 high=42663 live=261228 pending=3312 peak=94392 written=975930 erased=2031616 generated=826092 roll=271 oldest=38338 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=8594 ble=10042 ed=680 cmp=36 export=39675
+PR3 s=345 state=2 high=42734 live=256748 pending=36432 peak=94392 written=988237 erased=2056192 generated=836060 roll=275 oldest=38376 heap=57588/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=8726 ble=10187 ed=689 cmp=37 export=39970
+PR3 s=350 state=2 high=42824 live=258840 pending=11592 peak=94392 written=1003926 erased=2084864 generated=849728 roll=280 oldest=38506 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=8864 ble=10328 ed=700 cmp=37 export=40267
+PR3 s=355 state=2 high=42899 live=258528 pending=39744 peak=94392 written=1016331 erased=2109440 generated=860072 roll=285 oldest=38628 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=8985 ble=10464 ed=709 cmp=38 export=41327
+PR3 s=360 state=2 high=42996 live=260244 pending=1656 peak=94392 written=1032487 erased=2134016 generated=874748 roll=288 oldest=38675 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=9121 ble=10625 ed=719 cmp=38 export=42047
+PR3 quality windows=179 incomplete=24 unassigned=0 listen_us=169078072,90612497,77430841,809820 ble_loss=0,0,0 drops=0 rate=2839 peak=6773 forecast=108 live_stats=18 live_ch=290
+PR3 s=365 state=2 high=43069 live=259664 pending=34776 peak=94392 written=1044969 erased=2154496 generated=885176 roll=292 oldest=38839 heap=57588/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=9242 ble=10784 ed=729 cmp=39 export=42339
+PR3 s=370 state=2 high=43158 live=258432 pending=9936 peak=94392 written=1060642 erased=2183168 generated=898560 roll=297 oldest=38894 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=9381 ble=10947 ed=739 cmp=39 export=42642
+PR3 s=375 state=2 high=43255 live=259120 pending=1656 peak=94392 written=1077262 erased=2215936 generated=912972 roll=302 oldest=39094 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=9519 ble=11100 ed=749 cmp=40 export=43694
+PR3 s=380 state=2 high=43326 live=259388 pending=4968 peak=94392 written=1088765 erased=2232320 generated=923128 roll=305 oldest=39158 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=9619 ble=11248 ed=759 cmp=41 export=44414
+PR3 s=385 state=2 high=43397 live=258060 pending=36432 peak=94392 written=1100891 erased=2252800 generated=933184 roll=309 oldest=39173 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=9738 ble=11381 ed=769 cmp=42 export=44706
+PR3 s=390 state=2 high=43489 live=257344 pending=9936 peak=94392 written=1117062 erased=2285568 generated=947092 roll=314 oldest=39344 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=9877 ble=11505 ed=779 cmp=42 export=45003
+PR3 quality windows=194 incomplete=26 unassigned=0 listen_us=183260461,98192214,83887055,877961 ble_loss=0,0,0 drops=0 rate=2838 peak=6773 forecast=108 live_stats=24 live_ch=305
+PR3 s=395 state=2 high=43581 live=259752 pending=13248 peak=94392 written=1132072 erased=2310144 generated=960136 roll=319 oldest=39428 heap=57588/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=9992 ble=11641 ed=789 cmp=43 export=46067
+PR3 s=400 state=2 high=43664 live=260116 pending=0 peak=94392 written=1145968 erased=2330624 generated=972508 roll=322 oldest=39529 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=10132 ble=11758 ed=800 cmp=43 export=46787
+PR3 s=405 state=2 high=43734 live=257744 pending=33120 peak=94392 written=1157949 erased=2355200 generated=982408 roll=326 oldest=39691 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=10284 ble=11903 ed=809 cmp=44 export=47086
+PR3 s=410 state=2 high=43826 live=258152 pending=6624 peak=94392 written=1174212 erased=2383872 generated=996420 roll=331 oldest=39762 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=10426 ble=12041 ed=820 cmp=44 export=47383
+PR3 s=415 state=2 high=43898 live=256560 pending=38088 peak=94392 written=1186316 erased=2412544 generated=1006448 roll=336 oldest=39860 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=10544 ble=12194 ed=829 cmp=45 export=48441
+PR3 s=420 state=2 high=43986 live=261304 pending=13248 peak=94392 written=1201257 erased=2428928 generated=1020124 roll=339 oldest=39961 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=10673 ble=12344 ed=839 cmp=45 export=49163
+PR3 quality windows=209 incomplete=29 unassigned=0 listen_us=197600448,105754384,90363399,945692 ble_loss=0,0,0 drops=0 rate=2835 peak=6773 forecast=108 live_stats=21 live_ch=338
+PR3 s=425 state=2 high=44087 live=259280 pending=1656 peak=94392 written=1218735 erased=2457600 generated=1034980 roll=344 oldest=40026 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=10796 ble=12479 ed=849 cmp=46 export=49455
+PR3 s=430 state=2 high=44164 live=259084 pending=4968 peak=94392 written=1231256 erased=2486272 generated=1045428 roll=349 oldest=40195 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=10936 ble=12638 ed=859 cmp=47 export=49758
+PR3 s=435 state=2 high=44236 live=258608 pending=39744 peak=94392 written=1243657 erased=2510848 generated=1055740 roll=354 oldest=40224 heap=57580/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=11051 ble=12791 ed=869 cmp=48 export=50818
+PR3 s=440 state=2 high=44323 live=260736 pending=13248 peak=94392 written=1258222 erased=2527232 generated=1069244 roll=356 oldest=40368 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=11143 ble=12913 ed=879 cmp=48 export=51544
+PR3 s=445 state=2 high=44421 live=258420 pending=3312 peak=94392 written=1275220 erased=2560000 generated=1083612 roll=361 oldest=40494 heap=57580/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=11281 ble=13075 ed=889 cmp=49 export=51839
+PR3 s=450 state=2 high=44493 live=259704 pending=4968 peak=94392 written=1287368 erased=2580480 generated=1094100 roll=365 oldest=40536 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=11375 ble=13215 ed=899 cmp=50 export=52136
+PR3 quality windows=224 incomplete=30 unassigned=0 listen_us=211595406,113388019,96937554,1013805 ble_loss=0,0,0 drops=0 rate=2838 peak=6773 forecast=108 live_stats=27 live_ch=353
+PR3 s=455 state=2 high=44564 live=258812 pending=36432 peak=94392 written=1299210 erased=2605056 generated=1103868 roll=370 oldest=40672 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=11508 ble=13385 ed=909 cmp=51 export=53200
+PR3 s=460 state=2 high=44664 live=260556 pending=0 peak=94392 written=1315444 erased=2629632 generated=1118652 roll=373 oldest=40760 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=11628 ble=13566 ed=919 cmp=51 export=53914
+PR3 s=465 state=2 high=44735 live=259568 pending=33120 peak=94392 written=1327744 erased=2650112 generated=1128888 roll=377 oldest=40869 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=11787 ble=13716 ed=929 cmp=52 export=54206
+PR3 s=470 state=2 high=44828 live=258680 pending=4968 peak=94392 written=1343818 erased=2678784 generated=1142652 roll=382 oldest=41025 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=11887 ble=13863 ed=940 cmp=52 export=54509
+PR3 s=475 state=2 high=44900 live=258152 pending=36432 peak=94392 written=1356047 erased=2707456 generated=1152812 roll=387 oldest=41032 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=12016 ble=13993 ed=949 cmp=53 export=55567
+PR3 s=480 state=2 high=44989 live=258888 pending=11592 peak=94392 written=1371251 erased=2727936 generated=1166508 roll=390 oldest=41200 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=12129 ble=14123 ed=960 cmp=53 export=56287
+PR3 quality windows=239 incomplete=30 unassigned=0 listen_us=225443395,120993806,103445295,1082397 ble_loss=0,0,0 drops=0 rate=2835 peak=6773 forecast=108 live_stats=24 live_ch=386
+PR3 s=485 state=2 high=45085 live=261932 pending=1656 peak=94392 written=1387396 erased=2748416 generated=1180728 roll=394 oldest=41290 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=12249 ble=14275 ed=969 cmp=54 export=56582
+PR3 s=490 state=2 high=45159 live=261832 pending=4968 peak=94392 written=1400048 erased=2777088 generated=1191220 roll=399 oldest=41357 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=12361 ble=14417 ed=979 cmp=55 export=56882
+PR3 s=495 state=2 high=45236 live=258384 pending=39744 peak=94392 written=1412892 erased=2805760 generated=1201776 roll=404 oldest=41368 heap=57588/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=12474 ble=14588 ed=989 cmp=56 export=57946
+PR3 s=500 state=2 high=45327 live=258940 pending=9936 peak=94392 written=1428377 erased=2830336 generated=1215764 roll=407 oldest=41398 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=12576 ble=14708 ed=999 cmp=56 export=58666
+PR3 s=505 state=2 high=45423 live=260848 pending=0 peak=94392 written=1444380 erased=2850816 generated=1229880 roll=411 oldest=41399 heap=60284/56104 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=12691 ble=14846 ed=1009 cmp=57 export=58961
+PR3 s=510 state=2 high=45498 live=260012 pending=1656 peak=94392 written=1457007 erased=2875392 generated=1240428 roll=416 oldest=41412 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=12795 ble=14975 ed=1019 cmp=58 export=59264
+PR3 quality windows=254 incomplete=30 unassigned=0 listen_us=239971379,128512704,109895308,1174822 ble_loss=0,0,0 drops=0 rate=2836 peak=6773 forecast=108 live_stats=30 live_ch=351
+PR3 s=515 state=2 high=45570 live=260164 pending=33120 peak=94392 written=1469181 erased=2904064 generated=1250504 roll=421 oldest=41537 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=12932 ble=15100 ed=1029 cmp=59 export=60322
+PR3 s=520 state=2 high=45660 live=258176 pending=4968 peak=94392 written=1484982 erased=2928640 generated=1264524 roll=424 oldest=41702 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=13072 ble=15226 ed=1039 cmp=59 export=61048
+PR3 s=525 state=2 high=45732 live=257552 pending=41400 peak=94392 written=1497501 erased=2949120 generated=1275008 roll=428 oldest=41770 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=13196 ble=15368 ed=1049 cmp=60 export=61340
+PR3 s=530 state=2 high=45837 live=260312 pending=0 peak=94392 written=1514858 erased=2981888 generated=1290160 roll=433 oldest=41805 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=13283 ble=15493 ed=1060 cmp=60 export=61646
+PR3 s=535 state=2 high=45908 live=256804 pending=33120 peak=94392 written=1527481 erased=3010560 generated=1300428 roll=438 oldest=41829 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=13430 ble=15637 ed=1069 cmp=61 export=62710
+PR3 s=540 state=2 high=45999 live=260956 pending=4968 peak=94392 written=1542847 erased=3026944 generated=1314548 roll=441 oldest=41833 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=13521 ble=15790 ed=1079 cmp=61 export=63434
+PR3 quality windows=269 incomplete=32 unassigned=0 listen_us=254148026,136103367,116354656,1242627 ble_loss=0,0,0 drops=0 rate=2838 peak=6773 forecast=108 live_stats=27 live_ch=332
+PR3 s=545 state=2 high=46070 live=258172 pending=38088 peak=94392 written=1555452 erased=3055616 generated=1324796 roll=445 oldest=41857 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=13659 ble=15956 ed=1089 cmp=62 export=63732
+PR3 s=550 state=2 high=46161 live=259864 pending=9936 peak=94392 written=1571736 erased=3084288 generated=1338792 roll=450 oldest=41870 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=13755 ble=16075 ed=1099 cmp=62 export=64032
+PR3 s=555 state=2 high=46250 live=259604 pending=13248 peak=94392 written=1587254 erased=3117056 generated=1352048 roll=455 oldest=41969 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=13862 ble=16237 ed=1109 cmp=63 export=65102
+PR3 s=560 state=2 high=46331 live=261792 pending=1656 peak=94392 written=1600643 erased=3133440 generated=1364148 roll=458 oldest=42036 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=13979 ble=16403 ed=1119 cmp=63 export=65826
+PR3 s=565 state=2 high=46404 live=255720 pending=34776 peak=94392 written=1614039 erased=3162112 generated=1374760 roll=463 oldest=42094 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=14069 ble=16560 ed=1129 cmp=64 export=66120
+PR3 s=570 state=2 high=46495 live=258848 pending=6624 peak=94392 written=1630099 erased=3190784 generated=1388780 roll=468 oldest=42203 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=14192 ble=16695 ed=1139 cmp=64 export=66432
+PR3 quality windows=284 incomplete=35 unassigned=0 listen_us=268176367,143732860,122824215,1310413 ble_loss=0,0,0 drops=0 rate=2841 peak=6773 forecast=108 live_stats=21 live_ch=272
+PR3 s=575 state=2 high=46568 live=258408 pending=36432 peak=94392 written=1642734 erased=3215360 generated=1399332 roll=473 oldest=42232 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=14325 ble=16847 ed=1149 cmp=65 export=67502
+PR3 s=580 state=2 high=46662 live=260620 pending=0 peak=94392 written=1658694 erased=3235840 generated=1414012 roll=475 oldest=42304 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=14430 ble=17005 ed=1159 cmp=65 export=68238
+PR3 s=585 state=2 high=46733 live=257224 pending=33120 peak=94392 written=1671506 erased=3264512 generated=1424324 roll=480 oldest=42357 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=14553 ble=17163 ed=1169 cmp=66 export=68535
+PR3 s=590 state=2 high=46826 live=257680 pending=8280 peak=94392 written=1688207 erased=3293184 generated=1438760 roll=485 oldest=42529 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=14674 ble=17303 ed=1180 cmp=66 export=68837
+PR3 s=595 state=2 high=46906 live=258424 pending=34776 peak=94392 written=1700966 erased=3317760 generated=1449924 roll=489 oldest=42537 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=14803 ble=17469 ed=1189 cmp=67 export=69911
+PR3 s=600 state=2 high=46994 live=260276 pending=9936 peak=94392 written=1716467 erased=3338240 generated=1463912 roll=492 oldest=42703 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=14922 ble=17642 ed=1199 cmp=67 export=70635
+PR3 quality windows=299 incomplete=37 unassigned=0 listen_us=281999764,151338793,129321648,1378928 ble_loss=0,0,0 drops=0 rate=2843 peak=6773 forecast=107 live_stats=18 live_ch=272
+PR3 s=605 state=2 high=47082 live=258092 pending=13248 peak=94392 written=1732079 erased=3362816 generated=1477276 roll=496 oldest=42868 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=15037 ble=17792 ed=1209 cmp=68 export=70929
+PR3 s=610 state=2 high=47165 live=259416 pending=1656 peak=94392 written=1746233 erased=3391488 generated=1489368 roll=501 oldest=42890 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=15167 ble=17930 ed=1219 cmp=68 export=71241
+PR3 s=615 state=2 high=47238 live=259136 pending=33120 peak=94392 written=1758991 erased=3416064 generated=1500056 roll=506 oldest=42999 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=15309 ble=18074 ed=1229 cmp=69 export=72303
+PR3 s=620 state=2 high=47328 live=260128 pending=4968 peak=94392 written=1774531 erased=3436544 generated=1514100 roll=509 oldest=43155 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=15422 ble=18223 ed=1239 cmp=69 export=73039
+PR3 s=625 state=2 high=47401 live=256736 pending=39744 peak=94392 written=1787694 erased=3465216 generated=1524932 roll=513 oldest=43236 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=15578 ble=18370 ed=1249 cmp=70 export=73336
+PR3 s=630 state=2 high=47498 live=259416 pending=11592 peak=94392 written=1804194 erased=3489792 generated=1539452 roll=518 oldest=43367 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=15677 ble=18500 ed=1260 cmp=70 export=73644
+PR3 quality windows=314 incomplete=39 unassigned=0 listen_us=296183539,158947342,135779717,1446631 ble_loss=0,0,0 drops=0 rate=2847 peak=6773 forecast=107 live_stats=24 live_ch=287
+PR3 s=635 state=2 high=47595 live=260172 pending=1656 peak=94392 written=1821150 erased=3518464 generated=1554208 roll=523 oldest=43485 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=15827 ble=18645 ed=1269 cmp=71 export=74718
+PR3 s=640 state=2 high=47666 live=260772 pending=4968 peak=94392 written=1833185 erased=3538944 generated=1564884 roll=526 oldest=43535 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=15929 ble=18787 ed=1279 cmp=72 export=75448
+PR3 s=645 state=2 high=47759 live=260440 pending=0 peak=94392 written=1849689 erased=3563520 generated=1579176 roll=530 oldest=43698 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=16061 ble=18959 ed=1289 cmp=73 export=75748
+PR3 s=650 state=2 high=47833 live=260332 pending=3312 peak=94392 written=1862429 erased=3588096 generated=1589812 roll=535 oldest=43700 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=16186 ble=19116 ed=1300 cmp=74 export=76053
+PR3 s=655 state=2 high=47904 live=258708 pending=36432 peak=94392 written=1874838 erased=3616768 generated=1600132 roll=540 oldest=43866 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=16320 ble=19268 ed=1309 cmp=75 export=77115
+PR3 s=660 state=2 high=47996 live=260128 pending=13248 peak=94392 written=1890818 erased=3637248 generated=1614628 roll=543 oldest=43953 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=16444 ble=19418 ed=1319 cmp=75 export=77845
+PR3 quality windows=329 incomplete=39 unassigned=0 listen_us=310508231,166457299,142244024,1514344 ble_loss=0,0,0 drops=0 rate=2849 peak=6773 forecast=107 live_stats=21 live_ch=320
+PR3 s=665 state=2 high=48093 live=260648 pending=3312 peak=94392 written=1907863 erased=3665920 generated=1629476 roll=547 oldest=44139 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=16583 ble=19594 ed=1329 cmp=76 export=78142
+PR3 s=670 state=2 high=48167 live=259432 pending=4968 peak=94392 written=1920635 erased=3690496 generated=1640140 roll=552 oldest=44223 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=16719 ble=19726 ed=1340 cmp=77 export=78447
+PR3 s=675 state=2 high=48239 live=259128 pending=36432 peak=94392 written=1933347 erased=3715072 generated=1650772 roll=557 oldest=44225 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=16857 ble=19866 ed=1349 cmp=78 export=79517
+PR3 s=680 state=2 high=48329 live=261140 pending=9936 peak=94392 written=1948990 erased=3739648 generated=1664912 roll=560 oldest=44390 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=16978 ble=19998 ed=1359 cmp=78 export=80261
+PR3 s=685 state=2 high=48425 live=260288 pending=3312 peak=94392 written=1965910 erased=3764224 generated=1679632 roll=564 oldest=44559 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=17116 ble=20142 ed=1369 cmp=79 export=80558
+PR3 s=690 state=2 high=48500 live=260300 pending=1656 peak=94392 written=1978843 erased=3788800 generated=1690400 roll=569 oldest=44628 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=17213 ble=20280 ed=1379 cmp=80 export=80860
+PR3 quality windows=344 incomplete=42 unassigned=0 listen_us=324832325,174044485,148714527,1582059 ble_loss=0,0,0 drops=0 rate=2853 peak=6773 forecast=107 live_stats=27 live_ch=335
+PR3 s=695 state=2 high=48571 live=258600 pending=36432 peak=94392 written=1991140 erased=3817472 generated=1700600 roll=574 oldest=44731 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=17328 ble=20414 ed=1389 cmp=81 export=81936
+PR3 s=700 state=2 high=48662 live=260960 pending=8280 peak=94392 written=2007145 erased=3837952 generated=1715092 roll=577 oldest=44835 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=17450 ble=20540 ed=1399 cmp=81 export=82660
+PR3 s=705 state=2 high=48735 live=257416 pending=41400 peak=94392 written=2020150 erased=3862528 generated=1725524 roll=582 oldest=44897 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=17583 ble=20712 ed=1409 cmp=82 export=82960
+PR3 s=710 state=2 high=48834 live=258568 pending=0 peak=94392 written=2037481 erased=3895296 generated=1740616 roll=587 oldest=45062 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=17677 ble=20855 ed=1419 cmp=82 export=83265
+PR3 s=715 state=2 high=48905 live=257664 pending=34776 peak=94392 written=2049714 erased=3919872 generated=1750744 roll=592 oldest=45085 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=17811 ble=21022 ed=1429 cmp=83 export=84347
+PR3 s=720 state=2 high=48994 live=260440 pending=6624 peak=94392 written=2064960 erased=3936256 generated=1764932 roll=594 oldest=45293 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=17959 ble=21169 ed=1440 cmp=83 export=85071
+PR3 quality windows=359 incomplete=44 unassigned=0 listen_us=339050034,181685145,155180181,1649914 ble_loss=0,0,0 drops=0 rate=2853 peak=6773 forecast=107 live_stats=24 live_ch=368
+PR3 s=725 state=2 high=49068 live=258176 pending=36432 peak=94392 written=2077959 erased=3964928 generated=1775452 roll=599 oldest=45295 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=18069 ble=21318 ed=1449 cmp=84 export=85365
+PR3 s=730 state=2 high=49166 live=257860 pending=0 peak=94392 written=2095135 erased=3993600 generated=1790404 roll=604 oldest=45363 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=18198 ble=21461 ed=1460 cmp=84 export=85670
+PR3 s=735 state=2 high=49255 live=262136 pending=1656 peak=94392 written=2110796 erased=4018176 generated=1804500 roll=608 oldest=45396 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=18304 ble=21614 ed=1469 cmp=85 export=86742
+PR3 s=740 state=2 high=49325 live=259344 pending=6624 peak=94392 written=2122728 erased=4038656 generated=1814808 roll=611 oldest=45557 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=18436 ble=21778 ed=1479 cmp=86 export=87478
+PR3 s=745 state=2 high=49396 live=258684 pending=41400 peak=94392 written=2135459 erased=4059136 generated=1825488 roll=615 oldest=45563 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=18589 ble=21923 ed=1489 cmp=87 export=87776
+PR3 s=750 state=2 high=49495 live=259032 pending=0 peak=94392 written=2152579 erased=4091904 generated=1840384 roll=620 oldest=45727 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=18700 ble=22061 ed=1499 cmp=87 export=88084
+PR3 quality windows=374 incomplete=48 unassigned=0 listen_us=353398459,189259595,161674973,1718136 ble_loss=0,0,0 drops=0 rate=2856 peak=6773 forecast=107 live_stats=30 live_ch=347
+PR3 s=755 state=2 high=49569 live=258852 pending=33120 peak=94392 written=2165407 erased=4116480 generated=1851152 roll=625 oldest=45732 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=18814 ble=22210 ed=1509 cmp=88 export=89152
+PR3 s=760 state=2 high=49659 live=259348 pending=4968 peak=94392 written=2181071 erased=4136960 generated=1865320 roll=628 oldest=45760 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=18909 ble=22367 ed=1520 cmp=88 export=89880
+PR3 s=765 state=2 high=49730 live=255672 pending=39744 peak=94392 written=2193829 erased=4165632 generated=1875720 roll=632 oldest=45904 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=19017 ble=22539 ed=1529 cmp=89 export=90180
+PR3 s=770 state=2 high=49822 live=259176 pending=11592 peak=94392 written=2210122 erased=4190208 generated=1890012 roll=637 oldest=45963 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=19134 ble=22682 ed=1540 cmp=89 export=90486
+PR3 s=775 state=2 high=49920 live=262096 pending=0 peak=94392 written=2226868 erased=4214784 generated=1904828 roll=642 oldest=45964 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=19260 ble=22839 ed=1549 cmp=90 export=91554
+PR3 s=780 state=2 high=49992 live=259724 pending=1656 peak=94392 written=2239163 erased=4239360 generated=1915520 roll=645 oldest=46091 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=19399 ble=22983 ed=1559 cmp=91 export=92290
+PR3 quality windows=389 incomplete=49 unassigned=0 listen_us=367779058,196771124,168116522,1785852 ble_loss=0,0,0 drops=0 rate=2857 peak=6773 forecast=107 live_stats=15 live_ch=356
+PR3 s=785 state=2 high=50063 live=258576 pending=33120 peak=94392 written=2251531 erased=4259840 generated=1925828 roll=649 oldest=46099 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=19532 ble=23143 ed=1569 cmp=92 export=92587
+PR3 s=790 state=2 high=50157 live=260596 pending=6624 peak=94392 written=2268249 erased=4292608 generated=1940220 roll=654 oldest=46135 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=19656 ble=23331 ed=1579 cmp=92 export=92892
+PR3 s=795 state=2 high=50231 live=257852 pending=34776 peak=94392 written=2281251 erased=4321280 generated=1950896 roll=659 oldest=46170 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=19759 ble=23514 ed=1589 cmp=93 export=93954
+PR3 s=800 state=2 high=50317 live=259068 pending=13248 peak=94392 written=2296493 erased=4341760 generated=1964616 roll=662 oldest=46197 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=19831 ble=23694 ed=1599 cmp=93 export=94690
+PR3 s=805 state=2 high=50413 live=260748 pending=3312 peak=94392 written=2313399 erased=4370432 generated=1979336 roll=666 oldest=46236 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=19961 ble=23883 ed=1609 cmp=94 export=94993
+PR3 s=810 state=2 high=50486 live=260356 pending=6624 peak=94392 written=2326057 erased=4395008 generated=1989892 roll=671 oldest=46356 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=20058 ble=24034 ed=1620 cmp=95 export=95298
+PR3 quality windows=404 incomplete=50 unassigned=0 listen_us=381322172,204419531,174653726,1853560 ble_loss=0,0,0 drops=0 rate=2858 peak=6773 forecast=107 live_stats=21 live_ch=281
+PR3 s=815 state=2 high=50559 live=256612 pending=36432 peak=94392 written=2338895 erased=4423680 generated=2000408 roll=676 oldest=46403 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=20206 ble=24181 ed=1629 cmp=96 export=96360
+PR3 s=820 state=2 high=50651 live=261116 pending=9936 peak=94392 written=2354695 erased=4444160 generated=2014968 roll=679 oldest=46548 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=20335 ble=24348 ed=1639 cmp=96 export=97090
+PR3 s=825 state=2 high=50747 live=262076 pending=1656 peak=94392 written=2371677 erased=4468736 generated=2029776 roll=683 oldest=46623 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=20440 ble=24496 ed=1649 cmp=97 export=97390
+PR3 s=830 state=2 high=50821 live=261568 pending=1656 peak=94392 written=2384343 erased=4493312 generated=2040260 roll=688 oldest=46656 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=20545 ble=24631 ed=1659 cmp=98 export=97698
+PR3 s=835 state=2 high=50894 live=257320 pending=34776 peak=94392 written=2397600 erased=4526080 generated=2051152 roll=693 oldest=46861 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=20708 ble=24800 ed=1669 cmp=99 export=98760
+PR3 s=840 state=2 high=50982 live=261248 pending=9936 peak=94392 written=2412890 erased=4542464 generated=2065196 roll=696 oldest=46896 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=20835 ble=24924 ed=1680 cmp=99 export=99504
+PR3 quality windows=419 incomplete=53 unassigned=0 listen_us=395714648,211992152,181069667,1921301 ble_loss=0,0,0 drops=0 rate=2860 peak=6773 forecast=107 live_stats=18 live_ch=301
+PR3 s=845 state=2 high=51079 live=260340 pending=0 peak=94392 written=2430400 erased=4575232 generated=2079992 roll=701 oldest=46907 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=20966 ble=25070 ed=1689 cmp=100 export=99801
+PR3 s=850 state=2 high=51156 live=260944 pending=0 peak=94392 written=2443494 erased=4599808 generated=2091000 roll=706 oldest=46927 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=21063 ble=25200 ed=1699 cmp=101 export=100106
+PR3 s=855 state=2 high=51229 live=257888 pending=31464 peak=94392 written=2456504 erased=4628480 generated=2101652 roll=711 oldest=47070 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=21203 ble=25352 ed=1709 cmp=102 export=101181
+PR3 s=860 state=2 high=51316 live=260376 pending=6624 peak=94392 written=2471650 erased=4648960 generated=2115724 roll=713 oldest=47159 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=21331 ble=25499 ed=1719 cmp=102 export=101912
+PR3 s=865 state=2 high=51388 live=257296 pending=38088 peak=94392 written=2484414 erased=4673536 generated=2125916 roll=718 oldest=47258 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=21467 ble=25647 ed=1729 cmp=103 export=102212
+PR3 s=870 state=2 high=51486 live=257116 pending=0 peak=94392 written=2501649 erased=4702208 generated=2140856 roll=723 oldest=47425 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=21578 ble=25804 ed=1739 cmp=103 export=102514
+PR3 quality windows=434 incomplete=54 unassigned=0 listen_us=409882804,219527456,187574890,1989479 ble_loss=0,0,0 drops=0 rate=2863 peak=6773 forecast=106 live_stats=24 live_ch=268
+PR3 s=875 state=2 high=51558 live=259636 pending=34776 peak=94392 written=2514026 erased=4726784 generated=2151380 roll=728 oldest=47425 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=21697 ble=25976 ed=1749 cmp=104 export=103583
+PR3 s=880 state=2 high=51644 live=258672 pending=9936 peak=94392 written=2529152 erased=4747264 generated=2165164 roll=730 oldest=47598 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=21826 ble=26140 ed=1759 cmp=104 export=104328
+PR3 s=885 state=2 high=51742 live=259260 pending=0 peak=94392 written=2546362 erased=4771840 generated=2180192 roll=734 oldest=47731 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=21931 ble=26289 ed=1769 cmp=105 export=104626
+PR3 s=890 state=2 high=51815 live=261892 pending=3312 peak=94392 written=2558755 erased=4796416 generated=2190664 roll=739 oldest=47731 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=22046 ble=26443 ed=1779 cmp=106 export=104931
+PR3 s=895 state=2 high=51887 live=260452 pending=36432 peak=94392 written=2571318 erased=4820992 generated=2201160 roll=744 oldest=47764 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=22154 ble=26596 ed=1789 cmp=107 export=106000
+PR3 s=900 state=2 high=51974 live=262028 pending=13248 peak=94392 written=2586754 erased=4841472 generated=2215072 roll=747 oldest=47960 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=22294 ble=26731 ed=1799 cmp=107 export=106731
+PR3 quality windows=449 incomplete=57 unassigned=0 listen_us=424045053,227109182,194058009,2080359 ble_loss=0,0,0 drops=0 rate=2862 peak=6773 forecast=106 live_stats=21 live_ch=310
+PR3 s=905 state=2 high=52053 live=257596 pending=34776 peak=94392 written=2600372 erased=4870144 generated=2226404 roll=751 oldest=48100 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=22433 ble=26894 ed=1809 cmp=108 export=107035
+PR3 s=910 state=2 high=52142 live=260612 pending=9936 peak=94392 written=2616292 erased=4894720 generated=2240300 roll=756 oldest=48174 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=22518 ble=27041 ed=1819 cmp=108 export=107340
+PR3 s=915 state=2 high=52243 live=260552 pending=0 peak=94392 written=2633525 erased=4927488 generated=2255344 roll=761 oldest=48266 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=22653 ble=27175 ed=1829 cmp=109 export=108415
+PR3 s=920 state=2 high=52321 live=258812 pending=0 peak=94392 written=2646542 erased=4947968 generated=2266788 roll=764 oldest=48430 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=22785 ble=27298 ed=1839 cmp=110 export=109160
+PR3 s=925 state=2 high=52391 live=257684 pending=33120 peak=94392 written=2658879 erased=4968448 generated=2277052 roll=768 oldest=48493 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=22900 ble=27440 ed=1849 cmp=111 export=109464
+PR3 s=930 state=2 high=52480 live=260604 pending=9936 peak=94392 written=2674828 erased=4997120 generated=2290960 roll=773 oldest=48597 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=23021 ble=27592 ed=1859 cmp=111 export=109769
+PR3 quality windows=464 incomplete=60 unassigned=0 listen_us=438215732,234777673,200532184,2174888 ble_loss=0,0,0 drops=0 rate=2865 peak=6773 forecast=106 live_stats=27 live_ch=325
+PR3 s=935 state=2 high=52569 live=258884 pending=14904 peak=94392 written=2690396 erased=5025792 generated=2304284 roll=778 oldest=48758 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=23146 ble=27741 ed=1869 cmp=112 export=110832
+PR3 s=940 state=2 high=52648 live=261624 pending=4968 peak=94392 written=2703659 erased=5042176 generated=2316252 roll=781 oldest=48763 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=23230 ble=27869 ed=1879 cmp=112 export=111569
+PR3 s=945 state=2 high=52719 live=256576 pending=36432 peak=94392 written=2716534 erased=5070848 generated=2326752 roll=785 oldest=48930 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=23371 ble=28011 ed=1889 cmp=113 export=111866
+PR3 s=950 state=2 high=52813 live=260040 pending=18216 peak=94392 written=2733045 erased=5095424 generated=2341200 roll=790 oldest=49022 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=23496 ble=28154 ed=1899 cmp=113 export=112171
+PR3 s=955 state=2 high=52897 live=260596 pending=34776 peak=94392 written=2746701 erased=5120000 generated=2352856 roll=795 oldest=49094 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=23612 ble=28309 ed=1909 cmp=114 export=113246
+PR3 s=960 state=2 high=52986 live=261612 pending=8280 peak=94392 written=2762431 erased=5144576 generated=2367076 roll=798 oldest=49261 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=23753 ble=28430 ed=1920 cmp=114 export=113971
+PR3 quality windows=479 incomplete=62 unassigned=0 listen_us=452237860,242372535,207048092,2242983 ble_loss=0,0,0 drops=0 rate=2866 peak=6773 forecast=106 live_stats=24 live_ch=358
+PR3 s=965 state=2 high=53058 live=257188 pending=38088 peak=94392 written=2775143 erased=5169152 generated=2377460 roll=802 oldest=49332 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=23865 ble=28565 ed=1929 cmp=115 export=114268
+PR3 s=970 state=2 high=53156 live=260504 pending=1656 peak=94392 written=2792196 erased=5197824 generated=2392532 roll=807 oldest=49333 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=23995 ble=28713 ed=1939 cmp=115 export=114570
+PR3 s=975 state=2 high=53227 live=259572 pending=33120 peak=94392 written=2804582 erased=5222400 generated=2402832 roll=812 oldest=49361 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=24157 ble=28878 ed=1949 cmp=116 export=115647
+PR3 s=980 state=2 high=53316 live=260880 pending=6624 peak=94392 written=2820095 erased=5242880 generated=2416840 roll=815 oldest=49554 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=24281 ble=29022 ed=1959 cmp=116 export=116378
+PR3 s=985 state=2 high=53389 live=256012 pending=36432 peak=94392 written=2833119 erased=5271552 generated=2427532 roll=819 oldest=49595 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=24393 ble=29168 ed=1969 cmp=117 export=116672
+PR3 s=990 state=2 high=53480 live=259196 pending=11592 peak=94392 written=2849272 erased=5296128 generated=2441668 roll=824 oldest=49720 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=24500 ble=29338 ed=1980 cmp=117 export=116977
+PR3 quality windows=494 incomplete=64 unassigned=0 listen_us=466267806,249971191,213488842,2310686 ble_loss=0,0,0 drops=0 rate=2867 peak=6773 forecast=106 live_stats=30 live_ch=349
+PR3 s=995 state=2 high=53578 live=258704 pending=0 peak=94392 written=2866266 erased=5324800 generated=2456468 roll=829 oldest=49739 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=24641 ble=29493 ed=1989 cmp=118 export=118052
+PR3 s=1000 state=2 high=53650 live=261048 pending=1656 peak=94392 written=2878465 erased=5345280 generated=2467324 roll=832 oldest=49760 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=24770 ble=29648 ed=1999 cmp=119 export=118793
+PR3 s=1005 state=2 high=53721 live=259572 pending=33120 peak=94392 written=2890778 erased=5365760 generated=2477560 roll=836 oldest=49799 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=24917 ble=29802 ed=2009 cmp=120 export=119093
+PR3 s=1010 state=2 high=53812 live=262016 pending=6624 peak=94392 written=2906988 erased=5390336 generated=2491740 roll=841 oldest=49819 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=25055 ble=29932 ed=2019 cmp=120 export=119395
+PR3 s=1015 state=2 high=53887 live=258608 pending=39744 peak=94392 written=2920155 erased=5423104 generated=2502588 roll=846 oldest=49956 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=25162 ble=30112 ed=2029 cmp=121 export=120469
+PR3 s=1020 state=2 high=53989 live=259880 pending=0 peak=94392 written=2936945 erased=5443584 generated=2517948 roll=849 oldest=50084 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=25269 ble=30263 ed=2039 cmp=121 export=121209
+PR3 quality windows=509 incomplete=67 unassigned=0 listen_us=480102500,257545004,220011674,2378484 ble_loss=0,0,0 drops=0 rate=2869 peak=6773 forecast=106 live_stats=15 live_ch=346
+PR3 s=1025 state=2 high=54059 live=258808 pending=34776 peak=94392 written=2949329 erased=5464064 generated=2528232 roll=853 oldest=50088 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=25410 ble=30409 ed=2049 cmp=122 export=121507
+PR3 s=1030 state=2 high=54150 live=261968 pending=6624 peak=94392 written=2965509 erased=5492736 generated=2542404 roll=858 oldest=50120 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=25504 ble=30526 ed=2059 cmp=122 export=121806
+PR3 s=1035 state=2 high=54223 live=258872 pending=38088 peak=94392 written=2978259 erased=5521408 generated=2552820 roll=863 oldest=50265 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=25646 ble=30665 ed=2069 cmp=123 export=122884
+PR3 s=1040 state=2 high=54319 live=260484 pending=0 peak=94392 written=2994669 erased=5545984 generated=2567760 roll=866 oldest=50423 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=25777 ble=30793 ed=2079 cmp=123 export=123618
+PR3 s=1045 state=2 high=54389 live=259252 pending=34776 peak=94392 written=3006992 erased=5566464 generated=2578016 roll=870 oldest=50424 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=25896 ble=30936 ed=2089 cmp=124 export=123915
+PR3 s=1050 state=2 high=54481 live=260284 pending=13248 peak=94392 written=3023305 erased=5595136 generated=2592072 roll=875 oldest=50486 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=25994 ble=31083 ed=2099 cmp=124 export=124220
+PR3 quality windows=524 incomplete=67 unassigned=0 listen_us=494098778,265125408,226543746,2446202 ble_loss=0,0,0 drops=0 rate=2869 peak=6773 forecast=106 live_stats=21 live_ch=324
+PR3 s=1055 state=2 high=54581 live=258520 pending=3312 peak=94392 written=3040721 erased=5632000 generated=2607044 roll=880 oldest=50495 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=26106 ble=31246 ed=2109 cmp=125 export=125286
+PR3 s=1060 state=2 high=54655 live=261080 pending=0 peak=94392 written=3052992 erased=5648384 generated=2618000 roll=883 oldest=50524 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=26218 ble=31382 ed=2119 cmp=126 export=126014
+PR3 s=1065 state=2 high=54726 live=257792 pending=33120 peak=94392 written=3065885 erased=5672960 generated=2628576 roll=887 oldest=50614 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=26380 ble=31526 ed=2129 cmp=127 export=126315
+PR3 s=1070 state=2 high=54816 live=256736 pending=8280 peak=94392 written=3082152 erased=5705728 generated=2642572 roll=892 oldest=50756 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=26507 ble=31679 ed=2140 cmp=127 export=126620
+PR3 s=1075 state=2 high=54903 live=261772 pending=13248 peak=94392 written=3096824 erased=5726208 generated=2655516 roll=897 oldest=50756 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=26636 ble=31860 ed=2149 cmp=128 export=127700
+PR3 s=1080 state=2 high=54983 live=261448 pending=3312 peak=94392 written=3110448 erased=5746688 generated=2667588 roll=900 oldest=50886 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=26793 ble=31991 ed=2160 cmp=128 export=128428
+PR3 quality windows=539 incomplete=68 unassigned=0 listen_us=507910478,272741063,233039856,2514333 ble_loss=0,0,0 drops=0 rate=2870 peak=6773 forecast=106 live_stats=18 live_ch=305
+PR3 s=1085 state=2 high=55055 live=257776 pending=38088 peak=94392 written=3123303 erased=5775360 generated=2678116 roll=904 oldest=50951 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=26925 ble=32133 ed=2169 cmp=129 export=128722
+PR3 s=1090 state=2 high=55145 live=260040 pending=11592 peak=94392 written=3139373 erased=5799936 generated=2692156 roll=909 oldest=51088 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=27045 ble=32254 ed=2179 cmp=129 export=129027
+PR3 s=1095 state=2 high=55235 live=259284 pending=14904 peak=94392 written=3155121 erased=5832704 generated=2705652 roll=914 oldest=51183 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=27190 ble=32380 ed=2189 cmp=130 export=130101
+PR3 s=1100 state=2 high=55316 live=261392 pending=1656 peak=94392 written=3168603 erased=5849088 generated=2717844 roll=917 oldest=51221 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=27317 ble=32523 ed=2199 cmp=131 export=130843
+PR3 s=1105 state=2 high=55388 live=256284 pending=34776 peak=94392 written=3181975 erased=5877760 generated=2728604 roll=921 oldest=51258 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=27427 ble=32670 ed=2209 cmp=132 export=131141
+PR3 s=1110 state=2 high=55480 live=259512 pending=6624 peak=94392 written=3198167 erased=5906432 generated=2742780 roll=926 oldest=51411 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=27537 ble=32807 ed=2220 cmp=132 export=131450
+PR3 quality windows=554 incomplete=71 unassigned=0 listen_us=522101279,280318003,239536163,2582061 ble_loss=0,0,0 drops=0 rate=2871 peak=6773 forecast=106 live_stats=24 live_ch=268
+PR3 s=1115 state=2 high=55557 live=259376 pending=39744 peak=94392 written=3211173 erased=5931008 generated=2753732 roll=931 oldest=51412 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=27688 ble=32960 ed=2229 cmp=133 export=132528
+PR3 s=1120 state=2 high=55658 live=261664 pending=1656 peak=94392 written=3228117 erased=5951488 generated=2769232 roll=934 oldest=51589 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=27806 ble=33094 ed=2239 cmp=133 export=133256
+PR3 s=1125 state=2 high=55731 live=259060 pending=34776 peak=94392 written=3241309 erased=5980160 generated=2779868 roll=939 oldest=51644 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=27910 ble=33248 ed=2249 cmp=134 export=133556
+PR3 s=1130 state=2 high=55823 live=258320 pending=6624 peak=94392 written=3257981 erased=6008832 generated=2794264 roll=944 oldest=51775 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=28035 ble=33365 ed=2260 cmp=134 export=133861
+PR3 s=1135 state=2 high=55896 live=257528 pending=36432 peak=94392 written=3270457 erased=6037504 generated=2804644 roll=949 oldest=51875 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=28152 ble=33497 ed=2269 cmp=135 export=134947
+PR3 s=1140 state=2 high=55991 live=260960 pending=0 peak=94392 written=3286516 erased=6053888 generated=2819700 roll=951 oldest=51943 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=28274 ble=33618 ed=2279 cmp=135 export=135675
+PR3 quality windows=569 incomplete=74 unassigned=0 listen_us=536800196,287835358,246021658,2649867 ble_loss=0,0,0 drops=0 rate=2873 peak=6773 forecast=106 live_stats=21 live_ch=301
+PR3 s=1145 state=2 high=56063 live=258244 pending=34776 peak=94392 written=3299380 erased=6078464 generated=2830052 roll=956 oldest=52104 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=28406 ble=33759 ed=2289 cmp=136 export=135975
+PR3 s=1150 state=2 high=56158 live=257728 pending=11592 peak=94392 written=3316327 erased=6111232 generated=2844664 roll=961 oldest=52206 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=28539 ble=33904 ed=2300 cmp=136 export=136280
+PR3 s=1155 state=2 high=56234 live=258960 pending=36432 peak=94392 written=3328724 erased=6131712 generated=2855452 roll=965 oldest=52281 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=28680 ble=34045 ed=2309 cmp=137 export=137352
+PR3 s=1160 state=2 high=56321 live=259548 pending=13248 peak=94392 written=3344043 erased=6152192 generated=2869248 roll=968 oldest=52446 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=28775 ble=34216 ed=2319 cmp=137 export=138086
+PR3 s=1165 state=2 high=56418 live=260100 pending=1656 peak=94392 written=3361435 erased=6180864 generated=2884456 roll=972 oldest=52524 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=28909 ble=34370 ed=2329 cmp=138 export=138380
+PR3 s=1170 state=2 high=56491 live=258772 pending=4968 peak=94392 written=3374026 erased=6205440 generated=2894944 roll=977 oldest=52612 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=29004 ble=34522 ed=2339 cmp=139 export=138691
+PR3 quality windows=584 incomplete=76 unassigned=0 listen_us=550792824,295478097,252512474,2767244 ble_loss=0,0,0 drops=0 rate=2874 peak=6773 forecast=106 live_stats=27 live_ch=316
+PR3 s=1175 state=2 high=56562 live=258108 pending=38088 peak=94392 written=3386493 erased=6230016 generated=2905328 roll=982 oldest=52741 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=29151 ble=34692 ed=2349 cmp=140 export=139763
+PR3 s=1180 state=2 high=56657 live=259520 pending=3312 peak=94392 written=3402703 erased=6254592 generated=2920064 roll=985 oldest=52779 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=29247 ble=34836 ed=2360 cmp=140 export=140497
+PR3 s=1185 state=2 high=56737 live=255064 pending=33120 peak=94392 written=3416190 erased=6279168 generated=2931276 roll=989 oldest=52955 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=29379 ble=34996 ed=2369 cmp=141 export=140797
+PR3 s=1190 state=2 high=56829 live=261572 pending=4968 peak=94392 written=3432348 erased=6299648 generated=2945536 roll=994 oldest=52955 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=29512 ble=35132 ed=2379 cmp=141 export=141099
+PR3 s=1195 state=2 high=56901 live=257628 pending=36432 peak=94392 written=3445017 erased=6332416 generated=2955848 roll=999 oldest=53118 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=29633 ble=35270 ed=2389 cmp=142 export=142171
+PR3 s=1200 state=2 high=56989 live=258468 pending=13248 peak=94392 written=3460648 erased=6352896 generated=2969948 roll=1002 oldest=53280 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=29764 ble=35433 ed=2399 cmp=142 export=142905
+PR3 quality windows=599 incomplete=78 unassigned=0 listen_us=564944195,303018230,259008861,2835063 ble_loss=0,0,0 drops=0 rate=2875 peak=6773 forecast=106 live_stats=24 live_ch=349
+PR3 s=1205 state=2 high=57087 live=259000 pending=1656 peak=94392 written=3477923 erased=6381568 generated=2985044 roll=1006 oldest=53340 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=29901 ble=35577 ed=2409 cmp=143 export=143202
+PR3 s=1210 state=2 high=57162 live=261740 pending=1656 peak=94392 written=3490296 erased=6402048 generated=2995580 roll=1011 oldest=53340 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=30021 ble=35735 ed=2419 cmp=144 export=143510
+PR3 s=1215 state=2 high=57253 live=261100 pending=3312 peak=94392 written=3506722 erased=6430720 generated=3009760 roll=1016 oldest=53391 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=30137 ble=35879 ed=2429 cmp=145 export=144576
+PR3 s=1220 state=2 high=57328 live=262100 pending=6624 peak=94392 written=3519078 erased=6451200 generated=3020784 roll=1019 oldest=53453 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=30244 ble=36030 ed=2440 cmp=146 export=145304
+PR3 s=1225 state=2 high=57400 live=257768 pending=36432 peak=94392 written=3531947 erased=6475776 generated=3031328 roll=1023 oldest=53620 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=30389 ble=36187 ed=2449 cmp=147 export=145604
+PR3 s=1230 state=2 high=57490 live=256960 pending=13248 peak=94392 written=3548312 erased=6504448 generated=3045428 roll=1028 oldest=53688 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=30537 ble=36342 ed=2459 cmp=147 export=145910
+PR3 quality windows=614 incomplete=79 unassigned=0 listen_us=579167467,310581985,265464776,2902784 ble_loss=0,0,0 drops=0 rate=2876 peak=6773 forecast=106 live_stats=30 live_ch=340
+PR3 s=1235 state=2 high=57570 live=256700 pending=34776 peak=94392 written=3561705 erased=6533120 generated=3056780 roll=1033 oldest=53715 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=30676 ble=36506 ed=2469 cmp=148 export=146988
+PR3 s=1240 state=2 high=57660 live=261372 pending=6624 peak=94392 written=3577285 erased=6549504 generated=3071128 roll=1036 oldest=53722 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=30766 ble=36618 ed=2480 cmp=148 export=147722
+PR3 s=1245 state=2 high=57733 live=256424 pending=38088 peak=94392 written=3590383 erased=6578176 generated=3081456 roll=1041 oldest=53809 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=30884 ble=36768 ed=2489 cmp=149 export=148022
+PR3 s=1250 state=2 high=57825 live=259692 pending=11592 peak=94392 written=3606724 erased=6606848 generated=3095796 roll=1046 oldest=53854 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=31019 ble=36886 ed=2500 cmp=149 export=148324
+PR3 s=1255 state=2 high=57899 live=258164 pending=38088 peak=94392 written=3619351 erased=6631424 generated=3106344 roll=1051 oldest=53929 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=31137 ble=37057 ed=2509 cmp=150 export=149396
+PR3 s=1260 state=2 high=57993 live=261476 pending=1656 peak=94392 written=3635158 erased=6647808 generated=3121128 roll=1053 oldest=54048 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=31272 ble=37242 ed=2519 cmp=150 export=150124
+PR3 quality windows=629 incomplete=80 unassigned=0 listen_us=593360291,318222794,271942032,2970943 ble_loss=0,0,0 drops=0 rate=2876 peak=6773 forecast=106 live_stats=15 live_ch=337
+PR3 s=1265 state=2 high=58065 live=258204 pending=33120 peak=94392 written=3648199 erased=6676480 generated=3131692 roll=1058 oldest=54079 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=31398 ble=37377 ed=2529 cmp=151 export=150418
+PR3 s=1270 state=2 high=58157 live=258204 pending=6624 peak=94392 written=3664808 erased=6705152 generated=3145908 roll=1063 oldest=54281 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=31519 ble=37518 ed=2540 cmp=151 export=150726
+PR3 s=1275 state=2 high=58229 live=258452 pending=36432 peak=94392 written=3677089 erased=6729728 generated=3156544 roll=1067 oldest=54312 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=31664 ble=37661 ed=2549 cmp=152 export=151804
+PR3 s=1280 state=2 high=58318 live=260156 pending=11592 peak=94392 written=3692705 erased=6750208 generated=3170644 roll=1070 oldest=54417 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=31765 ble=37821 ed=2559 cmp=152 export=152546
+PR3 s=1285 state=2 high=58416 live=261804 pending=1656 peak=94392 written=3709651 erased=6774784 generated=3185416 roll=1074 oldest=54452 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=31897 ble=37978 ed=2569 cmp=153 export=152850
+PR3 s=1290 state=2 high=58489 live=261744 pending=4968 peak=94392 written=3722481 erased=6803456 generated=3196056 roll=1079 oldest=54483 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=32028 ble=38115 ed=2579 cmp=154 export=153155
+PR3 quality windows=644 incomplete=83 unassigned=0 listen_us=607413614,325804557,278440915,3038653 ble_loss=0,0,0 drops=0 rate=2877 peak=6773 forecast=106 live_stats=21 live_ch=316
+PR3 s=1295 state=2 high=58560 live=256984 pending=38088 peak=94392 written=3735132 erased=6832128 generated=3206352 roll=1084 oldest=54616 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=32212 ble=38286 ed=2589 cmp=155 export=154225
+PR3 s=1300 state=2 high=58648 live=261768 pending=13248 peak=94392 written=3750419 erased=6848512 generated=3220364 roll=1087 oldest=54653 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=32344 ble=38423 ed=2599 cmp=155 export=154967
+PR3 s=1305 state=2 high=58746 live=261532 pending=3312 peak=94392 written=3767696 erased=6877184 generated=3235452 roll=1091 oldest=54816 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=32493 ble=38573 ed=2609 cmp=156 export=155264
+PR3 s=1310 state=2 high=58821 live=259056 pending=1656 peak=94392 written=3780790 erased=6905856 generated=3246136 roll=1096 oldest=54823 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=32603 ble=38704 ed=2619 cmp=157 export=155569
+PR3 s=1315 state=2 high=58900 live=260084 pending=34776 peak=94392 written=3794137 erased=6930432 generated=3257444 roll=1101 oldest=54824 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=32714 ble=38874 ed=2629 cmp=158 export=156635
+PR3 s=1320 state=2 high=58991 live=260388 pending=4968 peak=94392 written=3810203 erased=6959104 generated=3271748 roll=1104 oldest=54956 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=32847 ble=39010 ed=2639 cmp=158 export=157377
+PR3 quality windows=659 incomplete=88 unassigned=0 listen_us=621449080,333355841,284893928,3106359 ble_loss=0,0,0 drops=0 rate=2878 peak=6773 forecast=106 live_stats=18 live_ch=298
+PR3 s=1325 state=2 high=59062 live=258284 pending=39744 peak=94392 written=3822708 erased=6979584 generated=3282176 roll=1108 oldest=54986 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=32986 ble=39178 ed=2649 cmp=159 export=157677
+PR3 s=1330 state=2 high=59154 live=258496 pending=11592 peak=94392 written=3839340 erased=7012352 generated=3296540 roll=1113 oldest=55155 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=33088 ble=39317 ed=2660 cmp=159 export=157982
+PR3 s=1335 state=2 high=59243 live=260648 pending=13248 peak=94392 written=3854532 erased=7036928 generated=3309748 roll=1118 oldest=55178 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=33206 ble=39454 ed=2669 cmp=160 export=159060
+PR3 s=1340 state=2 high=59323 live=260116 pending=1656 peak=94392 written=3868173 erased=7057408 generated=3321828 roll=1121 oldest=55319 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=33349 ble=39607 ed=2679 cmp=160 export=159788
+PR3 s=1345 state=2 high=59394 live=255684 pending=33120 peak=94392 written=3880954 erased=7086080 generated=3332272 roll=1125 oldest=55410 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=33469 ble=39738 ed=2689 cmp=161 export=160082
+PR3 s=1350 state=2 high=59490 live=258492 pending=3312 peak=94392 written=3897489 erased=7110656 generated=3346832 roll=1130 oldest=55485 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=33607 ble=39866 ed=2699 cmp=161 export=160390
+PR3 quality windows=674 incomplete=89 unassigned=0 listen_us=635620047,340939251,291376642,3175009 ble_loss=0,0,0 drops=0 rate=2879 peak=6773 forecast=105 live_stats=24 live_ch=300
+PR3 s=1355 state=2 high=59562 live=257936 pending=36432 peak=94392 written=3910065 erased=7135232 generated=3357336 roll=1135 oldest=55557 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=33744 ble=40020 ed=2709 cmp=162 export=161462
+PR3 s=1360 state=2 high=59651 live=260972 pending=9936 peak=94392 written=3925751 erased=7159808 generated=3371512 roll=1138 oldest=55593 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=33869 ble=40156 ed=2719 cmp=162 export=162202
+PR3 s=1365 state=2 high=59747 live=260860 pending=1656 peak=94392 written=3942724 erased=7184384 generated=3386296 roll=1142 oldest=55660 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=33993 ble=40303 ed=2729 cmp=163 export=162502
+PR3 s=1370 state=2 high=59822 live=260832 pending=1656 peak=94392 written=3955720 erased=7208960 generated=3397212 roll=1147 oldest=55683 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=34109 ble=40445 ed=2739 cmp=164 export=162804
+PR3 s=1375 state=2 high=59895 live=256380 pending=33120 peak=94392 written=3968724 erased=7241728 generated=3407892 roll=1152 oldest=55826 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=34230 ble=40598 ed=2749 cmp=165 export=163882
+PR3 s=1380 state=2 high=59987 live=261556 pending=6624 peak=94392 written=3984312 erased=7258112 generated=3422256 roll=1155 oldest=55951 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=34347 ble=40751 ed=2759 cmp=165 export=164616
+PR3 quality windows=689 incomplete=91 unassigned=0 listen_us=649963714,348523767,297834795,3242735 ble_loss=0,0,0 drops=0 rate=2879 peak=6773 forecast=105 live_stats=21 live_ch=294
+PR3 s=1385 state=2 high=60060 live=255700 pending=38088 peak=94392 written=3997585 erased=7290880 generated=3432760 roll=1160 oldest=56051 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=34464 ble=40904 ed=2769 cmp=166 export=164916
+PR3 s=1390 state=2 high=60158 live=258708 pending=0 peak=94392 written=4014678 erased=7315456 generated=3447748 roll=1165 oldest=56161 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=34565 ble=41078 ed=2779 cmp=166 export=165221
+PR3 s=1395 state=2 high=60249 live=258372 pending=3312 peak=94392 written=4030988 erased=7344128 generated=3461796 roll=1170 oldest=56238 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=34709 ble=41239 ed=2789 cmp=167 export=166299
+PR3 s=1400 state=2 high=60319 live=260648 pending=4968 peak=94392 written=4042577 erased=7360512 generated=3472476 roll=1172 oldest=56329 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=34846 ble=41373 ed=2799 cmp=168 export=167041
+PR3 s=1405 state=2 high=60389 live=255340 pending=39744 peak=94392 written=4055089 erased=7385088 generated=3482676 roll=1176 oldest=56487 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=35008 ble=41543 ed=2809 cmp=169 export=167338
+PR3 s=1410 state=2 high=60487 live=259168 pending=3312 peak=94392 written=4071884 erased=7409664 generated=3497504 roll=1181 oldest=56497 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=35134 ble=41716 ed=2819 cmp=169 export=167643
+PR3 quality windows=704 incomplete=94 unassigned=0 listen_us=664155186,356141782,304281342,3310763 ble_loss=0,0,0 drops=0 rate=2880 peak=6773 forecast=105 live_stats=27 live_ch=309
+PR3 s=1415 state=2 high=60566 live=259296 pending=34776 peak=94392 written=4085115 erased=7438336 generated=3508700 roll=1186 oldest=56661 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=35238 ble=41869 ed=2829 cmp=170 export=168709
+PR3 s=1420 state=2 high=60654 live=259920 pending=9936 peak=94392 written=4100455 erased=7458816 generated=3522532 roll=1189 oldest=56758 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=35352 ble=42005 ed=2839 cmp=170 export=169449
+PR3 s=1425 state=2 high=60750 live=259900 pending=1656 peak=94392 written=4117362 erased=7483392 generated=3537272 roll=1193 oldest=56923 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=35459 ble=42120 ed=2849 cmp=171 export=169749
+PR3 s=1430 state=2 high=60824 live=258876 pending=1656 peak=94392 written=4130251 erased=7512064 generated=3548048 roll=1198 oldest=57002 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=35565 ble=42272 ed=2859 cmp=172 export=170051
+PR3 s=1435 state=2 high=60895 live=261072 pending=36432 peak=94392 written=4142179 erased=7532544 generated=3558144 roll=1203 oldest=57002 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=35694 ble=42431 ed=2869 cmp=173 export=171129
+PR3 s=1440 state=2 high=60983 live=258760 pending=9936 peak=94392 written=4158057 erased=7557120 generated=3572232 roll=1206 oldest=57169 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=35804 ble=42574 ed=2879 cmp=173 export=171857
+PR3 quality windows=719 incomplete=95 unassigned=0 listen_us=678031556,363750398,310763280,3378539 ble_loss=0,0,0 drops=0 rate=2880 peak=6773 forecast=105 live_stats=24 live_ch=342
+PR3 s=1445 state=2 high=61064 live=259052 pending=31464 peak=94392 written=4171801 erased=7581696 generated=3583992 roll=1210 oldest=57292 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=35938 ble=42717 ed=2889 cmp=174 export=172155
+PR3 s=1450 state=2 high=61155 live=261964 pending=3312 peak=94392 written=4187692 erased=7606272 generated=3597880 roll=1215 oldest=57336 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=36086 ble=42842 ed=2899 cmp=174 export=172466
+PR3 s=1455 state=2 high=61225 live=257800 pending=36432 peak=94392 written=4200331 erased=7639040 generated=3608156 roll=1220 oldest=57358 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=36174 ble=42994 ed=2909 cmp=175 export=173532
+PR3 s=1460 state=2 high=61320 live=258892 pending=1656 peak=94392 written=4216417 erased=7659520 generated=3622776 roll=1223 oldest=57504 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=36269 ble=43131 ed=2920 cmp=175 export=174272
+PR3 s=1465 state=2 high=61391 live=257784 pending=33120 peak=94392 written=4228932 erased=7680000 generated=3633196 roll=1227 oldest=57556 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=36399 ble=43278 ed=2929 cmp=176 export=174572
+PR3 s=1470 state=2 high=61483 live=257144 pending=6624 peak=94392 written=4245598 erased=7712768 generated=3647528 roll=1232 oldest=57666 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=36511 ble=43447 ed=2939 cmp=176 export=174874
+PR3 quality windows=734 incomplete=96 unassigned=0 listen_us=692060261,371362019,317229531,3446237 ble_loss=0,0,0 drops=0 rate=2881 peak=6773 forecast=105 live_stats=30 live_ch=333
+PR3 s=1475 state=2 high=61569 live=262100 pending=13248 peak=94392 written=4260191 erased=7733248 generated=3660380 roll=1237 oldest=57666 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=36638 ble=43608 ed=2949 cmp=177 export=175952
+PR3 s=1480 state=2 high=61657 live=261988 pending=3312 peak=94392 written=4274496 erased=7753728 generated=3673184 roll=1240 oldest=57724 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=36757 ble=43750 ed=2959 cmp=177 export=176680
+PR3 s=1485 state=2 high=61728 live=258224 pending=38088 peak=94392 written=4287299 erased=7782400 generated=3683672 roll=1244 oldest=57803 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=36889 ble=43884 ed=2969 cmp=178 export=176977
+PR3 s=1490 state=2 high=61819 live=260404 pending=11592 peak=94392 written=4303335 erased=7806976 generated=3697712 roll=1249 oldest=57822 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=37012 ble=44022 ed=2980 cmp=178 export=177285
+PR3 s=1495 state=2 high=61894 live=257132 pending=38088 peak=94392 written=4316651 erased=7835648 generated=3708700 roll=1254 oldest=57934 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=37091 ble=44166 ed=2989 cmp=179 export=178351
+PR3 s=1500 state=2 high=61990 live=261860 pending=1656 peak=94392 written=4332558 erased=7856128 generated=3723408 roll=1257 oldest=58018 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=37214 ble=44303 ed=2999 cmp=179 export=179099
+PR3 quality windows=749 incomplete=97 unassigned=0 listen_us=706247761,378935504,323744092,3514870 ble_loss=0,0,0 drops=0 rate=2881 peak=6773 forecast=105 live_stats=15 live_ch=330
+PR3 s=1505 state=2 high=62062 live=257148 pending=33120 peak=94392 written=4345673 erased=7880704 generated=3734196 roll=1261 oldest=58085 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=37327 ble=44448 ed=3009 cmp=180 export=179396
+PR3 s=1510 state=2 high=62154 live=260252 pending=4968 peak=94392 written=4361839 erased=7905280 generated=3748288 roll=1266 oldest=58186 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=37443 ble=44617 ed=3019 cmp=180 export=179704
+PR3 s=1515 state=2 high=62227 live=259700 pending=38088 peak=94392 written=4374426 erased=7933952 generated=3758804 roll=1271 oldest=58265 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=37575 ble=44767 ed=3029 cmp=181 export=180782
+PR3 s=1520 state=2 high=62323 live=261396 pending=0 peak=94392 written=4390806 erased=7954432 generated=3773716 roll=1274 oldest=58352 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=37697 ble=44896 ed=3039 cmp=181 export=181516
+PR3 s=1525 state=2 high=62395 live=258744 pending=33120 peak=94392 written=4403863 erased=7983104 generated=3784260 roll=1279 oldest=58427 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=37816 ble=45049 ed=3049 cmp=182 export=181820
+PR3 s=1530 state=2 high=62487 live=260340 pending=4968 peak=94392 written=4420444 erased=8011776 generated=3798572 roll=1284 oldest=58454 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=37925 ble=45155 ed=3059 cmp=182 export=182125
+PR3 quality windows=764 incomplete=100 unassigned=0 listen_us=720573760,386522015,330198374,3582600 ble_loss=0,0,0 drops=0 rate=2882 peak=6773 forecast=105 live_stats=21 live_ch=311
+PR3 s=1535 state=2 high=62559 live=259332 pending=36432 peak=94392 written=4432695 erased=8036352 generated=3808716 roll=1289 oldest=58496 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=38041 ble=45292 ed=3069 cmp=183 export=183203
+PR3 s=1540 state=2 high=62648 live=259032 pending=9936 peak=94392 written=4448451 erased=8060928 generated=3823140 roll=1291 oldest=58687 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=38157 ble=45419 ed=3079 cmp=183 export=183931
+PR3 s=1545 state=2 high=62746 live=258448 pending=0 peak=94392 written=4465491 erased=8085504 generated=3838028 roll=1295 oldest=58795 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=38266 ble=45538 ed=3089 cmp=184 export=184228
+PR3 s=1550 state=2 high=62819 live=260980 pending=4968 peak=94392 written=4477827 erased=8105984 generated=3848432 roll=1300 oldest=58795 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=38404 ble=45667 ed=3100 cmp=185 export=184536
+PR3 s=1555 state=2 high=62891 live=261252 pending=38088 peak=94392 written=4490471 erased=8134656 generated=3858976 roll=1305 oldest=58853 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=38509 ble=45836 ed=3109 cmp=186 export=185602
+PR3 s=1560 state=2 high=62980 live=258780 pending=9936 peak=94392 written=4506209 erased=8159232 generated=3872940 roll=1308 oldest=59026 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=38640 ble=45971 ed=3119 cmp=186 export=186342
+PR3 quality windows=779 incomplete=101 unassigned=0 listen_us=734792566,394163363,336657270,3650307 ble_loss=0,0,0 drops=0 rate=2881 peak=6773 forecast=105 live_stats=18 live_ch=327
+PR3 s=1565 state=2 high=63076 live=262024 pending=3312 peak=94392 written=4522832 erased=8179712 generated=3887652 roll=1312 oldest=59151 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=38765 ble=46125 ed=3129 cmp=187 export=186636
+PR3 s=1570 state=2 high=63151 live=261848 pending=1656 peak=94392 written=4535796 erased=8208384 generated=3898444 roll=1317 oldest=59155 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=38873 ble=46268 ed=3139 cmp=188 export=186937
+PR3 s=1575 state=2 high=63246 live=261980 pending=0 peak=94392 written=4552411 erased=8237056 generated=3912844 roll=1322 oldest=59164 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=39011 ble=46431 ed=3149 cmp=189 export=188009
+PR3 s=1580 state=2 high=63319 live=262128 pending=0 peak=94392 written=4564915 erased=8261632 generated=3923756 roll=1325 oldest=59193 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=39124 ble=46593 ed=3159 cmp=190 export=188737
+PR3 s=1585 state=2 high=63389 live=257488 pending=33120 peak=94392 written=4577432 erased=8286208 generated=3933964 roll=1329 oldest=59383 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=39249 ble=46752 ed=3169 cmp=191 export=189037
+PR3 s=1590 state=2 high=63481 live=260108 pending=6624 peak=94392 written=4593822 erased=8310784 generated=3948352 roll=1334 oldest=59415 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=39374 ble=46900 ed=3180 cmp=191 export=189339
+PR3 quality windows=794 incomplete=102 unassigned=0 listen_us=748953399,401774398,343105302,3718023 ble_loss=0,0,0 drops=0 rate=2882 peak=6773 forecast=105 live_stats=24 live_ch=303
+PR3 s=1595 state=2 high=63554 live=259392 pending=39744 peak=94392 written=4606287 erased=8339456 generated=3958744 roll=1339 oldest=59528 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=39507 ble=47051 ed=3189 cmp=192 export=190411
+PR3 s=1600 state=2 high=63644 live=261984 pending=11592 peak=94392 written=4622133 erased=8359936 generated=3973076 roll=1342 oldest=59619 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=39636 ble=47182 ed=3200 cmp=192 export=191139
+PR3 s=1605 state=2 high=63740 live=261176 pending=1656 peak=94392 written=4639162 erased=8384512 generated=3987928 roll=1346 oldest=59692 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=39772 ble=47334 ed=3209 cmp=193 export=191433
+PR3 s=1610 state=2 high=63825 live=261924 pending=4968 peak=94392 written=4652903 erased=8413184 generated=3999624 roll=1351 oldest=59849 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=39904 ble=47495 ed=3219 cmp=194 export=191741
+PR3 s=1615 state=2 high=63900 live=257708 pending=36432 peak=94392 written=4666148 erased=8441856 generated=4010540 roll=1356 oldest=59895 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=40001 ble=47656 ed=3229 cmp=195 export=192807
+PR3 s=1620 state=2 high=63990 live=260736 pending=8280 peak=94392 written=4681804 erased=8462336 generated=4024700 roll=1359 oldest=59924 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=40111 ble=47791 ed=3240 cmp=195 export=193547
+PR3 quality windows=809 incomplete=103 unassigned=0 listen_us=763119294,409352748,349588101,3786213 ble_loss=0,0,0 drops=0 rate=2883 peak=6773 forecast=105 live_stats=21 live_ch=297
+PR3 s=1625 state=2 high=64061 live=257244 pending=39744 peak=94392 written=4694793 erased=8491008 generated=4035352 roll=1363 oldest=60026 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=40225 ble=47959 ed=3249 cmp=196 export=193844
+PR3 s=1630 state=2 high=64159 live=261176 pending=1656 peak=94392 written=4711632 erased=8515584 generated=4050220 roll=1368 oldest=60062 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=40353 ble=48086 ed=3259 cmp=196 export=194157
+PR3 s=1635 state=2 high=64229 live=259336 pending=36432 peak=94392 written=4723795 erased=8544256 generated=4060276 roll=1373 oldest=60193 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=40475 ble=48219 ed=3269 cmp=197 export=195235
+PR3 s=1640 state=2 high=64319 live=261468 pending=9936 peak=94392 written=4739818 erased=8564736 generated=4074788 roll=1376 oldest=60294 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=40586 ble=48360 ed=3279 cmp=197 export=195963
+PR3 s=1645 state=2 high=64395 live=258180 pending=38088 peak=94392 written=4752923 erased=8589312 generated=4085416 roll=1381 oldest=60357 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=40727 ble=48511 ed=3289 cmp=198 export=196263
+PR3 s=1650 state=2 high=64493 live=258888 pending=0 peak=94392 written=4770178 erased=8622080 generated=4100364 roll=1386 oldest=60521 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=40837 ble=48708 ed=3299 cmp=198 export=196569
+PR3 quality windows=824 incomplete=106 unassigned=0 listen_us=777296384,416921909,356064433,3853936 ble_loss=0,0,0 drops=0 rate=2884 peak=6773 forecast=105 live_stats=27 live_ch=290
+PR3 s=1655 state=2 high=64564 live=257304 pending=34776 peak=94392 written=4782686 erased=8646656 generated=4110760 roll=1391 oldest=60533 heap=57588/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=40962 ble=48910 ed=3309 cmp=199 export=197635
+PR3 s=1660 state=2 high=64653 live=260788 pending=4968 peak=94392 written=4797934 erased=8663040 generated=4124952 roll=1393 oldest=60730 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=41088 ble=49067 ed=3319 cmp=199 export=198375
+PR3 s=1665 state=2 high=64724 live=258932 pending=36432 peak=94392 written=4810470 erased=8687616 generated=4135408 roll=1397 oldest=60751 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=41181 ble=49233 ed=3329 cmp=200 export=198672
+PR3 s=1670 state=2 high=64815 live=258856 pending=11592 peak=94392 written=4826916 erased=8716288 generated=4149512 roll=1402 oldest=60961 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=41267 ble=49374 ed=3340 cmp=200 export=198977
+PR3 s=1675 state=2 high=64905 live=260044 pending=18216 peak=94392 written=4842034 erased=8740864 generated=4162644 roll=1407 oldest=61013 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=41360 ble=49551 ed=3349 cmp=201 export=200055
+PR3 s=1680 state=2 high=64988 live=260388 pending=0 peak=94392 written=4856320 erased=8765440 generated=4175368 roll=1410 oldest=61194 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=41457 ble=49688 ed=3359 cmp=201 export=200783
+PR3 quality windows=839 incomplete=107 unassigned=0 listen_us=791286293,424544073,362529384,3922534 ble_loss=0,0,0 drops=0 rate=2884 peak=6773 forecast=105 live_stats=24 live_ch=332
+PR3 s=1685 state=2 high=65059 live=258208 pending=34776 peak=94392 written=4868759 erased=8785920 generated=4185740 roll=1414 oldest=61219 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=41585 ble=49850 ed=3369 cmp=202 export=201083
+PR3 s=1690 state=2 high=65150 live=261448 pending=6624 peak=94392 written=4884963 erased=8810496 generated=4199876 roll=1419 oldest=61282 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=41696 ble=50012 ed=3379 cmp=202 export=201388
+PR3 s=1695 state=2 high=65223 live=257376 pending=36432 peak=94392 written=4897667 erased=8843264 generated=4210252 roll=1424 oldest=61356 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=41833 ble=50185 ed=3389 cmp=203 export=202460
+PR3 s=1700 state=2 high=65309 live=261512 pending=13248 peak=94392 written=4912569 erased=8859648 generated=4223884 roll=1427 oldest=61384 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=41939 ble=50359 ed=3399 cmp=203 export=203194
+PR3 s=1705 state=2 high=65406 live=261112 pending=1656 peak=94392 written=4929634 erased=8888320 generated=4238776 roll=1431 oldest=61546 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=42061 ble=50520 ed=3409 cmp=204 export=203488
+PR3 s=1710 state=2 high=65489 live=261696 pending=4968 peak=94392 written=4943288 erased=8912896 generated=4250376 roll=1436 oldest=61551 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=42149 ble=50686 ed=3419 cmp=205 export=203793
+PR3 quality windows=854 incomplete=107 unassigned=0 listen_us=805143258,432183466,368996081,3990703 ble_loss=0,0,0 drops=0 rate=2884 peak=6773 forecast=105 live_stats=30 live_ch=323
+PR3 s=1715 state=2 high=65560 live=256720 pending=36432 peak=94392 written=4955782 erased=8941568 generated=4260520 roll=1441 oldest=61719 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=42237 ble=50825 ed=3429 cmp=206 export=204871
+PR3 s=1720 state=2 high=65649 live=261056 pending=9936 peak=94392 written=4971165 erased=8962048 generated=4274644 roll=1444 oldest=61725 heap=60276/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=42383 ble=50978 ed=3439 cmp=206 export=205599
+PR3 s=1725 state=2 high=65737 live=259440 pending=16560 peak=94392 written=4986808 erased=8986624 generated=4288072 roll=1448 oldest=61753 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=42523 ble=51130 ed=3449 cmp=207 export=205893
+PR3 s=1730 state=2 high=65820 live=261444 pending=1656 peak=94392 written=5000990 erased=9011200 generated=4300212 roll=1453 oldest=61816 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=42657 ble=51258 ed=3459 cmp=208 export=206202
+PR3 s=1735 state=2 high=65892 live=256780 pending=34776 peak=94392 written=5013853 erased=9043968 generated=4310744 roll=1458 oldest=61892 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=42754 ble=51400 ed=3469 cmp=209 export=207268
+PR3 s=1740 state=2 high=65981 live=261552 pending=6624 peak=94392 written=5029070 erased=9060352 generated=4324700 roll=1461 oldest=61957 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=42845 ble=51549 ed=3479 cmp=209 export=208008
+PR3 quality windows=869 incomplete=109 unassigned=0 listen_us=818991755,439772549,375444281,4059734 ble_loss=0,0,0 drops=0 rate=2884 peak=6773 forecast=105 live_stats=27 live_ch=319
+PR3 s=1745 state=2 high=66054 live=256788 pending=39744 peak=94392 written=5041967 erased=9084928 generated=4335260 roll=1465 oldest=62083 heap=57580/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=42953 ble=51727 ed=3489 cmp=210 export=208305
+PR3 s=1750 state=2 high=66153 live=256804 pending=0 peak=94392 written=5059282 erased=9117696 generated=4350332 roll=1470 oldest=62223 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=43049 ble=51837 ed=3500 cmp=210 export=208607
+PR3 s=1755 state=2 high=66225 live=259372 pending=33120 peak=94392 written=5071563 erased=9138176 generated=4360792 roll=1475 oldest=62223 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=43147 ble=51986 ed=3509 cmp=211 export=209685
+PR3 s=1760 state=2 high=66316 live=260536 pending=3312 peak=94392 written=5087482 erased=9158656 generated=4375200 roll=1478 oldest=62347 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=43253 ble=52127 ed=3519 cmp=211 export=210417
+PR3 s=1765 state=2 high=66387 live=257716 pending=36432 peak=94392 written=5100189 erased=9187328 generated=4385384 roll=1483 oldest=62388 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=43391 ble=52257 ed=3529 cmp=212 export=210714
+PR3 s=1770 state=2 high=66476 live=259680 pending=13248 peak=94392 written=5116091 erased=9211904 generated=4399444 roll=1487 oldest=62549 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=43495 ble=52406 ed=3539 cmp=212 export=211019
+PR3 quality windows=884 incomplete=109 unassigned=0 listen_us=833155268,447299341,381937275,4127905 ble_loss=0,0,0 drops=0 rate=2884 peak=6773 forecast=105 live_stats=21 live_ch=321
+PR3 s=1775 state=2 high=66576 live=259728 pending=1656 peak=94392 written=5133432 erased=9244672 generated=4414584 roll=1492 oldest=62613 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=43640 ble=52564 ed=3549 cmp=213 export=212091
+PR3 s=1780 state=2 high=66648 live=261060 pending=4968 peak=94392 written=5145332 erased=9261056 generated=4425136 roll=1495 oldest=62721 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=43764 ble=52728 ed=3559 cmp=214 export=212831
+PR3 s=1785 state=2 high=66718 live=257796 pending=39744 peak=94392 written=5158105 erased=9285632 generated=4435580 roll=1499 oldest=62761 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=43870 ble=52881 ed=3569 cmp=215 export=213128
+PR3 s=1790 state=2 high=66816 live=260592 pending=1656 peak=94392 written=5174780 erased=9314304 generated=4450284 roll=1504 oldest=62783 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=43972 ble=53044 ed=3579 cmp=215 export=213436
+PR3 s=1795 state=2 high=66887 live=259960 pending=34776 peak=94392 written=5187298 erased=9338880 generated=4460716 roll=1509 oldest=62881 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=44068 ble=53249 ed=3589 cmp=216 export=214508
+PR3 s=1800 state=2 high=66977 live=261744 pending=6624 peak=94392 written=5202975 erased=9359360 generated=4474892 roll=1512 oldest=62991 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=44176 ble=53415 ed=3600 cmp=216 export=215242
+PR3 quality windows=899 incomplete=111 unassigned=0 listen_us=847203817,454953973,388426919,4195619 ble_loss=0,0,0 drops=0 rate=2884 peak=6773 forecast=105 live_stats=18 live_ch=329
+PR3 s=1805 state=2 high=67050 live=256544 pending=39744 peak=94392 written=5215843 erased=9388032 generated=4485440 roll=1516 oldest=63125 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=44294 ble=53593 ed=3609 cmp=217 export=215542
+PR3 s=1810 state=2 high=67141 live=260660 pending=13248 peak=94392 written=5231920 erased=9412608 generated=4499492 roll=1521 oldest=63145 heap=60284/56100 ext=5107560/5100252 alloc=1954912 stack=4076/4456/3032 delivery=0/0 cache=0/0 write=0/0 wifi=44415 ble=53760 ed=3619 cmp=217 export=215844
+PR3 quality windows=904 incomplete=111 unassigned=0 listen_us=851979269,457424774,390573349,4218194 ble_loss=0,0,0 drops=0 rate=2884 peak=6773 forecast=105 live_stats=23 live_ch=316
+PR3 SOAK PASS high=67166
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0xc (SW_CPU),boot:0x10 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x40810796
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (22) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (23) boot: compile time Dec 14 2026 22:06:27
+I (24) boot: chip revision: v1.2
+I (24) boot: efuse block revision: v0.3
+I (24) boot.esp32c5: SPI Speed      : 80MHz
+I (25) boot.esp32c5: SPI Mode       : DIO
+I (25) boot.esp32c5: SPI Flash Size : 16MB
+I (26) boot: Enabling RNG early entropy source...
+I (26) boot: Partition Table:
+I (26) boot: ## Label            Usage          Type ST Offset   Length
+I (27) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (27) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (28) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (29) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (30) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (30) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (31) boot: End of partition table
+I (32) esp_image: segment 0: paddr=00020020 vaddr=42110020 size=2a3f0h (173040) map
+I (70) esp_image: segment 1: paddr=0004a418 vaddr=40800000 size=05c00h ( 23552) load
+I (77) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=1044b8h (1066168) map
+I (302) esp_image: segment 3: paddr=001544e0 vaddr=40805c00 size=197bch (104380) load
+I (329) esp_image: segment 4: paddr=0016dca4 vaddr=4081f400 size=054d4h ( 21716) load
+I (347) boot: Loaded app from partition at offset 0x20000
+I (347) boot: Disabling RNG early entropy source...
+I (349) MSPI Timing: Enter flash timing tuning
+I (350) esp_psram: Found 8MB PSRAM device
+I (350) esp_psram: Speed: 40MHz
+I (351) cpu_start: Unicore app
+I (2247) esp_psram: SPI SRAM memory test OK
+I (2255) cpu_start: Pro cpu start user code
+I (2256) cpu_start: cpu freq: 240000000 Hz
+I (2256) app_init: Application information:
+I (2256) app_init: Project name:     rf_probe
+I (2256) app_init: App version:      0.3.0
+I (2256) app_init: Compile time:     Dec 16 2026 11:20:29
+I (2256) app_init: ELF file SHA256:  d118a0630...
+I (2257) app_init: ESP-IDF:          v5.5.4
+I (2257) efuse_init: Min chip rev:     v1.0
+I (2257) efuse_init: Max chip rev:     v1.99 
+I (2257) efuse_init: Chip rev:         v1.2
+I (2258) heap_init: Initializing. RAM available for dynamic allocation:
+I (2258) heap_init: At 408309C0 len 0002BBE0 (174 KiB): RAM
+I (2258) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2258) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2259) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2260) spi_flash: detected chip: boya
+I (2260) spi_flash: flash io: dio
+W (2260) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2261) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2261) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2262) main_task: Started on CPU0
+I (2262) main_task: Calling app_main()
+I (6352) probe: mode=0 state=1; network/management unavailable; beacon=off
+PR3 start state=2 schema=6 high=67166 generation=1561846962677852750 scanning=0
+PR3 RECOVERY PASS id=67165 sequence=214782 wifi=4
+PR3 reuse and allocation rollback PASS epoch=11006662879529485590 pending=3312
+I (7502) pp: pp rom version: b025441
+I (7512) net80211: net80211 rom version: b025441
+I (7522) wifi:wifi driver task: 4083fb48, prio:23, stack:6656, core=0
+I (7522) wifi:wifi firmware version: 0947e8b
+I (7522) wifi:wifi certification version: v7.0
+I (7522) wifi:config NVS flash: disabled
+I (7522) wifi:config nano formatting: disabled
+I (7522) wifi:mac_version:HAL_MAC_ESP32AX_752MP_ECO2,ut_version:N, band mode:0x3
+I (7522) wifi:Init data frame dynamic rx buffer num: 32
+I (7522) wifi:Init static rx mgmt buffer num: 5
+I (7522) wifi:Init management short buffer num: 32
+I (7522) wifi:Init dynamic tx buffer num: 32
+I (7522) wifi:Init static tx FG buffer num: 2
+I (7522) wifi:Init static rx buffer size: 2212 (rxctrl:64, csi:512)
+I (7522) wifi:Init static rx buffer num: 10
+I (7522) wifi:Init dynamic rx buffer num: 32
+I (7522) wifi_init: rx ba win: 6
+I (7522) wifi_init: accept mbox: 6
+I (7522) wifi_init: tcpip mbox: 32
+I (7522) wifi_init: udp mbox: 6
+I (7522) wifi_init: tcp mbox: 6
+I (7522) wifi_init: tcp tx win: 5760
+I (7522) wifi_init: tcp rx win: 5760
+I (7522) wifi_init: tcp mss: 1440
+I (7522) wifi_init: WiFi IRAM OP enabled
+I (7522) wifi_init: WiFi RX IRAM OP enabled
+I (7522) wifi_init: WiFi SLP IRAM OP enabled
+I (7522) phy_init: phy_version 108,cdfe9643,Dec  2 2025,11:38:11
+W (8102) wifi:WDEV_RXCCK_DELAY:960
+W (8102) wifi:WDEV_RXOFDM_DELAY:265
+W (8102) wifi:WDEV_RX_11G_OFDM_DELAY:266
+W (8102) wifi:WDEV_TXCCK_DELAY:630
+W (8102) wifi:WDEV_TXOFDM_DELAY:94
+W (8102) wifi:ACK_TAB0   :0x   90a0b, QAM16:0x9 (24Mbps), QPSK:0xa (12Mbps), BPSK:0xb (6Mbps)
+W (8102) wifi:CTS_TAB0   :0x   90a0b, QAM16:0x9 (24Mbps), QPSK:0xa (12Mbps), BPSK:0xb (6Mbps)
+W (8102) wifi:WDEVBEAMFORMCONF:0x61d7120, HE_BF_RPT_RA_SET_OPT:1
+W (8102) wifi:WDEVVHTBEAMFORMCONF: 0x61d7120, WDEV_VHT_BEAMFORMEE_ENA: 1, WDEV_VHT_NG_SEL: 0
+W (8102) wifi:(agc)0x600a7128:0xd21f0c20, min.avgNF:0xce->0xd2(dB), RCalCount:0x1f0, min.RRssi:0xc20(-62.00)
+W (8102) wifi:MODEM_SYSCON_WIFI_BB_CFG_REG(0x600a9c18):0x10003802
+W (8102) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (8102) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (8102) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (8102) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (8112) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (8112) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (8112) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (8112) wifi:(phy)rate:0x8(    48Mbps), pwr:17, txing:17
+W (8112) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (8112) wifi:(phy)rate:0xa(    12Mbps), pwr:19, txing:19
+W (8112) wifi:(phy)rate:0xb(     6Mbps), pwr:19, txing:19
+W (8112) wifi:(phy)rate:0xc(    54Mbps), pwr:17, txing:17
+W (8112) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (8112) wifi:(phy)rate:0xe(    18Mbps), pwr:19, txing:19
+W (8112) wifi:(phy)rate:0xf(     9Mbps), pwr:19, txing:19
+W (8112) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:19, bw40:18), txing:19, HE pwr(bw20:19), txing:19
+W (8112) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:19, bw40:18), txing:19, HE pwr(bw20:19), txing:19
+W (8112) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:18, bw40:17), txing:18, HE pwr(bw20:18), txing:18
+W (8112) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:18, bw40:17), txing:18, HE pwr(bw20:18), txing:18
+W (8112) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (8112) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (8112) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (8112) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:17, bw40:16), txing:17, HE pwr(bw20:17), txing:17
+W (8112) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:19, bw40:16), txing:19, HE pwr(bw20:16), txing:16
+W (8112) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:18, bw40:16), txing:18, HE pwr(bw20:15), txing:15
+W (8112) wifi:(hal)co_hosted_bss:0, max_indicator:0, bitmask:0xff, mBSSIDsEnable:0
+I (8112) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (8112) wifi:mode : null
+I (8112) wifi:(2.4G)set country: cc=01  schan=1 nchan=11 policy=1
+
+I (8112) wifi:(5G)set country: cc=01 , wifi_5g_channel_mask=0x1fe, policy=1
+
+I (8112) plan: cc=01 mask=000001fe candidates=15
+I (8112) BLE_INIT: Using main XTAL as clock source
+I (8112) BLE_INIT: ble controller commit:[bc223ab]
+I (8122) BLE_INIT: Bluetooth MAC: 10:bd:a3:f0:0a:3a
+I (8122) phy: libbtbb version: 980c3ee, Dec  2 2025, 11:38:24
+I (8262) wifi:ic_enable_sniffer
+I (8372) wifi:ic_disable_sniffer
+I (8372) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (8752) wifi:ic_enable_sniffer
+I (8862) wifi:ic_disable_sniffer
+I (8862) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (9242) wifi:ic_enable_sniffer
+I (9352) wifi:ic_disable_sniffer
+I (9352) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (9732) wifi:ic_enable_sniffer
+I (9842) wifi:ic_disable_sniffer
+I (9842) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (10202) wifi:ic_enable_sniffer
+I (10312) wifi:ic_disable_sniffer
+I (10312) wifi:ic_enable_sniffer
+I (10422) wifi:ic_disable_sniffer
+I (10422) wifi:ic_enable_sniffer
+I (10532) wifi:ic_disable_sniffer
+I (10532) wifi:ic_enable_sniffer
+I (10642) wifi:ic_disable_sniffer
+I (10642) wifi:ic_enable_sniffer
+I (10752) wifi:ic_disable_sniffer
+I (10752) wifi:ic_enable_sniffer
+I (10862) wifi:ic_disable_sniffer
+I (10862) wifi:ic_enable_sniffer
+I (10972) wifi:ic_disable_sniffer
+I (10972) wifi:wifi set band, new band 2, old band 1
+I (10972) wifi:ic_enable_sniffer
+I (11082) wifi:ic_disable_sniffer
+I (11082) wifi:ic_enable_sniffer
+I (11192) wifi:ic_disable_sniffer
+I (11192) wifi:ic_enable_sniffer
+I (11302) wifi:ic_disable_sniffer
+I (11302) wifi:ic_enable_sniffer
+I (11412) wifi:ic_disable_sniffer
+I (13132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (13512) wifi:wifi set band, new band 1, old band 2
+I (13512) wifi:ic_enable_sniffer
+I (13622) wifi:ic_disable_sniffer
+I (13622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (14002) wifi:ic_enable_sniffer
+I (14112) wifi:ic_disable_sniffer
+I (14112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (14492) wifi:ic_enable_sniffer
+I (14602) wifi:ic_disable_sniffer
+I (14602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (14952) wifi:ic_enable_sniffer
+I (15062) wifi:ic_disable_sniffer
+I (15062) wifi:ic_enable_sniffer
+I (15172) wifi:ic_disable_sniffer
+I (15172) wifi:ic_enable_sniffer
+I (15282) wifi:ic_disable_sniffer
+I (15282) wifi:ic_enable_sniffer
+I (15392) wifi:ic_disable_sniffer
+I (15392) wifi:ic_enable_sniffer
+I (15502) wifi:ic_disable_sniffer
+I (15502) wifi:ic_enable_sniffer
+I (15612) wifi:ic_disable_sniffer
+I (15612) wifi:ic_enable_sniffer
+I (15722) wifi:ic_disable_sniffer
+I (15722) wifi:ic_enable_sniffer
+I (15832) wifi:ic_disable_sniffer
+I (15832) wifi:wifi set band, new band 2, old band 1
+I (15832) wifi:ic_enable_sniffer
+I (15942) wifi:ic_disable_sniffer
+I (15942) wifi:ic_enable_sniffer
+I (16052) wifi:ic_disable_sniffer
+I (16052) wifi:ic_enable_sniffer
+I (16162) wifi:ic_disable_sniffer
+I (16162) wifi:ic_enable_sniffer
+I (16272) wifi:ic_disable_sniffer
+I (18132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (18512) wifi:wifi set band, new band 1, old band 2
+I (18512) wifi:ic_enable_sniffer
+I (18622) wifi:ic_disable_sniffer
+I (18622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (19002) wifi:ic_enable_sniffer
+I (19112) wifi:ic_disable_sniffer
+I (19112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (19492) wifi:ic_enable_sniffer
+I (19602) wifi:ic_disable_sniffer
+I (19602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (19962) wifi:ic_enable_sniffer
+I (20072) wifi:ic_disable_sniffer
+I (20072) wifi:ic_enable_sniffer
+I (20182) wifi:ic_disable_sniffer
+I (20182) wifi:ic_enable_sniffer
+I (20292) wifi:ic_disable_sniffer
+I (20292) wifi:ic_enable_sniffer
+I (20402) wifi:ic_disable_sniffer
+I (20402) wifi:ic_enable_sniffer
+I (20512) wifi:ic_disable_sniffer
+I (20512) wifi:ic_enable_sniffer
+I (20622) wifi:ic_disable_sniffer
+I (20622) wifi:ic_enable_sniffer
+I (20732) wifi:ic_disable_sniffer
+I (20732) wifi:ic_enable_sniffer
+I (20842) wifi:ic_disable_sniffer
+I (20842) wifi:wifi set band, new band 2, old band 1
+I (20842) wifi:ic_enable_sniffer
+I (20952) wifi:ic_disable_sniffer
+I (20952) wifi:ic_enable_sniffer
+I (21062) wifi:ic_disable_sniffer
+I (21062) wifi:ic_enable_sniffer
+I (21172) wifi:ic_disable_sniffer
+I (21172) wifi:ic_enable_sniffer
+I (21282) wifi:ic_disable_sniffer
+I (23132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (23512) wifi:wifi set band, new band 1, old band 2
+I (23512) wifi:ic_enable_sniffer
+I (23622) wifi:ic_disable_sniffer
+I (23622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (24002) wifi:ic_enable_sniffer
+I (24112) wifi:ic_disable_sniffer
+I (24112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (24492) wifi:ic_enable_sniffer
+I (24602) wifi:ic_disable_sniffer
+I (24602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (24962) wifi:ic_enable_sniffer
+I (25072) wifi:ic_disable_sniffer
+I (25072) wifi:ic_enable_sniffer
+I (25182) wifi:ic_disable_sniffer
+I (25182) wifi:ic_enable_sniffer
+I (25292) wifi:ic_disable_sniffer
+I (25292) wifi:ic_enable_sniffer
+I (25402) wifi:ic_disable_sniffer
+I (25402) wifi:ic_enable_sniffer
+I (25512) wifi:ic_disable_sniffer
+I (25512) wifi:ic_enable_sniffer
+I (25622) wifi:ic_disable_sniffer
+I (25622) wifi:ic_enable_sniffer
+I (25732) wifi:ic_disable_sniffer
+I (25732) wifi:ic_enable_sniffer
+I (25842) wifi:ic_disable_sniffer
+I (25842) wifi:wifi set band, new band 2, old band 1
+I (25842) wifi:ic_enable_sniffer
+I (25952) wifi:ic_disable_sniffer
+I (25952) wifi:ic_enable_sniffer
+I (26062) wifi:ic_disable_sniffer
+I (26062) wifi:ic_enable_sniffer
+I (26172) wifi:ic_disable_sniffer
+I (26172) wifi:ic_enable_sniffer
+I (26282) wifi:ic_disable_sniffer
+I (28132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (28512) wifi:wifi set band, new band 1, old band 2
+I (28512) wifi:ic_enable_sniffer
+I (28622) wifi:ic_disable_sniffer
+I (28622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (29002) wifi:ic_enable_sniffer
+I (29112) wifi:ic_disable_sniffer
+I (29112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (29492) wifi:ic_enable_sniffer
+I (29602) wifi:ic_disable_sniffer
+I (29602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (29962) wifi:ic_enable_sniffer
+I (30072) wifi:ic_disable_sniffer
+I (30072) wifi:ic_enable_sniffer
+I (30182) wifi:ic_disable_sniffer
+I (30182) wifi:ic_enable_sniffer
+I (30292) wifi:ic_disable_sniffer
+I (30292) wifi:ic_enable_sniffer
+I (30402) wifi:ic_disable_sniffer
+I (30402) wifi:ic_enable_sniffer
+I (30512) wifi:ic_disable_sniffer
+I (30512) wifi:ic_enable_sniffer
+I (30622) wifi:ic_disable_sniffer
+I (30622) wifi:ic_enable_sniffer
+I (30732) wifi:ic_disable_sniffer
+I (30732) wifi:ic_enable_sniffer
+I (30842) wifi:ic_disable_sniffer
+I (30842) wifi:wifi set band, new band 2, old band 1
+I (30842) wifi:ic_enable_sniffer
+I (30952) wifi:ic_disable_sniffer
+I (30952) wifi:ic_enable_sniffer
+I (31062) wifi:ic_disable_sniffer
+I (31062) wifi:ic_enable_sniffer
+I (31172) wifi:ic_disable_sniffer
+I (31172) wifi:ic_enable_sniffer
+I (31282) wifi:ic_disable_sniffer
+I (33132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (33512) wifi:wifi set band, new band 1, old band 2
+I (33512) wifi:ic_enable_sniffer
+I (33622) wifi:ic_disable_sniffer
+I (33622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (34002) wifi:ic_enable_sniffer
+I (34112) wifi:ic_disable_sniffer
+I (34112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (34492) wifi:ic_enable_sniffer
+I (34602) wifi:ic_disable_sniffer
+I (34602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (34962) wifi:ic_enable_sniffer
+I (35072) wifi:ic_disable_sniffer
+I (35072) wifi:ic_enable_sniffer
+I (35182) wifi:ic_disable_sniffer
+I (35182) wifi:ic_enable_sniffer
+I (35292) wifi:ic_disable_sniffer
+I (35292) wifi:ic_enable_sniffer
+I (35402) wifi:ic_disable_sniffer
+I (35402) wifi:ic_enable_sniffer
+I (35512) wifi:ic_disable_sniffer
+I (35512) wifi:ic_enable_sniffer
+I (35622) wifi:ic_disable_sniffer
+I (35622) wifi:ic_enable_sniffer
+I (35732) wifi:ic_disable_sniffer
+I (35732) wifi:ic_enable_sniffer
+I (35842) wifi:ic_disable_sniffer
+I (35842) wifi:wifi set band, new band 2, old band 1
+I (35842) wifi:ic_enable_sniffer
+I (35952) wifi:ic_disable_sniffer
+I (35952) wifi:ic_enable_sniffer
+I (36062) wifi:ic_disable_sniffer
+I (36062) wifi:ic_enable_sniffer
+I (36172) wifi:ic_disable_sniffer
+I (36172) wifi:ic_enable_sniffer
+I (36282) wifi:ic_disable_sniffer
+I (38232) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (38612) wifi:wifi set band, new band 1, old band 2
+I (38612) wifi:ic_enable_sniffer
+I (38722) wifi:ic_disable_sniffer
+I (38722) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (39102) wifi:ic_enable_sniffer
+I (39212) wifi:ic_disable_sniffer
+I (39212) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (39592) wifi:ic_enable_sniffer
+I (39702) wifi:ic_disable_sniffer
+I (39702) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (40062) wifi:ic_enable_sniffer
+I (40172) wifi:ic_disable_sniffer
+I (40172) wifi:ic_enable_sniffer
+I (40282) wifi:ic_disable_sniffer
+I (40282) wifi:ic_enable_sniffer
+I (40392) wifi:ic_disable_sniffer
+I (40392) wifi:ic_enable_sniffer
+I (40502) wifi:ic_disable_sniffer
+I (40502) wifi:ic_enable_sniffer
+I (40612) wifi:ic_disable_sniffer
+I (40612) wifi:ic_enable_sniffer
+I (40722) wifi:ic_disable_sniffer
+I (40722) wifi:ic_enable_sniffer
+I (40832) wifi:ic_disable_sniffer
+I (40832) wifi:ic_enable_sniffer
+I (40942) wifi:ic_disable_sniffer
+I (40942) wifi:wifi set band, new band 2, old band 1
+I (40942) wifi:ic_enable_sniffer
+I (41052) wifi:ic_disable_sniffer
+I (41052) wifi:ic_enable_sniffer
+I (41162) wifi:ic_disable_sniffer
+I (41162) wifi:ic_enable_sniffer
+I (41272) wifi:ic_disable_sniffer
+I (41272) wifi:ic_enable_sniffer
+I (41382) wifi:ic_disable_sniffer
+I (43132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (43512) wifi:wifi set band, new band 1, old band 2
+I (43512) wifi:ic_enable_sniffer
+I (43622) wifi:ic_disable_sniffer
+I (43622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (44002) wifi:ic_enable_sniffer
+I (44112) wifi:ic_disable_sniffer
+I (44112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (44492) wifi:ic_enable_sniffer
+I (44602) wifi:ic_disable_sniffer
+I (44602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (44952) wifi:ic_enable_sniffer
+I (45062) wifi:ic_disable_sniffer
+I (45062) wifi:ic_enable_sniffer
+I (45172) wifi:ic_disable_sniffer
+I (45172) wifi:ic_enable_sniffer
+I (45282) wifi:ic_disable_sniffer
+I (45282) wifi:ic_enable_sniffer
+I (45392) wifi:ic_disable_sniffer
+I (45392) wifi:ic_enable_sniffer
+I (45502) wifi:ic_disable_sniffer
+I (45502) wifi:ic_enable_sniffer
+I (45612) wifi:ic_disable_sniffer
+I (45612) wifi:ic_enable_sniffer
+I (45722) wifi:ic_disable_sniffer
+I (45722) wifi:ic_enable_sniffer
+I (45832) wifi:ic_disable_sniffer
+I (45832) wifi:wifi set band, new band 2, old band 1
+I (45832) wifi:ic_enable_sniffer
+I (45942) wifi:ic_disable_sniffer
+I (45942) wifi:ic_enable_sniffer
+I (46052) wifi:ic_disable_sniffer
+I (46052) wifi:ic_enable_sniffer
+I (46162) wifi:ic_disable_sniffer
+I (46162) wifi:ic_enable_sniffer
+I (46272) wifi:ic_disable_sniffer
+I (48132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (48512) wifi:wifi set band, new band 1, old band 2
+I (48512) wifi:ic_enable_sniffer
+I (48622) wifi:ic_disable_sniffer
+I (48622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (49002) wifi:ic_enable_sniffer
+I (49112) wifi:ic_disable_sniffer
+I (49112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (49492) wifi:ic_enable_sniffer
+I (49602) wifi:ic_disable_sniffer
+I (49602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (49962) wifi:ic_enable_sniffer
+I (50072) wifi:ic_disable_sniffer
+I (50072) wifi:ic_enable_sniffer
+I (50182) wifi:ic_disable_sniffer
+I (50182) wifi:ic_enable_sniffer
+I (50292) wifi:ic_disable_sniffer
+I (50292) wifi:ic_enable_sniffer
+I (50402) wifi:ic_disable_sniffer
+I (50402) wifi:ic_enable_sniffer
+I (50512) wifi:ic_disable_sniffer
+I (50512) wifi:ic_enable_sniffer
+I (50622) wifi:ic_disable_sniffer
+I (50622) wifi:ic_enable_sniffer
+I (50732) wifi:ic_disable_sniffer
+I (50732) wifi:ic_enable_sniffer
+I (50842) wifi:ic_disable_sniffer
+I (50842) wifi:wifi set band, new band 2, old band 1
+I (50842) wifi:ic_enable_sniffer
+I (50952) wifi:ic_disable_sniffer
+I (50952) wifi:ic_enable_sniffer
+I (51062) wifi:ic_disable_sniffer
+I (51062) wifi:ic_enable_sniffer
+I (51172) wifi:ic_disable_sniffer
+I (51172) wifi:ic_enable_sniffer
+I (51282) wifi:ic_disable_sniffer
+I (53132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (53512) wifi:wifi set band, new band 1, old band 2
+I (53512) wifi:ic_enable_sniffer
+I (53622) wifi:ic_disable_sniffer
+I (53622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (54002) wifi:ic_enable_sniffer
+I (54112) wifi:ic_disable_sniffer
+I (54112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (54492) wifi:ic_enable_sniffer
+I (54602) wifi:ic_disable_sniffer
+I (54602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (54952) wifi:ic_enable_sniffer
+I (55062) wifi:ic_disable_sniffer
+I (55062) wifi:ic_enable_sniffer
+I (55172) wifi:ic_disable_sniffer
+I (55172) wifi:ic_enable_sniffer
+I (55282) wifi:ic_disable_sniffer
+I (55282) wifi:ic_enable_sniffer
+I (55392) wifi:ic_disable_sniffer
+I (55392) wifi:ic_enable_sniffer
+I (55502) wifi:ic_disable_sniffer
+I (55502) wifi:ic_enable_sniffer
+I (55612) wifi:ic_disable_sniffer
+I (55612) wifi:ic_enable_sniffer
+I (55722) wifi:ic_disable_sniffer
+I (55722) wifi:ic_enable_sniffer
+I (55832) wifi:ic_disable_sniffer
+I (55832) wifi:wifi set band, new band 2, old band 1
+I (55832) wifi:ic_enable_sniffer
+I (55942) wifi:ic_disable_sniffer
+I (55942) wifi:ic_enable_sniffer
+I (56052) wifi:ic_disable_sniffer
+I (56052) wifi:ic_enable_sniffer
+I (56162) wifi:ic_disable_sniffer
+I (56162) wifi:ic_enable_sniffer
+I (56272) wifi:ic_disable_sniffer
+I (58132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (58512) wifi:wifi set band, new band 1, old band 2
+I (58512) wifi:ic_enable_sniffer
+I (58622) wifi:ic_disable_sniffer
+I (58622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (59002) wifi:ic_enable_sniffer
+I (59112) wifi:ic_disable_sniffer
+I (59112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (59492) wifi:ic_enable_sniffer
+I (59602) wifi:ic_disable_sniffer
+I (59602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (59952) wifi:ic_enable_sniffer
+I (60062) wifi:ic_disable_sniffer
+I (60062) wifi:ic_enable_sniffer
+I (60172) wifi:ic_disable_sniffer
+I (60172) wifi:ic_enable_sniffer
+I (60282) wifi:ic_disable_sniffer
+I (60282) wifi:ic_enable_sniffer
+I (60392) wifi:ic_disable_sniffer
+I (60392) wifi:ic_enable_sniffer
+I (60502) wifi:ic_disable_sniffer
+I (60502) wifi:ic_enable_sniffer
+I (60612) wifi:ic_disable_sniffer
+I (60612) wifi:ic_enable_sniffer
+I (60722) wifi:ic_disable_sniffer
+I (60722) wifi:ic_enable_sniffer
+I (60832) wifi:ic_disable_sniffer
+I (60832) wifi:wifi set band, new band 2, old band 1
+I (60832) wifi:ic_enable_sniffer
+I (60942) wifi:ic_disable_sniffer
+I (60942) wifi:ic_enable_sniffer
+I (61052) wifi:ic_disable_sniffer
+I (61052) wifi:ic_enable_sniffer
+I (61162) wifi:ic_disable_sniffer
+I (61162) wifi:ic_enable_sniffer
+I (61272) wifi:ic_disable_sniffer
+I (63132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (63512) wifi:wifi set band, new band 1, old band 2
+I (63512) wifi:ic_enable_sniffer
+I (63622) wifi:ic_disable_sniffer
+I (63622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (64002) wifi:ic_enable_sniffer
+I (64112) wifi:ic_disable_sniffer
+I (64112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (64492) wifi:ic_enable_sniffer
+I (64602) wifi:ic_disable_sniffer
+I (64602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (64952) wifi:ic_enable_sniffer
+I (65062) wifi:ic_disable_sniffer
+I (65062) wifi:ic_enable_sniffer
+I (65172) wifi:ic_disable_sniffer
+I (65172) wifi:ic_enable_sniffer
+I (65282) wifi:ic_disable_sniffer
+I (65282) wifi:ic_enable_sniffer
+I (65392) wifi:ic_disable_sniffer
+I (65392) wifi:ic_enable_sniffer
+I (65502) wifi:ic_disable_sniffer
+I (65502) wifi:ic_enable_sniffer
+I (65612) wifi:ic_disable_sniffer
+I (65612) wifi:ic_enable_sniffer
+I (65722) wifi:ic_disable_sniffer
+I (65722) wifi:ic_enable_sniffer
+I (65832) wifi:ic_disable_sniffer
+I (65832) wifi:wifi set band, new band 2, old band 1
+I (65832) wifi:ic_enable_sniffer
+I (65942) wifi:ic_disable_sniffer
+I (65942) wifi:ic_enable_sniffer
+I (66052) wifi:ic_disable_sniffer
+I (66052) wifi:ic_enable_sniffer
+I (66162) wifi:ic_disable_sniffer
+I (66162) wifi:ic_enable_sniffer
+I (66272) wifi:ic_disable_sniffer
+I (68232) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (68612) wifi:wifi set band, new band 1, old band 2
+I (68612) wifi:ic_enable_sniffer
+I (68722) wifi:ic_disable_sniffer
+I (68722) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (69102) wifi:ic_enable_sniffer
+I (69212) wifi:ic_disable_sniffer
+I (69212) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (69592) wifi:ic_enable_sniffer
+I (69702) wifi:ic_disable_sniffer
+I (69702) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (70062) wifi:ic_enable_sniffer
+I (70172) wifi:ic_disable_sniffer
+I (70172) wifi:ic_enable_sniffer
+I (70282) wifi:ic_disable_sniffer
+I (70282) wifi:ic_enable_sniffer
+I (70392) wifi:ic_disable_sniffer
+I (70392) wifi:ic_enable_sniffer
+I (70502) wifi:ic_disable_sniffer
+I (70502) wifi:ic_enable_sniffer
+I (70612) wifi:ic_disable_sniffer
+I (70612) wifi:ic_enable_sniffer
+I (70722) wifi:ic_disable_sniffer
+I (70722) wifi:ic_enable_sniffer
+I (70832) wifi:ic_disable_sniffer
+I (70832) wifi:ic_enable_sniffer
+I (70942) wifi:ic_disable_sniffer
+I (70942) wifi:wifi set band, new band 2, old band 1
+I (70942) wifi:ic_enable_sniffer
+I (71062) wifi:ic_disable_sniffer
+I (71062) wifi:ic_enable_sniffer
+I (71172) wifi:ic_disable_sniffer
+I (71172) wifi:ic_enable_sniffer
+I (71282) wifi:ic_disable_sniffer
+I (71282) wifi:ic_enable_sniffer
+I (71392) wifi:ic_disable_sniffer
+I (73132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (73512) wifi:wifi set band, new band 1, old band 2
+I (73512) wifi:ic_enable_sniffer
+I (73622) wifi:ic_disable_sniffer
+I (73622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (74002) wifi:ic_enable_sniffer
+I (74112) wifi:ic_disable_sniffer
+I (74112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (74492) wifi:ic_enable_sniffer
+I (74602) wifi:ic_disable_sniffer
+I (74602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (74962) wifi:ic_enable_sniffer
+I (75072) wifi:ic_disable_sniffer
+I (75072) wifi:ic_enable_sniffer
+I (75182) wifi:ic_disable_sniffer
+I (75182) wifi:ic_enable_sniffer
+I (75292) wifi:ic_disable_sniffer
+I (75292) wifi:ic_enable_sniffer
+I (75402) wifi:ic_disable_sniffer
+I (75402) wifi:ic_enable_sniffer
+I (75512) wifi:ic_disable_sniffer
+I (75512) wifi:ic_enable_sniffer
+I (75622) wifi:ic_disable_sniffer
+I (75622) wifi:ic_enable_sniffer
+I (75732) wifi:ic_disable_sniffer
+I (75732) wifi:ic_enable_sniffer
+I (75842) wifi:ic_disable_sniffer
+I (75842) wifi:wifi set band, new band 2, old band 1
+I (75842) wifi:ic_enable_sniffer
+I (75952) wifi:ic_disable_sniffer
+I (75952) wifi:ic_enable_sniffer
+I (76062) wifi:ic_disable_sniffer
+I (76062) wifi:ic_enable_sniffer
+I (76172) wifi:ic_disable_sniffer
+I (76172) wifi:ic_enable_sniffer
+I (76282) wifi:ic_disable_sniffer
+I (78132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (78512) wifi:wifi set band, new band 1, old band 2
+I (78512) wifi:ic_enable_sniffer
+I (78622) wifi:ic_disable_sniffer
+I (78622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (79002) wifi:ic_enable_sniffer
+I (79112) wifi:ic_disable_sniffer
+I (79112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (79492) wifi:ic_enable_sniffer
+I (79602) wifi:ic_disable_sniffer
+I (79602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (79962) wifi:ic_enable_sniffer
+I (80072) wifi:ic_disable_sniffer
+I (80072) wifi:ic_enable_sniffer
+I (80182) wifi:ic_disable_sniffer
+I (80182) wifi:ic_enable_sniffer
+I (80292) wifi:ic_disable_sniffer
+I (80292) wifi:ic_enable_sniffer
+I (80402) wifi:ic_disable_sniffer
+I (80402) wifi:ic_enable_sniffer
+I (80512) wifi:ic_disable_sniffer
+I (80512) wifi:ic_enable_sniffer
+I (80622) wifi:ic_disable_sniffer
+I (80622) wifi:ic_enable_sniffer
+I (80732) wifi:ic_disable_sniffer
+I (80732) wifi:ic_enable_sniffer
+I (80842) wifi:ic_disable_sniffer
+I (80842) wifi:wifi set band, new band 2, old band 1
+I (80842) wifi:ic_enable_sniffer
+I (80952) wifi:ic_disable_sniffer
+I (80952) wifi:ic_enable_sniffer
+I (81062) wifi:ic_disable_sniffer
+I (81062) wifi:ic_enable_sniffer
+I (81172) wifi:ic_disable_sniffer
+I (81172) wifi:ic_enable_sniffer
+I (81282) wifi:ic_disable_sniffer
+I (83132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (83512) wifi:wifi set band, new band 1, old band 2
+I (83512) wifi:ic_enable_sniffer
+I (83622) wifi:ic_disable_sniffer
+I (83622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (84002) wifi:ic_enable_sniffer
+I (84112) wifi:ic_disable_sniffer
+I (84112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (84492) wifi:ic_enable_sniffer
+I (84602) wifi:ic_disable_sniffer
+I (84602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (84962) wifi:ic_enable_sniffer
+I (85072) wifi:ic_disable_sniffer
+I (85072) wifi:ic_enable_sniffer
+I (85182) wifi:ic_disable_sniffer
+I (85182) wifi:ic_enable_sniffer
+I (85292) wifi:ic_disable_sniffer
+I (85292) wifi:ic_enable_sniffer
+I (85402) wifi:ic_disable_sniffer
+I (85402) wifi:ic_enable_sniffer
+I (85512) wifi:ic_disable_sniffer
+I (85512) wifi:ic_enable_sniffer
+I (85622) wifi:ic_disable_sniffer
+I (85622) wifi:ic_enable_sniffer
+I (85732) wifi:ic_disable_sniffer
+I (85732) wifi:ic_enable_sniffer
+I (85842) wifi:ic_disable_sniffer
+I (85842) wifi:wifi set band, new band 2, old band 1
+I (85842) wifi:ic_enable_sniffer
+I (85952) wifi:ic_disable_sniffer
+I (85952) wifi:ic_enable_sniffer
+I (86062) wifi:ic_disable_sniffer
+I (86062) wifi:ic_enable_sniffer
+I (86172) wifi:ic_disable_sniffer
+I (86172) wifi:ic_enable_sniffer
+I (86282) wifi:ic_disable_sniffer
+I (88132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (88512) wifi:wifi set band, new band 1, old band 2
+I (88512) wifi:ic_enable_sniffer
+I (88622) wifi:ic_disable_sniffer
+I (88622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (89002) wifi:ic_enable_sniffer
+I (89112) wifi:ic_disable_sniffer
+I (89112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (89492) wifi:ic_enable_sniffer
+I (89602) wifi:ic_disable_sniffer
+I (89602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (89962) wifi:ic_enable_sniffer
+I (90072) wifi:ic_disable_sniffer
+I (90072) wifi:ic_enable_sniffer
+I (90182) wifi:ic_disable_sniffer
+I (90182) wifi:ic_enable_sniffer
+I (90292) wifi:ic_disable_sniffer
+I (90292) wifi:ic_enable_sniffer
+I (90402) wifi:ic_disable_sniffer
+I (90402) wifi:ic_enable_sniffer
+I (90512) wifi:ic_disable_sniffer
+I (90512) wifi:ic_enable_sniffer
+I (90622) wifi:ic_disable_sniffer
+I (90622) wifi:ic_enable_sniffer
+I (90732) wifi:ic_disable_sniffer
+I (90732) wifi:ic_enable_sniffer
+I (90842) wifi:ic_disable_sniffer
+I (90842) wifi:wifi set band, new band 2, old band 1
+I (90842) wifi:ic_enable_sniffer
+I (90952) wifi:ic_disable_sniffer
+I (90952) wifi:ic_enable_sniffer
+I (91062) wifi:ic_disable_sniffer
+I (91062) wifi:ic_enable_sniffer
+I (91172) wifi:ic_disable_sniffer
+I (91172) wifi:ic_enable_sniffer
+I (91282) wifi:ic_disable_sniffer
+I (93132) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (93512) wifi:wifi set band, new band 1, old band 2
+I (93512) wifi:ic_enable_sniffer
+I (93622) wifi:ic_disable_sniffer
+I (93622) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (94002) wifi:ic_enable_sniffer
+I (94112) wifi:ic_disable_sniffer
+I (94112) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (94492) wifi:ic_enable_sniffer
+I (94602) wifi:ic_disable_sniffer
+I (94602) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (94962) wifi:ic_enable_sniffer
+I (95072) wifi:ic_disable_sniffer
+I (95072) wifi:ic_enable_sniffer
+I (95182) wifi:ic_disable_sniffer
+I (95182) wifi:ic_enable_sniffer
+I (95292) wifi:ic_disable_sniffer
+I (95292) wifi:ic_enable_sniffer
+I (95402) wifi:ic_disable_sniffer
+I (95402) wifi:ic_enable_sniffer
+I (95512) wifi:ic_disable_sniffer
+I (95512) wifi:ic_enable_sniffer
+I (95622) wifi:ic_disable_sniffer
+I (95622) wifi:ic_enable_sniffer
+I (95732) wifi:ic_disable_sniffer
+I (95732) wifi:ic_enable_sniffer
+I (95842) wifi:ic_disable_sniffer
+I (95842) wifi:wifi set band, new band 2, old band 1
+I (95842) wifi:ic_enable_sniffer
+I (95952) wifi:ic_disable_sniffer
+I (95952) wifi:ic_enable_sniffer
+I (96062) wifi:ic_disable_sniffer
+I (96062) wifi:ic_enable_sniffer
+I (96172) wifi:ic_disable_sniffer
+I (96172) wifi:ic_enable_sniffer
+I (96282) wifi:ic_disable_sniffer
+I (98232) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (98612) wifi:wifi set band, new band 1, old band 2
+I (98612) wifi:ic_enable_sniffer
+I (98722) wifi:ic_disable_sniffer
+I (98722) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (99102) wifi:ic_enable_sniffer
+I (99212) wifi:ic_disable_sniffer
+I (99212) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (99592) wifi:ic_enable_sniffer
+I (99702) wifi:ic_disable_sniffer
+I (99702) NimBLE: GAP procedure initiated: extended discovery; 
+
+I (100062) wifi:ic_enable_sniffer
+I (100172) wifi:ic_disable_sniffer
+I (100172) wifi:ic_enable_sniffer
+I (100282) wifi:ic_disable_sniffer
+I (100282) wifi:ic_enable_sniffer
+I (100392) wifi:ic_disable_sniffer
+I (100392) wifi:ic_enable_sniffer
+I (100502) wifi:ic_disable_sniffer
+I (100502) wifi:ic_enable_sniffer
+I (100612) wifi:ic_disable_sniffer
+I (100612) wifi:ic_enable_sniffer
+I (100722) wifi:ic_disable_sniffer
+I (100722) wifi:ic_enable_sniffer
+I (100832) wifi:ic_disable_sniffer
+I (100832) wifi:ic_enable_sniffer
+I (100942) wifi:ic_disable_sniffer
+I (100942) wifi:wifi set band, new band 2, old band 1
+I (100942) wifi:ic_enable_sniffer
+I (101052) wifi:ic_disable_sniffer
+I (101052) wifi:ic_enable_sniffer
+I (101162) wifi:ic_disable_sniffer
+I (101162) wifi:ic_enable_sniffer
+I (101272) wifi:ic_disable_sniffer
+I (101272) wifi:ic_enable_sniffer
+I (101382) wifi:ic_disable_sniffer
+I (103132) NimBLE: GAP procedure initiated: extended discovery; 
+
+PR3 LONG_TERM PASS stats_s=30 seconds=95 high=67598 commits=432 generated=67416 written=65047 erased=0 heap=57192 ext=4210560 stack=4172
+PR3 empty migration rc=0 token=1 limit=2
+PR3 privacy purge PASS purged=2
+PR3 DONE

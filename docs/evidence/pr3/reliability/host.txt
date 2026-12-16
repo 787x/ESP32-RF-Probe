@@ -1,0 +1,40 @@
+history_config.c
+config.c
+history_policy.c
+filters.c
+posix_tz.c
+正在生成代码...
+schema maximum 6281 bytes cfg=3164
+configuration PASS
+history_host.c
+history_cache.c
+history_codec.c
+history_export.c
+history_merge.c
+history_policy.c
+history_store.c
+正在生成代码...
+host index+scratch=892264 record=1656
+PASS codecs 12 types compressed/raw, bounds, CRC, version, IQ and NaN
+PASS blank, unknown, IO, torn record, CRC quarantine, rollover, committed before index
+PASS multi-reader snapshot, gap vs filters, latest ID tombstone, protection, ACK and journal wrap
+PASS ordered/drop/stop, priorities, ACK masks, minima, hard cap, expiry and UTC rollback
+PASS rollup weighted stats, replacement cutpoints, uncertain time and session boundaries
+PASS partial, middle and tail loss, purge, new reader, cache overflow and flush failure
+PASS torn metadata, middle corruption, write limit, soft borrowing and cursor binding
+PASS reference ledger over 10020 appends and 15 remounts
+PASS same-page reuse, stale intent rejection, write allowance retry, rollup loss snapshots
+PASS first-record byte cuts, control witnesses, repeated interruption, unapproved damage
+PASS accepted AP/BLE changes, RAM stop and drain, loss snapshots and batch deltas
+PASS provisional tokens, reverse bounds, stale filter, end, gap after persistence
+PASS full physical directory, cleanup off, sealed protection, ordered rollup across budgets
+PASS ordinary and rollup retirement: torn intent, 0/25/50/75/100% erase, replay cuts, reuse
+PASS HM3 v1 import, rotation cuts, partial deletion and interrupted bootstrap
+PASS streaming exports, cancellation and retry
+history PASS
+PASS independent HR3 v1 / CBOR / JSONL / CSV cross-check
+parser_bounds.c
+parse.c
+survey.c
+正在生成代码...
+PASS ASan: 100000 exact-length inputs per parser, multi-service BLE, PHY IEs and legacy airtime

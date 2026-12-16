@@ -59,3 +59,29 @@ python tools/history_decode.py --log docs/evidence/pr3/soak.log
 
 
 测试结束后再次按芯片身份和 HM3 代次核对目标，清空起初为全 FF 的测试 history 区，写回原 ota_0 4 MiB 备份，esptool 哈希校验通过。板上恢复 0.2.0 原应用。未整区恢复或擦除 NVS，测试命名空间内仍可能有测试状态。原始备份仅留在本机忽略目录，未加入仓库。
+
+
+## PR #3 可靠性修复复验
+
+基线 cb757e9，最终测试源码 43584e0ffd546d0fc5227243d42ce5abd96aab99。ESP-IDF v5.5.4，C5HR8 v1.2，COM6。以下为本轮结果，以上保留原始证据。参见 [五个镜像与 SHA-256](evidence/pr3/reliability/images.txt) 和 [主机测试](evidence/pr3/reliability/host.txt)。正式、PR1/2 测试、无 CSI、压力、集成镜像依次为 1373616、1467328、1465632、1388960、1384144 B，布局检查均通过。无 CSI 仅构建。
+
+* 主机 MSVC ASan 运行 check_history.py、check_parsers.py。增加头部和提交字逐字节中断、实际改变 NOR 内容的 0/25/50/75/100% 擦除中断、恢复中再次擦除或编程失败、控制页轮换标志、删除字、HM3 v1 兼容、同页重用及误重放。独立按中断点核对原件或替代项、保护、ACK、最高 ID、代次及继续追加。另覆盖接收后指纹、拒收重试、累计快照、投递增量、停止后排空、物理满盘、禁止后台清理、封存保护、维护预算、百万 token 缺口和四种导出中途取消重试。
+* [轮换设计调整前的阶段日志](evidence/pr3/reliability/rotation-precheck.log) 主动中止，镜像 SHA-256 为 3b6a4ac33c316a7b5dc84e5beddd19eeec4bc33696e854f04ab05bf5be25e547。bbe86d2 的 [首次完整运行](evidence/pr3/reliability/empty-migration-failure.log) 在 1810 秒和重启追加之后未通过空缓存迁移断言，见第 91 行失败。对应 [此前构建](evidence/pr3/reliability/layout.txt)。修复空实例继承旧 token 上界，并将连续缺口合并后，重新从头运行。
+* [最终串口日志](evidence/pr3/reliability/soak.log) 的 ELF 前缀 d118a0630，镜像 SHA-256 为 1a630d221b86b530355312c350390d4ecbe75344b94b2cdbaf9458ece450eb06。[检查结果](evidence/pr3/reliability/soak.txt) 可用 `python tests/check_history_device.py docs/evidence/pr3/reliability/soak.log --reliability` 复现。继承前一次的隔离测试数据，未混入生产历史。
+
+|最终工作负载|实测|
+|---|---|
+|256 KiB 压力，1810 秒|ID 37025 → 67141，30116 次提交含 1521 次降采样。最旧 ID 推进到 63145。停采后 flush 至 67166，软件重启确认代次和高水位，读回统计 67165。每 5 秒检查配额与进度，217 次同序号内容比对，导出 215844 B。|
+|质量|Wi-Fi 44415、BLE 53760、ED 3619。904 窗中 111 窗采样不完整。统计、信道、BLE 各自的订阅、缓存、写入丢失报告均为零。未据此推断其他类型零损失。|
+|资源|存储分配 1954912 B，缓存峰值 94392 B。最低内部堆 56100 B，PSRAM 5100252 B。历史、解析、无线任务最小剩余栈分别为 4076、4456、3032 B。未见崩溃、持续下降或死锁。|
+|写入|原记录计费 4499492 B，平均 157.35 B，2485.91 B/s。分区编程 5231920 B，2890.56 B/s，擦除 9412608 B 共 2298 页。原记录速率下 256 KiB 约 105 秒，7996 KiB 约 55 分钟。|
+|重启后 LONG_TERM|统计 30 秒，运行 95 秒，地址隐藏，关闭名称及声明中的私有字段。新增 432 条，至 67598。计费 67416 B，平均 156.06 B，709.64 B/s。编程 65047 B，684.71 B/s，擦除 0。按 7996 KiB 约 3.21 小时。样本含启动及停采尾窗，未计保护、段尾及未来回收，不能外推长期磨损。|
+|事务|设备名、日志等级和仅保存的上报周期修改、重复保存、重载、强制预检资源不足后，缓存游标仍有效且待提交 3312 B。先捕获旧代次，再换计划并递交 STOP，过期命令被拒绝，有效代次成功停采。空迁移首个 token 为 1，隐私切换清理 2 项，旧游标失效。|
+
+相较最初 PR3 的同类负载，分区编程均速从 2645.10 升至 2890.56 B/s（约 +9.3%），编程量与原记录计费量比从 1.036 升至 1.163，擦除页数从 2145 升至 2298。新增的回收快照和轮换标志占用写入及控制页，换取可重放的擦除授权。以上是分区 API 统计，不能测得芯片内部写放大。原测试和本次初始存量及无线环境不同，不由帧数或不完整窗数变化推断性能因果。
+
+[集成对照](evidence/pr3/reliability/verify.log) 关闭和开启记录各 30 秒，均收到双频 Wi-Fi、BLE 和 ED。关闭时双频帧数 668/77，BLE 880，ED 56，14 窗中 1 窗不完整。开启时分别为 552/49、814、56，14 窗中 2 窗不完整。快速订阅者均未丢弃，故意阻塞的独立订阅分别丢弃 944 和 874 项。94 条统计中 85 条跨窗合并，遍历 2825 条。模拟两位客户端累计 ACK 至 67945，软件重启验证保护，解除后清理并返回对应缺口。
+
+[PR1/2 板端回归](evidence/pr3/reliability/regression.log) 和 [检查输出](evidence/pr3/reliability/monitor.txt) 通过至 POWER_CYCLE_REQUIRED，包括启动模式、RF Gate、NVS 回滚、命令取消和异步完成、双频、CSI、BLE、ED 和独立订阅测试。复现用 `python tests/check_monitor.py docs/evidence/pr3/reliability/regression.log --review3`。本轮实际编程或擦除期间物理断电、冷启动确认和长期磨损均为 NOT RUN，无可控断电装置。独立 802.15.4 MAC 接收为 BLOCKED，未观察到所需信号。窗口采样、重启和模拟中断不替代这些测试。
+
+试验前完整备份 16 MiB，确认 history 原为全 FF。结束核对设备和 256 个控制快照的 CRC、代次，擦除隔离测试 history 并写回原 ota_0 全部 4 MiB，esptool 校验通过。未擦除 NVS，pr3_test 与 probe_test 可能保留测试状态。未改动另一块板。原始备份不随仓库分发。证据校验见 [SHA256SUMS](evidence/pr3/reliability/SHA256SUMS)。
