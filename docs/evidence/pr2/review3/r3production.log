@@ -1,0 +1,64 @@
+ESP-ROM:esp32c5-eco3-20250704
+Build:Jul  4 2025
+rst:0x15 (USB_UART_HPSYS),boot:0x10 (SPI_FAST_FLASH_BOOT)
+SPI mode:DIO, clock div:1
+load:0x408556c0,len:0x16f8
+load:0x4084bba0,len:0xd98
+load:0x4084e5a0,len:0x3184
+entry 0x4084bbaa
+I (21) boot: ESP-IDF v5.5.4 2nd stage bootloader
+I (21) boot: compile time Dec 14 2026 22:06:27
+I (22) boot: chip revision: v1.2
+I (22) boot: efuse block revision: v0.3
+I (23) boot.esp32c5: SPI Speed      : 80MHz
+I (23) boot.esp32c5: SPI Mode       : DIO
+I (23) boot.esp32c5: SPI Flash Size : 16MB
+I (23) boot: Enabling RNG early entropy source...
+I (24) boot: Partition Table:
+I (24) boot: ## Label            Usage          Type ST Offset   Length
+I (24) boot:  0 nvs              WiFi data        01 02 00009000 00014000
+I (25) boot:  1 otadata          OTA data         01 00 0001d000 00002000
+I (25) boot:  2 phy_init         RF data          01 01 0001f000 00001000
+I (26) boot:  3 ota_0            OTA app          00 10 00020000 00400000
+I (26) boot:  4 ota_1            OTA app          00 11 00420000 00400000
+I (27) boot:  5 history          Unknown data     01 40 00820000 007e0000
+I (28) boot: End of partition table
+I (28) esp_image: segment 0: paddr=00020020 vaddr=42100020 size=29110h (168208) map
+I (56) esp_image: segment 1: paddr=00049138 vaddr=40800000 size=06ee0h ( 28384) load
+I (62) esp_image: segment 2: paddr=00050020 vaddr=42000020 size=f5d90h (1006992) map
+I (220) esp_image: segment 3: paddr=00145db8 vaddr=40806ee0 size=184dch ( 99548) load
+I (238) esp_image: segment 4: paddr=0015e29c vaddr=4081f400 size=054cch ( 21708) load
+I (250) boot: Loaded app from partition at offset 0x20000
+I (250) boot: Disabling RNG early entropy source...
+I (251) MSPI Timing: Enter flash timing tuning
+I (252) esp_psram: Found 8MB PSRAM device
+I (253) esp_psram: Speed: 40MHz
+I (253) cpu_start: Unicore app
+I (2045) esp_psram: SPI SRAM memory test OK
+I (2053) cpu_start: Pro cpu start user code
+I (2053) cpu_start: cpu freq: 240000000 Hz
+I (2054) app_init: Application information:
+I (2054) app_init: Project name:     rf_probe
+I (2054) app_init: App version:      0.2.0
+I (2054) app_init: Compile time:     Dec 15 2026 10:35:00
+I (2054) app_init: ELF file SHA256:  8d9ad3cc3...
+I (2055) app_init: ESP-IDF:          v5.5.4
+I (2055) efuse_init: Min chip rev:     v1.0
+I (2055) efuse_init: Max chip rev:     v1.99 
+I (2055) efuse_init: Chip rev:         v1.2
+I (2055) heap_init: Initializing. RAM available for dynamic allocation:
+I (2056) heap_init: At 4082FEF0 len 0002C6B0 (177 KiB): RAM
+I (2056) heap_init: At 4085C5A0 len 00002F58 (11 KiB): RAM
+I (2056) heap_init: At 50000000 len 00003FE8 (15 KiB): RTCRAM
+I (2057) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (2057) spi_flash: detected chip: boya
+I (2057) spi_flash: flash io: dio
+W (2058) spi_flash: CPU frequency is set to 240MHz. esp_flash_write_encrypted() will automatically limit CPU frequency to 160MHz during execution.
+I (2058) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (2059) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (2060) main_task: Started on CPU0
+I (2060) main_task: Calling app_main()
+I (2070) probe: mode=0 state=1; network/management unavailable; beacon=off
+I (2070) probe: fw=0.2.0 idf=v5.5.4 chip=23 rev=102 reset=11 schema=5 flash=16777216 psram=8388608
+I (2070) probe: phase=0 owner=0 channel=0 backlog=0 reader_lost=0
+I (2070) probe: free/min internal=179392/179236 external=8375324/8372692 tasks=3 stack_min=8008 queue=0 lost=0

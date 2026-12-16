@@ -1,0 +1,8 @@
+I (220) phy_init: Saving new calibration data due to checksum failure or outdated calibration data, mode(2)
+I (240) NimBLE: GAP procedure initiated: extended advertise; instance=0
+
+I (240) NimBLE: GAP procedure initiated: extended advertise; instance=1
+
+I (250) fixture: extended advertising SID=3 length=268
+I (250) fixture: scannable BLE test running
+I (250) main_task: Returned from app_main()

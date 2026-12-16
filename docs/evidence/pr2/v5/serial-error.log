@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "D:\Projects\ESP32-C5-RF-Probe\build\capture.py", line 8, in <module>
+    b=s.read(4096)
+      ^^^^^^^^^^^^
+  File "D:\esp-tools\esp-idf\.venv\Lib\site-packages\serial\serialwin32.py", line 275, in read
+    raise SerialException("ClearCommError failed ({!r})".format(ctypes.WinError()))
+serial.serialutil.SerialException: ClearCommError failed (PermissionError(13, '设备不识别此命令。', None, 22))
