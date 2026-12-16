@@ -50,7 +50,7 @@ COM6 是本次实测端口，请按实际连接替换。使用原生 USB Serial/
 
 状态值依次为 INITIALIZING=0、STANDBY=1、MANUAL_IDLE=2、MODE_UNAVAILABLE=3、DEGRADED=4、MONITOR_READY=5。硬件或配置错误时保留错误码和诊断，不自动擦除损坏或高版本 NVS。
 
-- probe_get 复制完整快照，调用者修改副本后用 probe_validate 和 probe_save。保存使用双槽 NVS Blob 和选择键 probe/snapshot。ESP_OK 表示运行计划切换已完成。若返回 ESP_ERR_NOT_FINISHED，用 probe_save_phase 和 monitor_command 查询，勿重发或回滚。并发完整写入以最后一次成功为准。probe_load 重新读取，probe_restore 写回默认值。启动策略、日志等级、时区和健康周期在下次重启统一生效。配置读取和 RF Gate 查询立即使用最新提交值。
+- probe_get 复制完整快照，调用者修改副本后用 probe_validate 和 probe_save。保存使用双槽 NVS Blob 和选择键 probe/snapshot。ESP_OK 表示运行计划切换已完成。加载或保存返回 ESP_ERR_NOT_FINISHED 时用 probe_apply_ticket() 取得已提交的命令 ID，结合 monitor_command 和 probe_save_phase 查询，勿重发或回滚。此期间的并发配置请求返回 ESP_ERR_INVALID_STATE，不修改 NVS。probe_load 重新读取，probe_restore 写回默认值。启动策略、日志等级、时区和健康周期在下次重启统一生效。配置读取和 RF Gate 查询立即使用最新提交值。
 - probe_export / probe_import 使用 NUL 结尾、LF 分行的 key=value 文本，最大 8192 字节含终止符。导入是整份替换，缺失可选字段回到默认值。version 必填，v1 不含 system.health_s，先补 v2 默认值，再与 v2、v3、v4 一起迁移到 v5，下次保存落盘。拒绝未知键、重复键和未知版本。数值为无符号十进制，开关用 0 或 1。仅导出 config.c 字段表列出的非敏感信息。probe_encode / probe_decode 可离线校验。
 - system.name 为 1–32 字节。日志等级 0–4，默认 3。健康周期 5–3600 秒，默认 60。无线参数已开放，scheduler.task_count 仍为预留参数。各组默认值和范围见 probe_defaults 与 fields，FUTURE 和 FLAG 仅接受默认值，合法但未实现的变更返回 ESP_ERR_NOT_SUPPORTED。
 - beacon_test.enabled 固定关闭，auto_start 默认 0，rf_gate 默认 1。probe_gate_required 查询是否还需本次确认，probe_gate_confirm 只在 RAM 标记确认。关闭 Gate 跨重启保留，无额外解锁。count 为 0–2，每个 profiles[0] 或 profiles[1] 独立保存 ssid（1–32 字节）和 country_ie（三字节国家与环境前缀，如 JP 加空格、CNI、USO）。不含信道三元组，完整帧留到 PR5。此字段不写入设备监管区域。
@@ -103,11 +103,11 @@ system.timezone=CST-8
 - CONFIG_MISSING 表示运行时重载找不到 snapshot，保留 ESP_ERR_NVS_NOT_FOUND，不会自动重建。CONFIG_UNSUPPORTED 表示配置合法但当前固件不支持，CONFIG_INVALID 表示快照损坏或不合法，CONFIG_SCHEMA_MISMATCH 表示配置版本不兼容。CONFIG_NVS_INIT_FAILED 和 CONFIG_NVS_INCOMPATIBLE 分别表示 NVS 初始化失败和 NVS 存储格式过新，CONFIG_IO_FAILED 表示配置存储访问或资源错误。普通 `probe_restore()` 只向已打开的命名空间写默认快照，未初始化返回 ESP_ERR_INVALID_STATE。初始化失败时保留分区，先备份再诊断，不提供自动擦除或降级转换。
 - FEATURE_WIFI_24 兼容旧 FEATURE_WIFI，FEATURE_WIFI_5 依据 C5 的 SOC_WIFI_SUPPORT_5G 单独判断。两者默认均为 CAP_OFF。FEATURE_CSI、FEATURE_EXT_SCAN 和 FEATURE_ED 独立查询。PSRAM 初始化成功为 CAP_ON。在本项目封装内存方案下，初始化失败且 eFuse 确认无封装内存为 CAP_NO_HW，已装但不可用或无法确认时为 CAP_UNAVAILABLE。CAP_OFF 表示支持但关闭，例如日志等级低于 INFO 时的健康日志。
 
-只有初始化时发现快照不存在才创建默认值。运行时重载失败（包括快照消失）会立即停用旧快照，读取和导出返回 ESP_ERR_INVALID_STATE，配置能力暂不可用。即使本次启动已确认 RF Gate，失效期间仍返回需要确认。显式恢复、保存或重新加载有效快照后恢复 CONFIG_READY，继续沿用本次开机的确认状态。单独保存失败保留原有效运行配置、确认状态和 RF Gate 行为，不发送 CONFIG_SAVED。
+只有初始化时发现快照不存在才创建默认值。运行时读取或解码失败（包括快照消失）会立即停用旧快照，读取和导出返回 ESP_ERR_INVALID_STATE，配置能力暂不可用。即使本次启动已确认 RF Gate，失效期间仍返回需要确认。显式恢复、保存或重新加载有效快照后恢复 CONFIG_READY，继续沿用本次开机的确认状态。单独保存失败保留原有效运行配置、确认状态和 RF Gate 行为，不发送 CONFIG_SAVED。
 
 ### RAM 与持久化状态
 
-`probe_config_status()` 反映 RAM 快照是否有效。用 `probe_persistence_status()` 单独查询 NVS 是否已确认与运行配置一致。诊断仅保留在本次运行的 RAM 内。启动尚未加载或重载失败时，`synchronized=false`，此时没有有效快照可供比较。
+`probe_config_status()` 反映 RAM 快照是否有效。用 `probe_persistence_status()` 单独查询 NVS 是否已确认与运行配置一致。诊断仅保留在本次运行的 RAM 内。加载期间仍可读取原有效配置。有效候选应用失败时保留旧 RAM 值并报告 SAVE_DIVERGED 和 `synchronized=false`，损坏或不兼容的快照仍使配置不可用。
 
 | 操作结果 | synchronized | save_error | rollback_error |
 |---|---|---|---|

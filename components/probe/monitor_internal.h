@@ -74,6 +74,8 @@ void readers_send(const monitor_event_t *e);
 esp_err_t pipeline_init(void);
 
 void pipeline_status(monitor_status_t *s);
+bool ap_merge(wifi_obs_t *f, const wifi_obs_t *old);
+void pipeline_confirm(int64_t now);
 void pipeline_uncertain(rf_id_t id,unsigned ch,int64_t since,int64_t now);
 void pipeline_state(const monitor_status_t *s);
 void enqueue(rf_id_t id, const packet_t *p);
@@ -89,6 +91,7 @@ bool ed_pending_cancel(void);
 int64_t ed_finished(void);
 bool driver_active(rf_id_t id);
 
-void probe_finish_pending(const probe_config_t *cfg);
-esp_err_t monitor_commit_locked(const probe_config_t *cfg);
+bool probe_finish_pending(uint32_t id, esp_err_t result);
+esp_err_t monitor_apply_locked(const probe_config_t *cfg, uint32_t *detached_id);
+esp_err_t monitor_shutdown_locked(void);
 esp_err_t monitor_start_locked(const probe_config_t *cfg, unsigned mask);

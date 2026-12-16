@@ -5,7 +5,7 @@ typedef struct {
     monitor_plan_entry_t plan[178];
     uint16_t loads[178][128];
     uint64_t keys[178][128];
-    int64_t since, until;
+    int64_t since, until, confirmed, uncertain_end;
     rf_id_t owner;
     unsigned channel;
 } survey_t;
@@ -14,4 +14,5 @@ void survey_observe(survey_t *s, monitor_channel_stats_t *a, const monitor_event
                     const probe_config_t *c, uint64_t key);
 void survey_close(monitor_channel_stats_t *a, rf_id_t id, unsigned ch, const monitor_stats_t *w,
                   const probe_config_t *c, bool unavailable);
+void survey_settle(survey_t *s, monitor_stats_t *w, int64_t boundary);
 void survey_charge(survey_t *s, monitor_stats_t *w, int64_t end);

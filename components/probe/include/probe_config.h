@@ -8,6 +8,7 @@
 typedef enum { SAVE_IDLE, SAVE_VALIDATED, SAVE_WRITING, SAVE_APPLYING, SAVE_COMMITTED,
                SAVE_EFFECTIVE, SAVE_FAILED, SAVE_ROLLBACK, SAVE_DIVERGED } probe_save_phase_t;
 probe_save_phase_t probe_save_phase(void);
+uint32_t probe_apply_ticket(void); // Last detached APPLY ID, zero for a synchronous attempt.
 #define PROBE_TEXT_MAX 8192
 #define PROBE_HISTORY_BYTES 0x7e0000
 #define PROBE_PROFILES 2

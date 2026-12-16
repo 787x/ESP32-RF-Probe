@@ -128,6 +128,7 @@ typedef enum {
 } sample_state_t;
 typedef struct {
     int64_t from_us, to_us, last_success_us;
+    // uncertain_us is excluded from listen_us. Nonzero makes rates unavailable.
     uint64_t estimated_bytes, unknown_bytes, uncertain_us;
     energy_stats_t bss_by_ap;
     uint64_t planned_us, listen_us, wait_us, bytes, airtime_us;
@@ -159,6 +160,7 @@ typedef struct {
 } wifi_obs_t;
 typedef struct {
     wifi_obs_t latest;
+    // changed_us tracks declarations. load_us and last_us track dynamic samples.
     int64_t first_us, last_us, load_us, changed_us;
     energy_stats_t signal;
     uint32_t beacons, responses;

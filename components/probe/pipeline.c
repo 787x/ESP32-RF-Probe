@@ -85,6 +85,57 @@ esp_err_t monitor_ap_record(unsigned i, monitor_ap_t *out)
     xSemaphoreGive(mutex);
     return found?ESP_OK:ESP_ERR_NOT_FOUND;
 }
+// Cache positive declarations. Missing IEs in a response or prefix do not
+// establish withdrawal. TTL, eviction and privacy changes reset this history.
+bool ap_merge(wifi_obs_t *f, const wifi_obs_t *old)
+{
+    if ((!f->has_ssid || f->hidden) && old->has_ssid && !old->hidden) {
+        memcpy(f->ssid, old->ssid, old->ssid_len);
+        f->has_ssid = true;
+        f->ssid_len = old->ssid_len;
+        f->hidden = false;
+    }
+    if (!f->primary) f->primary = old->primary;
+    if (!f->width_mhz) f->width_mhz = old->width_mhz;
+    if (!f->center0 && !f->vht_op && !f->he_op) {
+        f->center0 = old->center0;
+        f->center1 = old->center1;
+    }
+    f->ht |= old->ht;
+    f->vht |= old->vht;
+    f->he |= old->he;
+    f->cap40 |= old->cap40;
+    f->cap80 |= old->cap80;
+    f->cap160 |= old->cap160;
+    f->wpa |= old->wpa;
+    if (!f->rsn && old->rsn) {
+        f->rsn = true;
+        f->sae = old->sae;
+        f->owe = old->owe;
+        f->pmf = old->pmf;
+        f->pmf_required = old->pmf_required;
+        f->group_cipher = old->group_cipher;
+        f->pairwise = old->pairwise;
+        f->akm = old->akm;
+        f->pair_count = old->pair_count;
+        f->akm_count = old->akm_count;
+        f->suites_clipped = old->suites_clipped;
+        memcpy(f->ciphers,old->ciphers,sizeof(f->ciphers));
+        memcpy(f->akms,old->akms,sizeof(f->akms));
+    }
+    return f->ssid_len != old->ssid_len || memcmp(f->ssid,old->ssid,f->ssid_len) ||
+        f->primary != old->primary || f->width_mhz != old->width_mhz ||
+        f->center0 != old->center0 || f->center1 != old->center1 ||
+        f->ht != old->ht || f->vht != old->vht || f->he != old->he ||
+        f->cap40 != old->cap40 || f->cap80 != old->cap80 || f->cap160 != old->cap160 ||
+        f->privacy != old->privacy || f->wpa != old->wpa || f->rsn != old->rsn ||
+        f->sae != old->sae || f->owe != old->owe || f->pmf != old->pmf ||
+        f->pmf_required != old->pmf_required || f->group_cipher != old->group_cipher ||
+        f->pair_count != old->pair_count || f->akm_count != old->akm_count ||
+        memcmp(f->ciphers,old->ciphers,sizeof(f->ciphers)) ||
+        memcmp(f->akms,old->akms,sizeof(f->akms));
+}
+
 static void update_ap(uint64_t key,const monitor_event_t *e)
 {
     if(!cfg.scheduler.ap_slots) return;
@@ -101,13 +152,7 @@ static void update_ap(uint64_t key,const monitor_event_t *e)
         a->first_us=now;
     }
     wifi_obs_t f=e->wifi;
-    if((!f.has_ssid || f.hidden) && a->latest.has_ssid && !a->latest.hidden) {
-        memcpy(f.ssid,a->latest.ssid,sizeof(f.ssid));
-        f.has_ssid=true;
-        f.ssid_len=a->latest.ssid_len;
-        f.hidden=false;
-    }
-    if(a->channel!=e->channel || memcmp(&a->latest,&f,sizeof(f))) a->changed_us=now;
+    if (!a->last_us || ap_merge(&f,&a->latest)) a->changed_us=now;
     a->latest=f;
     a->last_us=now;
     a->channel=e->channel;
@@ -200,13 +245,22 @@ void pipeline_result(rf_id_t id, unsigned ch, esp_err_t err)
     }
     xSemaphoreGive(mutex);
 }
+void pipeline_confirm(int64_t now)
+{
+    // Never delay a radio poll behind reporting. A missed watermark only
+    // makes an intervening publication more conservative.
+    if (!xSemaphoreTake(mutex,0)) return;
+    pool->survey.confirmed = now;
+    xSemaphoreGive(mutex);
+}
 void pipeline_uncertain(rf_id_t id,unsigned ch,int64_t since,int64_t now)
 {
     xSemaphoreTake(mutex,portMAX_DELAY);
-    monitor_channel_stats_t *a=&pool->survey.channels[id][ch];
-    a->incomplete=true;
-    if(now>since) a->uncertain_us+=now-since;
-    pool->window.incomplete=true;
+    survey_t *v = &pool->survey;
+    if (v->owner == id && v->channel == ch) {
+        v->confirmed = since;
+        v->uncertain_end = now;
+    }
     xSemaphoreGive(mutex);
 }
 void pipeline_state(const monitor_status_t *s)
@@ -223,27 +277,27 @@ void pipeline_state(const monitor_status_t *s)
         v->until = 0;
         v->owner = s->owner;
         v->channel = s->channel;
-        v->since = s->active_since;
+        v->confirmed = v->since = s->active_since;
+        v->uncertain_end = 0;
     } else if (s->phase == MON_STOPPING) {
         atomic_store(&ingress.wifi_channel, 0);
         atomic_store(&ingress.ble_epoch, 0);
         atomic_store(&ingress.active_channel, 0);
         // Seal the interval before calling the SDK, drain after acknowledgement.
         v->until = s->active_until;
-        if (v->owner && v->until <= 0) pool->window.incomplete = true;
+        if (v->owner && v->until <= 0) v->uncertain_end = esp_timer_get_time();
     } else if (v->owner && (s->phase == MON_READY || s->phase == MON_FAULT)) {
         while (drain()) {
         }
-        if (v->until > 0) {
-            advance_time(v->until);
-            survey_charge(v, &pool->window, v->until);
-        }
+        int64_t end = v->uncertain_end ? v->uncertain_end : v->until;
+        advance_time(end);
+        survey_settle(v, &pool->window, end);
         if (v->owner == RF_BLE) {
             for (unsigned i = 0; i < 8; i++)
                 if (pool->fragments[i].n) {
                     pool->fragment_losses++;
                     pool->fragments[i].n = 0;
-                    pool->window.incomplete = true;
+                    pool->survey.channels[RF_BLE][0].incomplete = true;
                 }
         }
         v->owner = RF_NONE;
@@ -498,7 +552,7 @@ static void rotate(int64_t now)
     survey_t *v = &pool->survey;
     monitor_event_t *e = &pool->event;
     if (!w->from_us || now <= w->from_us) return;
-    survey_charge(v, w, now);
+    survey_settle(v, w, now);
     w->to_us = now;
     unsigned lost = atomic_load(&ingress.unassigned);
     w->unassigned += lost - pool->unassigned0;
@@ -514,12 +568,11 @@ static void rotate(int64_t now)
     uint16_t generated=1;
     static bool selected[RF_COUNT][178];
     memset(selected,0,sizeof(selected));
-    for (unsigned i=1;i<RF_COUNT;i++)
-        if (w->counts[i].dropped) w->incomplete=true;
+    bool member_loss = false;
     for (unsigned id=1;id<RF_COUNT;id++)
         for(unsigned ch=0;ch<178;ch++) {
             monitor_channel_stats_t *a=&v->channels[id][ch];
-            emit_window |= a->visits || a->failures || a->frames || a->dropped || a->ed.samples;
+            emit_window |= a->incomplete || a->uncertain_us || a->visits || a->failures || a->frames || a->dropped || a->ed.samples;
         }
     bool report_plan = emit_window;
     const typeof(cfg.ieee802154) *mac = &cfg.ieee802154;
@@ -536,7 +589,7 @@ static void rotate(int64_t now)
                     requested = *ed_list ? listed_channel(ed_list, ch) : ch == mac->channel;
             }
             bool measured =
-                a->visits || a->listen_us || a->frames || a->ed.samples || a->dropped || a->failures;
+                a->incomplete || a->uncertain_us || a->visits || a->listen_us || a->frames || a->ed.samples || a->dropped || a->failures;
             if (!measured && !requested) continue;
             if (measured) emit_window = true;
             bool unavailable = id == RF_WIFI && requested && !v->plan[ch].scheduled;
@@ -553,7 +606,7 @@ static void rotate(int64_t now)
                 }
             }
             survey_close(a, id, ch, w, &cfg, unavailable);
-            if(a->incomplete) w->incomplete=true;
+            member_loss |= a->incomplete;
             if (measured || (report_plan && requested)) {
                 selected[id][ch]=true;
                 groups[id==RF_WIFI ? (ch>14) : id]++;
@@ -561,6 +614,7 @@ static void rotate(int64_t now)
             }
         }
     }
+    w->incomplete |= member_loss;
     if (emit_window) readers_batch(window_id,groups);
     for(unsigned id=1;id<RF_COUNT;id++) {
         for(unsigned ch=0;ch<178;ch++) {
@@ -635,7 +689,7 @@ static void ble_report(packet_t *p)
             fragment_t *f = pool->fragments + i;
             if(f->n && p->us-f->start > cfg.ble_monitor.fragment_ms*1000LL) {
                 pool->dirty_fragments=true;
-                pool->window.incomplete=true;
+                pool->survey.channels[RF_BLE][0].incomplete=true;
                 pool->fragment_losses++;
                 f->n=0;
             }
@@ -676,11 +730,11 @@ static void ble_report(packet_t *p)
             }
             if (p->status != 1) slot->n = 0;
         }
-        if (pool->dirty_fragments) { b->status = 2; pool->window.incomplete=true; }
+        if (pool->dirty_fragments) { b->status = 2; pool->survey.channels[RF_BLE][0].incomplete=true; }
         if (b->status) {
             if (b->status != 1) {
                 pool->fragment_losses++;
-                pool->window.incomplete = true;
+                pool->survey.channels[RF_BLE][0].incomplete = true;
             }
             // Count HCI fragments, but never parse or deduplicate a continuation.
             pool->totals[RF_BLE].fragments++;
@@ -714,7 +768,7 @@ static bool drain(void)
     monitor_stats_t *w = &pool->window;
     unsigned tag=pick==0 ? pool->packet.capture : pick==1 ? pool->short_packet.capture :
                  pick==2 ? pool->sample.capture : pool->loss.capture;
-    if ((tag && tag!=atomic_load(&ingress.capture)) || stamp < w->from_us) {
+    if (!tag || tag!=atomic_load(&ingress.capture) || stamp < w->from_us) {
         w->unassigned++;
         atomic_fetch_add(&ingress.stale, 1);
         return true;

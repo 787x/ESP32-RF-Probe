@@ -420,8 +420,8 @@ static void run_tests(void)
     if (s.mode == MANUAL) {
         extern void pipeline_unit_tests(void);
         pipeline_unit_tests();
-        extern void recovery_tests(void);
-        recovery_tests();
+        extern void recovery_tests(probe_config_t *,probe_config_t *,unsigned *);
+        recovery_tests(work,work+1,&saves);
     }
     ESP_LOGI("test","PASS mode %u",(unsigned)s.mode);
     if (s.mode != BEACON_AUTO) {

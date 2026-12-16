@@ -319,6 +319,22 @@ esp_err_t driver_begin(rf_id_t id, uint8_t ch, const probe_config_t *c)
     if (err) atomic_store(&current_ed, 0);
     return err;
 }
+static void cancel_ed(void)
+{
+    if (!atomic_load(&current_ed)) return;
+    atomic_store(&ed_quarantined, true);
+    if (!atomic_exchange(&current_ed, 0)) atomic_store(&ed_quarantined, false);
+}
+#ifdef PROBE_TEST
+void test_ed_transition(unsigned ch)
+{
+    if (!ch) cancel_ed();
+    else {
+        atomic_store(&finished,false);
+        atomic_store(&current_ed,ch);
+    }
+}
+#endif
 esp_err_t driver_end(rf_id_t id)
 {
     if (id == RF_WIFI) {
@@ -336,10 +352,7 @@ esp_err_t driver_end(rf_id_t id)
     if (id == RF_BLE) return ble_cancel();
     atomic_store(&ingress.active_channel, 0);
     // No cookie in the SDK callback. Never rearm an unresolved cancelled detection.
-    if (id == RF_ED && atomic_load(&current_ed)) {
-        atomic_store(&ed_quarantined, true);
-        if (!atomic_exchange(&current_ed, 0)) atomic_store(&ed_quarantined, false);
-    }
+    if (id == RF_ED) cancel_ed();
     TRY(esp_ieee802154_set_rx_when_idle(false));
     TRY(esp_ieee802154_sleep());
     return esp_ieee802154_get_state() == ESP_IEEE802154_RADIO_SLEEP ? ESP_OK : ESP_ERR_TIMEOUT;

@@ -271,3 +271,39 @@ PASS。五组均无目标响应名称错误。未建立连接。S3 不支持原�
 | docs/evidence/pr2/peer.log | `8c8b869f5e824cf8f8ecda7f8641fd5861e5eadb261f8a542adc41ec846dc7b0` |
 | docs/evidence/pr2/s3restored.log | `083b0e25ed6a00385a2828f46cebea919315b37cfd104bc4a549f1075dd0488b` |
 | docs/evidence/pr2/peer-restored.log | `76c0946720091836841b9a9533743c7977c4ba1b1b84ac3e2d8053cf3a1774e1` |
+
+## 第三轮合并前回归（基线 f9bc535）
+
+ESP-IDF v5.5.4，Windows，COM6 的 ESP32-C5HR8 rev 1.2，16 MiB Flash 和 8 MiB PSRAM。仅写 OTA0 应用地址 0x20000，测试使用 probe_test。分区、配置 Schema 5 和事件 Schema 3 均未变。下列日志存放于 [review3](evidence/pr2/review3/)，按 SHA256SUMS 校验。
+
+| 镜像 | 字节 | 较基线增加 | 4 MiB 槽 |
+|---|---:|---:|---|
+| 正式 | 1324944 | 1520 | PASS |
+| 测试 | 1413760 | 8704 | PASS |
+| 长测 | 1413760 | 8704 | PASS |
+| 关闭 CSI 的测试 | 1412064 | 8688 | PASS |
+
+在已有对应配置的构建目录执行以下命令。MSVC ASan 使用 vcvars64 环境。
+
+```sh
+idf.py -B build-pr2 build
+idf.py -B build-pr2-test build
+idf.py -B build-pr2-no-csi build
+idf.py -B build-pr2-soak build
+python tests/check_layout.py build-pr2
+python tests/check_layout.py build-pr2-test
+python tests/check_layout.py build-pr2-no-csi
+python tests/check_layout.py build-pr2-soak
+python tests/check_parsers.py
+python tests/check_monitor.py build/r3final.log --review3 --expect beacon24 --expect beacon5 --expect ble --expect csi
+python tests/check_monitor.py build/r3soak.log --review3 --soak --expect beacon24 --expect beacon5 --expect ble --expect csi
+```
+
+- 开发中 r3a、r3b 均 FAIL，新增回归的两处主任务深栈路径触发栈保护。恢复测试复用 PSRAM 配置，单元测试配置改用有界 PSRAM 临时对象。保留两次失败日志。r3final 短测 PASS，12 秒内收到 80 条信道报告。ASan 每种解析器 100000 个精确长度输入 PASS。
+- 板上 PR1 启动、配置迁移、4322 B 快照、回滚和 RF Gate 通过。MANUAL 阶段使用替身验证提交前取消、提交后等待、并发加载与写入、选择键和选中 Blob 重载、保存事件次数、重复和错误 ID、revision、停止重试。ED 测试模拟超时无终结、跨重启扫描隔离、BLE 继续、迟到成功和失败、失败无能量样本。此处测试扫描任务重启，未重启芯片。真实 SDK 内部故障 NOT RUN。
+- 确定性回归包含 29.98 / 30 / 30.02 秒边界，两窗各 20000 us 不确定，第二次结算不重复累计。交换局部丢失位置并注入全局损失，检查各通道和汇总。零代号、过期代号和迟到丢弃通知均拒收。AP 合并测试覆盖名称发现、接收参数波动、负载、截断、安全、主信道和带宽。
+- r3soak 综合监测 1810 秒 PASS。1800 秒快照中，双频 Beacon 37351 / 2236，BLE 21887（扩展 1007），CSI 有效 23830、无效 1、发布 2749，ED 3600，统计窗 900。Wi-Fi 入口 51102，丢弃 514，其余三路无线调度项入口丢弃均为零。BLE 解析失败 3，stale 139，入口 unassigned 计数 0。没有驱动启停错误、超时或异常重启。
+- 16 个监测项共消费 14464 条信道记录，其中 70 条时间不确定，已检查不确定标志、时长上限和速率 NaN。快读者峰值 96/96，丢弃 98，OBS_STATS 和 OBS_CHANNEL 均零丢失。故意阻塞的慢读者丢弃 191367。PR3 应单独订阅统计并按写入停顿留余量。入口与投递损失均不可忽略。
+- 长测内部堆历史最低 59220 B（较上轮增加 64 B），PSRAM 最低 6754700 B（减少 16 B）。最大连续块采样最低分别为 43008 和 6684672 B。解析和调度栈最低余量 4448 / 3264 B。上述差异受流量影响。
+- DFS 52、56、60、64 调谐成功，60 有 4 帧，受控 AP 逐信道解码 NOT RUN。无独立发送节点，802.15.4 MAC RX BLOCKED。沿用上轮已提交配置配对冷启动证据，选择键与 CRC 持久化流程未变。本轮没有执行物理断电，写入中途断电 NOT RUN。独立 AP 扫描仍留给 PR4。
+- 无 CSI 镜像执行 `python tests/check_monitor.py build/r3nocsi.log --review3` PASS，确认 CAP_NO_BUILD 和配置拒绝，12 秒短测通过。最终使用 `python -m esptool --chip esp32c5 -p COM6 -b 921600 write_flash 0x20000 build-pr2/rf_probe.bin` 恢复正式固件并校验写入，r3production 记录 mode=0、state=1、phase=0、owner=0、beacon=off。

@@ -24,7 +24,7 @@ static struct {
     uint64_t before;
 } worker;
 static monitor_status_t snapshot;
-static int64_t transition_start;
+static int64_t transition_start, confirmed_at;
 static SemaphoreHandle_t view, clients, done;
 static QueueHandle_t commands;
 static TaskHandle_t task;
@@ -92,6 +92,7 @@ static void publish(const monitor_status_t *s)
 {
     xSemaphoreTake(view, portMAX_DELAY);
     snapshot = *s;
+    confirmed_at = s->active_since;
     transition_start = esp_timer_get_time();
     xSemaphoreGive(view);
     pipeline_state(s);
@@ -337,7 +338,13 @@ static TickType_t schedule(void)
         rf_id_t id = s->owner;
         int64_t end = id == RF_ED ? ed_finished() : 0;
         bool active = s->phase == MON_ACTIVE && driver_active(id);
-        if(active) worker.confirmed=now;
+        if (active && id != RF_ED) {
+            worker.confirmed = now;
+            xSemaphoreTake(view,portMAX_DELAY);
+            confirmed_at = now;
+            xSemaphoreGive(view);
+            pipeline_confirm(now);
+        }
         if (active && !end && now < worker.deadline) return 1;
         // With no competitor, renew the fixed reservation without toggling promiscuous RX.
         if (active && id == RF_WIFI && c->wifi_monitor.order == 2 && worker.plan.enabled == MON_WIFI) {
@@ -434,7 +441,7 @@ static void scheduler(void *arg)
                 atomic_store(&wait_ms, request.config.scheduler.command_ms);
             if (detached && op == APPLY) {
                 xSemaphoreGive(view);
-                probe_finish_pending(&request.config);
+                if (!probe_finish_pending(serial, result) && !result) result = ESP_ERR_INVALID_STATE;
                 xSemaphoreTake(view, portMAX_DELAY);
             }
             current()->result = result;
@@ -466,7 +473,7 @@ esp_err_t monitor_init(void)
     atomic_store(&initializing, false);
     return err;
 }
-static esp_err_t command(operation_t op, const probe_config_t *c, unsigned mask)
+static esp_err_t submit(operation_t op, const probe_config_t *c, unsigned mask, uint32_t *ticket)
 {
     if (!atomic_load(&initialized)) return ESP_ERR_INVALID_STATE;
     if (c) TRY(probe_validate(c));
@@ -497,21 +504,32 @@ static esp_err_t command(operation_t op, const probe_config_t *c, unsigned mask)
     esp_err_t result =
         busy() ? (committing ? ESP_ERR_NOT_FINISHED : ESP_ERR_TIMEOUT)
                : current()->result;
-    detached = busy() && committing;
+    detached = busy() && committing && ticket;
+    if (detached) *ticket = serial;
     if (busy() && !committing) current()->state = CMD_CANCEL_REQUESTED;
     xSemaphoreGive(view);
     xSemaphoreGive(clients);
     return result;
+}
+static esp_err_t command(operation_t op, const probe_config_t *c, unsigned mask)
+{
+    return submit(op, c, mask, NULL);
+}
+esp_err_t monitor_apply_locked(const probe_config_t *cfg, uint32_t *ticket)
+{
+    *ticket = 0;
+    if (!atomic_load(&initialized)) return ESP_OK;
+    return submit(APPLY, cfg, 0, ticket);
 }
 esp_err_t monitor_start_locked(const probe_config_t *c, unsigned mask)
 {
     TRY(monitor_init());
     return command(START, c, mask);
 }
-esp_err_t monitor_commit_locked(const probe_config_t *c)
+esp_err_t monitor_shutdown_locked(void)
 {
     if (!atomic_load(&initialized)) return ESP_OK;
-    return c ? command(APPLY, c, 0) : monitor_stop();
+    return monitor_stop();
 }
 esp_err_t monitor_apply(const probe_config_t *c)
 {
@@ -542,7 +560,7 @@ esp_err_t monitor_status(monitor_status_t *out)
         xSemaphoreTake(view, portMAX_DELAY);
         *out = snapshot;
         if (out->phase == MON_ACTIVE && out->owner != RF_ED) {
-            int64_t elapsed = esp_timer_get_time() - out->active_since;
+            int64_t elapsed = confirmed_at - out->active_since;
             if (elapsed > 0) out->radio[out->owner].actual_us += elapsed;
         }
         out->command = *current();

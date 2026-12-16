@@ -59,7 +59,17 @@ static esp_err_t set_status(probe_config_state_t state, esp_err_t error)
 
 static atomic_bool confirmed;
 static atomic_int progress;
-static bool pending;
+static bool pending, pending_save;
+static uint32_t ticket;
+
+uint32_t probe_apply_ticket(void)
+{
+    if (!lock) return 0;
+    xSemaphoreTake(lock,portMAX_DELAY);
+    uint32_t id = ticket;
+    xSemaphoreGive(lock);
+    return id;
+}
 probe_save_phase_t probe_save_phase(void) { return atomic_load(&progress); }
 
 static void adopt_locked(const probe_config_t *cfg)
@@ -70,16 +80,42 @@ static void adopt_locked(const probe_config_t *cfg)
     persistence = (probe_persistence_t){.synchronized = true};
 }
 
-// Called only after the caller has detached at the irreversible commit point.
-void probe_finish_pending(const probe_config_t *cfg)
+// The scheduler drops its view mutex before waiting for this lock. The
+// caller holds lock through ticket publication, including the timeout race.
+bool probe_finish_pending(uint32_t id, esp_err_t result)
 {
     xSemaphoreTake(lock,portMAX_DELAY);
-    bool notify = pending;
-    adopt_locked(cfg);
+    if (!pending || !id || id != ticket) {
+        xSemaphoreGive(lock);
+        return false;
+    }
+    bool notify = pending_save && !result;
+    if (!result) {
+        adopt_locked(scratch);
+        progress = SAVE_EFFECTIVE;
+    } else {
+        persistence.synchronized = false;
+        persistence.save_error = result;
+        progress = SAVE_DIVERGED;
+    }
     pending = false;
-    progress = SAVE_EFFECTIVE;
     xSemaphoreGive(lock);
     if (notify) probe_publish(CONFIG_SAVED);
+    return true;
+}
+
+static esp_err_t apply_locked(const probe_config_t *cfg, bool save)
+{
+    progress = SAVE_APPLYING;
+    esp_err_t err = monitor_apply_locked(cfg, &ticket);
+    if (ticket) {
+        if (cfg != scratch) *scratch = *cfg;
+        pending_save = save;
+        pending = true;
+        persistence.synchronized = false;
+        progress = SAVE_COMMITTED;
+    }
+    return err;
 }
 
 static esp_err_t store_encoded_locked(void)
@@ -98,9 +134,10 @@ static esp_err_t store_encoded_locked(void)
 
 static esp_err_t write_locked(const probe_config_t *cfg)
 {
-    if (pending) return ESP_ERR_NOT_FINISHED;
+    if (pending) return ESP_ERR_INVALID_STATE;
     esp_err_t err = probe_encode(cfg,buffer,PROBE_TEXT_MAX);
     if (err != ESP_OK) return err;
+    ticket = 0;
     progress = SAVE_VALIDATED;
     bool old_slot = slot_b, had_blob=blob_selected;
     progress = SAVE_WRITING;
@@ -108,14 +145,8 @@ static esp_err_t write_locked(const probe_config_t *cfg)
     // Keep clients on the previous snapshot until both the SDK and NVS agree.
     // A detached worker completes adoption only after the caller releases lock.
     if (!err) {
-        progress = SAVE_APPLYING;
-        err = monitor_commit_locked(cfg);
-        if (err == ESP_ERR_NOT_FINISHED) {
-            pending = true;
-            persistence.synchronized = false;
-            progress = SAVE_COMMITTED;
-            return err;
-        }
+        err = apply_locked(cfg, true);
+        if (pending) return err;
     }
     if (err == ESP_OK) {
         adopt_locked(cfg);
@@ -152,9 +183,8 @@ static esp_err_t load_snapshot(bool initialize)
 {
     if (!lock || !handle) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(lock,portMAX_DELAY);
-    if (pending) { xSemaphoreGive(lock); return ESP_ERR_NOT_FINISHED; }
-    loaded = false;
-    persistence.synchronized = false;
+    if (pending) { xSemaphoreGive(lock); return ESP_ERR_INVALID_STATE; }
+    ticket = 0;
     blob_selected=false;
     size_t len = 3950;
     esp_err_t err = nvs_get_str(handle,"snapshot",buffer,&len);
@@ -187,15 +217,21 @@ static esp_err_t load_snapshot(bool initialize)
     } else if (err == ESP_OK) {
         err = !len || strnlen(buffer,len) != len-1 ? ESP_ERR_INVALID_SIZE :
               probe_decode(buffer,scratch);
-        if (!err) err = monitor_commit_locked(scratch);
-        if (err == ESP_ERR_NOT_FINISHED) {
-            progress = SAVE_COMMITTED;
+        if (!err) {
+            err = apply_locked(scratch, false);
+            if (!err) {
+                adopt_locked(scratch);
+                progress = SAVE_EFFECTIVE;
+            } else if (!pending) {
+                persistence.synchronized = false;
+                persistence.save_error = err;
+                progress = SAVE_DIVERGED;
+                if (!loaded) set_status(CONFIG_IO_FAILED,err);
+            }
             xSemaphoreGive(lock);
             return err;
         }
-        if (err == ESP_OK) {
-            adopt_locked(scratch);
-        } else if (err == ESP_ERR_INVALID_VERSION) {
+        if (err == ESP_ERR_INVALID_VERSION) {
             set_status(CONFIG_SCHEMA_MISMATCH,err);
         } else if (err == ESP_ERR_NOT_SUPPORTED) {
             set_status(CONFIG_UNSUPPORTED,err);
@@ -206,8 +242,13 @@ static esp_err_t load_snapshot(bool initialize)
         bool malformed = err==ESP_ERR_INVALID_CRC || err == ESP_ERR_NVS_TYPE_MISMATCH || err == ESP_ERR_NVS_INVALID_LENGTH;
         set_status(malformed ? CONFIG_INVALID : CONFIG_IO_FAILED,err);
     }
+    if (err && !pending) {
+        loaded = false;
+        persistence.synchronized = false;
+        progress = SAVE_FAILED;
+    }
     if (err && !initialize) {
-        esp_err_t stop = monitor_commit_locked(NULL);
+        esp_err_t stop = monitor_shutdown_locked();
         if (stop) ESP_LOGE(PROBE_TAG,"monitor shutdown failed: %s",esp_err_to_name(stop));
     }
     xSemaphoreGive(lock);

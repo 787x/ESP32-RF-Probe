@@ -1,5 +1,6 @@
 #include "probe.h"
 #include "esp_timer.h"
+#include <math.h>
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -58,6 +59,7 @@ void wireless_tests(void)
     CHECK(listened && frames);
     unsigned channels_seen = 0, published = 0;
     int64_t last_csi = 0;
+    unsigned uncertain=0, reports=0;
     unsigned low = 0, high = 0, ble = 0, ext = 0, ed = 0, mac = 0, stats = 0;
     int64_t start = esp_timer_get_time(), next = start;
 #ifdef PROBE_SOAK
@@ -89,6 +91,13 @@ void wireless_tests(void)
                 const monitor_channel_stats_t *a = &event.channel_stats;
                 CHECK(a->to_us > a->from_us && a->listen_us <= a->to_us - a->from_us &&
                       a->coverage >= 0 && a->coverage <= 1);
+                reports++;
+                if (a->uncertain_us) {
+                    uncertain++;
+                    CHECK(a->incomplete && isnan(a->frames_s) && isnan(a->bytes_s) &&
+                          isnan(a->airtime_fraction) &&
+                          a->listen_us+a->uncertain_us <= a->to_us-a->from_us);
+                }
                 if (!listened[a->protocol][a->channel] && a->listen_us) channels_seen++;
                 listened[a->protocol][a->channel] += a->listen_us;
                 frames[a->protocol][a->channel] += a->frames + a->ed.samples;
@@ -151,6 +160,7 @@ void wireless_tests(void)
         ESP_LOGI("pr2","AP slot samples=%lu",ap.signal.samples);
     }
     CHECK(!monitor_pause());
+    ESP_LOGI("pr2","channel reports=%u uncertain=%u",reports,uncertain);
     monitor_queue_t fast_queue;
     CHECK(!monitor_queue(fast, &fast_queue));
     ESP_LOGI("pr2", "fast peak=%u dropped=%u stats_lost=%u channel_lost=%u", fast_queue.peak,

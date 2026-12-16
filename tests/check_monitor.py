@@ -8,6 +8,7 @@ import sys
 parser = ArgumentParser()
 parser.add_argument("capture", type=Path)
 parser.add_argument("--soak", action="store_true")
+parser.add_argument("--review3", action="store_true", help="require third-review regression evidence")
 parser.add_argument("--require-mac", action="store_true", help="require a separate 802.15.4 transmitter")
 parser.add_argument("--expect", action="append", default=[],
                     choices=("beacon24", "beacon5", "ble", "ext", "csi", "mac", "dfs", "csi-filter"),
@@ -27,6 +28,17 @@ subprocess.run([sys.executable, str(Path(__file__).with_name("check_device.py"))
 require("PASS parsing, configuration and 10000 arbiter transitions" in log, "missing unit tests")
 require("mode=1 state=5" in log, "automatic boot did not reach MONITOR_READY")
 require("abort() was called" not in log and "watchdog got triggered" not in log, "reset or watchdog")
+if args.review3:
+    require("PASS detached load/save exclusion, selector, revision and duplicate completion" in log,
+            "missing asynchronous load regression")
+    require("PASS ED quarantine, BLE progress, late success/failure (no RF)" in log,
+            "missing ED quarantine regression")
+    require("PASS reordered FIFO, loss attribution, filtered activity and 1200000 us split" in log,
+            "missing capture and quality regression")
+    quality = re.search(r"channel reports=(\d+) uncertain=(\d+)", log)
+    require(quality and 0 <= int(quality[2]) <= int(quality[1]) and int(quality[1]) > 0,
+            "missing or inconsistent channel quality counts")
+    print(f"PASS review 3: {quality[1]} channel reports, {quality[2]} uncertain")
 rows = [dict((k, int(v)) for k, v in re.findall(r"(\w+)=(-?\d+)", line))
         for line in log.splitlines() if "pr2: t=" in line]
 require(len(rows) >= 2, "missing samples")

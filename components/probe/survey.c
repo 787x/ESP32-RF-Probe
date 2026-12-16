@@ -94,6 +94,23 @@ void survey_charge(survey_t *s, monitor_stats_t *w, int64_t end)
     }
     s->since = end;
 }
+// Finalize only the intersection with this window. Never credit an
+// unconfirmed tail retrospectively, even if a later poll succeeds.
+void survey_settle(survey_t *s, monitor_stats_t *w, int64_t boundary)
+{
+    if (!s->owner) return;
+    int64_t known = s->until > 0 ? s->until : s->confirmed;
+    int64_t end = s->uncertain_end ? s->uncertain_end : s->until ? known : boundary;
+    if (end > boundary) end = boundary;
+    survey_charge(s, w, known < boundary ? known : boundary);
+    int64_t start = s->since > w->from_us ? s->since : w->from_us;
+    if (end > start) {
+        monitor_channel_stats_t *a = &s->channels[s->owner][s->channel];
+        a->uncertain_us += end - start;
+        a->incomplete = true;
+        s->since = end;
+    }
+}
 void survey_close(monitor_channel_stats_t *a, rf_id_t id, unsigned ch, const monitor_stats_t *w,
                   const probe_config_t *c, bool unavailable)
 {

@@ -166,6 +166,38 @@ static void analytics(void)
     w->to_us = 2000000;
     survey_charge(v, w, 1250000);
     CHECK(a->listen_us == 250000);
+    memset(a,0,sizeof(*a));
+    v->since=29000000;
+    v->confirmed=29980000;
+    w->from_us=29000000;
+    w->to_us=30000000;
+    survey_settle(v,w,w->to_us);
+    survey_close(a,RF_WIFI,6,w,c,false);
+    CHECK(a->listen_us==980000 && a->uncertain_us==20000 && a->incomplete && isnan(a->bytes_s));
+    memset(a,0,sizeof(*a));
+    v->until=v->confirmed;
+    v->uncertain_end=30020000;
+    w->from_us=w->to_us;
+    w->to_us=31000000;
+    survey_settle(v,w,w->to_us);
+    survey_settle(v,w,w->to_us);
+    survey_close(a,RF_WIFI,6,w,c,false);
+    CHECK(!a->listen_us && a->uncertain_us==20000 && a->incomplete && isnan(a->frames_s));
+    wifi_obs_t prior={.hidden=true,.has_ssid=true,.primary=6,.rsn=true,.ht=true};
+    wifi_obs_t next=prior;
+    next.noise=-92; next.retry=true; next.rate=11; next.has_load=true; next.utilization=34;
+    CHECK(!ap_merge(&next,&prior));
+    next.hidden=false; next.ssid_len=1; next.ssid[0]='a';
+    CHECK(ap_merge(&next,&prior));
+    prior=next;
+    next=(wifi_obs_t){.truncated=true};
+    CHECK(!ap_merge(&next,&prior) && next.ht && next.rsn && next.ssid_len==1);
+    next.pmf=true;
+    CHECK(ap_merge(&next,&prior));
+    next=prior; next.primary=11;
+    CHECK(ap_merge(&next,&prior));
+    next=prior; next.width_mhz=40;
+    CHECK(ap_merge(&next,&prior));
     uint8_t raw[128] = {0x80, 8,   [36] = 11, 5,   2,  0,   200, 1,   0, 48, 24, 1, 0,  0,
                         15,   172, 4,         1,   0,  0,   15,  172, 4, 2,  0,  0, 15, 172,
                         8,    0,   15,        172, 18, 192, 0,   3,   1, 6,  0,  30};
@@ -204,36 +236,38 @@ void monitor_unit_tests(void)
         "ieee802154.pans=123",        "wifi_monitor.bssids=00112233445G", "wifi_monitor.ssids=a,,b",
         "wifi_monitor.channels=36,36"};
     char text[256];
-    probe_config_t c;
+    probe_config_t *c=heap_caps_malloc(sizeof(*c),MALLOC_CAP_SPIRAM);
+    CHECK(c);
     for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
         snprintf(text, sizeof(text), "version=3\nwifi_monitor.band24=1\nwifi_monitor.band5=1\n%s",
                  bad[i]);
-        CHECK(probe_decode(text, &c) != ESP_OK);
+        CHECK(probe_decode(text, c) != ESP_OK);
     }
-    CHECK(probe_decode("version=3\nwifi_monitor.channels=36\nwifi_monitor.band24=1", &c));
-    CHECK(!probe_decode("version=2\nsystem.name=PR1\nbeacon_test.rf_gate=0", &c) &&
-          c.version == PROBE_SCHEMA && !c.beacon_test.rf_gate && !strcmp(c.system.name, "PR1"));
-    CHECK(probe_decode("version=2\nble_monitor.active_scan=1", &c) == ESP_ERR_INVALID_VERSION);
+    CHECK(probe_decode("version=3\nwifi_monitor.channels=36\nwifi_monitor.band24=1", c));
+    CHECK(!probe_decode("version=2\nsystem.name=PR1\nbeacon_test.rf_gate=0", c) &&
+          c->version == PROBE_SCHEMA && !c->beacon_test.rf_gate && !strcmp(c->system.name, "PR1"));
+    CHECK(probe_decode("version=2\nble_monitor.active_scan=1", c) == ESP_ERR_INVALID_VERSION);
     char *encoded=heap_caps_malloc(PROBE_TEXT_MAX,MALLOC_CAP_SPIRAM);
     CHECK(encoded);
-    c = probe_defaults();
-    strcpy(c.ble_monitor.uuids, "180D,01234567");
-    strcpy(c.wifi_monitor.ssids, "lab-one,lab-two");
-    strcpy(c.wifi_monitor.bssids, "0123456789AB");
-    c.scheduler.policy = 1;
-    c.privacy.address = 1;
-    CHECK(!probe_encode(&c, encoded, PROBE_TEXT_MAX));
-    CHECK(!probe_decode(encoded, &c) && c.privacy.address == 1 &&
-          !strcmp(c.wifi_monitor.ssids, "lab-one,lab-two"));
+    *c = probe_defaults();
+    strcpy(c->ble_monitor.uuids, "180D,01234567");
+    strcpy(c->wifi_monitor.ssids, "lab-one,lab-two");
+    strcpy(c->wifi_monitor.bssids, "0123456789AB");
+    c->scheduler.policy = 1;
+    c->privacy.address = 1;
+    CHECK(!probe_encode(c, encoded, PROBE_TEXT_MAX));
+    CHECK(!probe_decode(encoded, c) && c->privacy.address == 1 &&
+          !strcmp(c->wifi_monitor.ssids, "lab-one,lab-two"));
     static monitor_event_t event;
     event.meta.type = OBS_BLE;
     event.ble.uuid_count = 1;
     event.ble.uuid_size[0] = 2;
     event.ble.uuid[0][0] = 13;
     event.ble.uuid[0][1] = 24;
-    CHECK(passes(&c, &event));
+    CHECK(passes(c, &event));
     event.ble.uuid[0][0] = 14;
-    CHECK(!passes(&c, &event));
+    CHECK(!passes(c, &event));
+    free(c);
     size_t bound = 1;
     for (size_t i = 0; i < probe_schema_count(); i++) {
         probe_field_t f;
@@ -288,6 +322,10 @@ void pipeline_unit_tests(void)
     CHECK(!monitor_queue(high,&missed) && missed.last_expected==37 && missed.undersized==2);
     CHECK(!monitor_unsubscribe(tiny) && !monitor_unsubscribe(high));
     CHECK(!monitor_unsubscribe(id) && !monitor_subscribe(&id));
+    status.phase = MON_STARTING;
+    pipeline_state(&status);
+    adv.capture = atomic_load(&ingress.capture);
+    CHECK(adv.capture && !monitor_read(id, &copy) && copy.meta.type == OBS_STATE);
     int64_t stamp = esp_timer_get_time();
     vTaskSuspendAll();
     for (unsigned i = 0; i < 30; i++) {
@@ -362,20 +400,24 @@ void pipeline_unit_tests(void)
     opts = (monitor_options_t){.capacity = 10, .types = (1u << OBS_STATS) | (1u << OBS_CHANNEL)};
     CHECK(!monitor_subscribe_ex(&opts, &id));
     stamp = esp_timer_get_time();
+    status.phase = MON_STARTING;
+    pipeline_state(&status);
     status.phase = MON_ACTIVE;
     status.owner = RF_WIFI;
     status.channel = 6;
     status.active_since = stamp;
     pipeline_state(&status);
     memset(&adv, 0, sizeof(adv));
+    adv.capture = atomic_load(&ingress.capture);
+    pipeline_confirm(stamp + 1100000);
     adv.wifi = true;
     adv.channel = 6;
     adv.rssi = -80;
     adv.n = 36;
     adv.length = 40;
     adv.bytes[0] = 0x80;
-    short_packet_t ed = {.ed = true, .channel = 11, .us = stamp + 600000, .rssi = -44};
-    loss_t loss = {.id = RF_WIFI, .ch = 6, .us = stamp + 700000};
+    short_packet_t ed = {.capture=adv.capture,.ed = true, .channel = 11, .us = stamp + 600000, .rssi = -44};
+    loss_t loss = {.capture=adv.capture,.id = RF_WIFI, .ch = 6, .us = stamp + 700000};
     vTaskSuspendAll();
     adv.us = stamp + 100000;
     enqueue(RF_WIFI, &adv);
@@ -412,6 +454,60 @@ void pipeline_unit_tests(void)
     }
     CHECK(windows == 2 && wifi == 2 && measured == 1200000);
     CHECK(!monitor_unsubscribe(id));
+    // A local loss must not taint either neighbour. Global loss affects all.
+    for (unsigned bad=1;bad<=3;bad++) {
+        pipeline_begin(&privacy,MON_WIFI,false,true,true);
+        CHECK(!monitor_subscribe_ex(&opts,&id));
+        status.phase=MON_STARTING;
+        pipeline_state(&status);
+        status.phase=MON_ACTIVE;
+        status.owner=RF_WIFI;
+        status.channel=bad;
+        status.active_since=esp_timer_get_time();
+        pipeline_state(&status);
+        loss.capture=atomic_load(&ingress.capture);
+        loss.us=esp_timer_get_time();
+        loss.ch=bad;
+        if (bad==3) atomic_fetch_add(&ingress.unassigned,1);
+        pipeline_plan(RF_WIFI,1,1000,0);
+        pipeline_plan(RF_WIFI,2,1000,0);
+        CHECK(xQueueSend(ingress.loss,&loss,0));
+        status.phase=MON_STOPPING;
+        status.active_until=esp_timer_get_time();
+        pipeline_state(&status);
+        status.phase=MON_READY;
+        pipeline_state(&status);
+        pipeline_finish(MON_IDLE);
+        unsigned seen=0;
+        while (!monitor_read(id,&copy)) {
+            if (copy.meta.type==OBS_STATS) {
+                CHECK(copy.stats.incomplete);
+                seen|=4;
+            } else if (copy.channel<=2 && copy.channel) {
+                CHECK(copy.channel_stats.incomplete==(bad==3 || copy.channel==bad));
+                seen|=1u<<(copy.channel-1);
+            }
+        }
+        CHECK(seen==7 && !monitor_unsubscribe(id));
+    }
+    unsigned stale=atomic_load(&ingress.stale);
+    CHECK(!atomic_load(&ingress.capture));
+    adv.capture=0;
+    adv.us=esp_timer_get_time();
+    enqueue(RF_WIFI,&adv);
+    vTaskDelay(pdMS_TO_TICKS(40));
+    CHECK(atomic_load(&ingress.stale)==stale+1);
+    status.phase=MON_STARTING;
+    pipeline_state(&status);
+    CHECK(loss.capture && loss.capture!=atomic_load(&ingress.capture));
+    loss.us=adv.us=esp_timer_get_time();
+    adv.capture=loss.capture;
+    enqueue(RF_WIFI,&adv);
+    CHECK(xQueueSend(ingress.loss,&loss,0));
+    vTaskDelay(pdMS_TO_TICKS(40));
+    CHECK(atomic_load(&ingress.stale)==stale+3);
+    status.phase=MON_READY;
+    pipeline_state(&status);
     ESP_LOGI("pr2", "PASS reordered FIFO, loss attribution, filtered activity and 1200000 us split");
     ESP_LOGI("pr2", "PASS synthetic queue overflow and duplicate aggregation (no RF)");
 }
