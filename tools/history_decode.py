@@ -156,6 +156,13 @@ def decode(data):
     out.update(r.group("I", "reader windows delivery_missing storage_missing"))
     out["rolled"] = r.number()
     out.update(r.group("Q", "first_window first_sequence token"))
+    snap = t in (1, 3) and not out["reader"] and not out["sequence"]
+    out["snapshot"] = snap
+    out["snapshot_us"] = out["first_window"] if snap else None
+    out["source_valid"] = bool(out["boot_id"] and (not snap or out["snapshot_us"]))
+    out["rssi_valid"] = t in (0, 1, 3, 4) and out["source_valid"] and out["rssi"] != 127
+    if not out["rssi_valid"]:
+        out["rssi"] = None
     out["provisional"] = bool(out["token"])
     out["pending"] = r.number()
     if t >= 9 or out["rolled"]:

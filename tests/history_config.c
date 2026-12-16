@@ -28,7 +28,7 @@ int main(void)
         assert(!probe_decode(text, &c) && !c.storage.enabled && !c.beacon_test.rf_gate &&
                c.version == 6);
     }
-    for (int i = 0; i <= STORAGE_OFF; i++) {
+    for (int i = 0; i <= STATS_ONLY; i++) {
         assert(!probe_preset(i, &c));
         assert(!probe_encode(&c, text, sizeof(text)));
         assert(!probe_decode(text, &d));

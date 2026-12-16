@@ -115,7 +115,7 @@ probe_config_state_t probe_config_state(void);
 // Returns state and its original load error from the same snapshot.
 probe_config_state_t probe_config_status(esp_err_t *error);
 
-typedef enum { BALANCED, WIFI_5GHZ, WIFI_DEEP, BLE_FOCUS, IEEE_FOCUS, LOW_DATA, LONG_TERM, STORAGE_BALANCED, DETAIL, RAM_ONLY, STORAGE_OFF } probe_preset_t;
+typedef enum { BALANCED, WIFI_5GHZ, WIFI_DEEP, BLE_FOCUS, IEEE_FOCUS, LOW_DATA, LONG_TERM, STORAGE_BALANCED, DETAIL, RAM_ONLY, STORAGE_OFF, STATS_ONLY } probe_preset_t;
 esp_err_t probe_preset(probe_preset_t preset, probe_config_t *out);
 probe_config_t probe_defaults(void);
 esp_err_t probe_validate(const probe_config_t *cfg);

@@ -15,7 +15,11 @@ typedef struct {
 } history_range_t;
 typedef struct {
     monitor_event_t event;
-    uint64_t generation, token, first_window, first_sequence;
+    uint64_t generation, token;
+    // HR3 AP/BLE with sequence=reader=0: snapshot_us is creation time.
+    // Zero denotes a legacy snapshot with unverified source and RSSI.
+    union { uint64_t first_window, snapshot_us; };
+    uint64_t first_sequence;
     uint32_t reader, windows, delivery_missing, storage_missing;
     uint16_t raw_bytes, encoded_bytes;
     uint8_t codec, protocol, band;
@@ -24,8 +28,34 @@ typedef struct {
     uint32_t reason, subject;
     uint64_t value, end;
 } history_record_t;
+static inline bool history_snapshot(const history_record_t *r)
+{
+    unsigned t = r->event.meta.type;
+    return (t == OBS_AP || t == OBS_BLE) && !r->reader && !r->event.sequence;
+}
+static inline bool history_source_valid(const history_record_t *r)
+{
+    return r->event.meta.boot_id && (!history_snapshot(r) || r->snapshot_us);
+}
+static inline bool history_rssi_valid(const history_record_t *r)
+{
+    unsigned t = r->event.meta.type;
+    return (t == OBS_AP || t == OBS_BLE || t == OBS_WIFI || t == OBS_154) &&
+           history_source_valid(r) && r->event.rssi != 127;
+}
+typedef enum { H_INDEX_NONE, H_INDEX_SCANNING, H_INDEX_PARTIAL, H_INDEX_COMPLETE } history_index_t;
+typedef enum {
+    H_STOP_IDLE, H_STOP_PENDING, H_STOP_RETRY, H_STOP_SUBMITTING, H_STOP_RUNNING,
+    H_STOP_DONE, H_STOP_EXPIRED, H_STOP_CANCELLED, H_STOP_FAILED
+} history_stop_t;
 typedef struct {
     history_state_t state;
+    history_index_t index_state;
+    history_stop_t stop_state;
+    uint32_t stop_attempts, stop_plan;
+    // Successful partition operations since mount. Subsets overlap the totals.
+    uint64_t control_program, data_program, retirement_program, rotation_program;
+    uint32_t control_erases, data_erases;
     bool enabled, stopped, full, warning, write_limited, readonly, degraded;
     esp_err_t error, stop_result;
     uint32_t stop_ticket, unsettled_batches;
@@ -63,6 +93,8 @@ typedef enum { H_RECORD, H_GAP, H_END, H_STALE, H_ERROR, H_MORE } history_result
 // Start with a zero cursor, or generation + after for forward incremental reads.
 // RAM records (token != 0, id == 0) are provisional, including RAM-only aggregates.
 // Use generation + epoch + after to resume RAM. Reverse after is inclusive.
+// Only COMPLETE supports sync. PARTIAL permits verified single-ID salvage only.
+// H_ERROR never advances the Flash cursor. Do not ACK unknown ranges.
 // A call returns at most one item. Continue on H_GAP and H_MORE. H_END ends this snapshot.
 esp_err_t history_status(history_status_t *out);
 history_result_t history_next(const history_filter_t *filter, history_cursor_t *cursor,

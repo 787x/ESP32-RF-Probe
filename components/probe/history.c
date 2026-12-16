@@ -4,7 +4,7 @@
 #include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "history_cache.h"
+#include "history_stop.h"
 #include "history_internal.h"
 #include "monitor_internal.h"
 #include <string.h>
@@ -101,6 +101,10 @@ static void drop(h_cache_t *c, bool count)
             monitor_unsubscribe(c->sub[i]);
         }
     if (count) {
+        if (c->stop_requested) {
+            ST.stop_state = H_STOP_EXPIRED;
+            ST.stop_result = ESP_ERR_INVALID_STATE;
+        }
         for (unsigned i = 0; i < c->capacity; i++)
             if (c->records[i].token)
                 h_loss(&ST.cache_loss[c->records[i].event.meta.type], 1);
@@ -299,50 +303,42 @@ static void receive(h_cache_t *c, unsigned ix, unsigned budget)
 }
 static void snapshots(h_cache_t *c)
 {
-    if (!store->config.snapshot_s || !c->source.boot_id)
-        return;
-    if (!c->snapshot_at)
-        c->snapshot_at = store->now + store->config.snapshot_s * 1000000LL;
-    if (store->now < c->snapshot_at)
-        return;
+    int64_t period = store->config.snapshot_s * 1000000LL;
+    if (!c->snapshot_at && period)
+        c->snapshot_at = store->now + period;
+    if (!c->snapshot_index) {
+        c->compensating = !period || store->now < c->snapshot_at;
+        if (c->compensating && (!c->retry_count || store->now < c->retry_at))
+            return;
+    }
     for (int j = 0; j < 4; j++) {
         unsigned i = c->snapshot_index++;
         if (i >= c->ap_slots + c->ble_slots) {
             c->snapshot_index = 0;
-            c->snapshot_at = store->now + store->config.snapshot_s * 1000000LL;
+            if (!c->compensating)
+                c->snapshot_at = store->now + period;
+            for (unsigned k = 0; k < 128; k++)
+                if (c->retry_keys[k] && store->now >= c->retry_until[k]) {
+                    c->retry_keys[k] = 0;
+                    c->retry_count--;
+                }
+            c->retry_at = store->now + 5000000;
             break;
         }
         unsigned type = i < c->ap_slots ? OBS_AP : OBS_BLE;
         unsigned hz = store->rules[type].hz;
         if (hz && c->last[type] && store->now - c->last[type] < 1000000LL / hz) {
+            // A busy type must not starve the other table indefinitely.
+            if (c->compensating)
+                continue;
             c->snapshot_index--;
             break;
         }
         memset(&c->incoming, 0, sizeof(c->incoming));
-        monitor_event_t *e = &c->incoming.event;
-        e->meta = c->source;
-        e->meta.wall_time_valid = false;
-        e->meta.wall_us = 0;
-        e->detail = 1;
-        if (i < c->ap_slots) {
-            monitor_ap_t a;
-            if (!store->rules[OBS_AP].dest || monitor_ap_record(i, &a))
-                continue;
-            e->meta.type = OBS_AP;
-            e->meta.timestamp_us = a.last_us;
-            e->wifi = a.latest;
-            e->channel = a.channel;
-            e->rssi = a.last_rssi;
-            e->payload_bytes = sizeof(a.latest);
-            e->partial = a.latest.truncated;
-        } else {
-            if (!store->rules[OBS_BLE].dest || monitor_ble_record(i - c->ap_slots, &e->ble))
-                continue;
-            e->meta.type = OBS_BLE;
-            e->meta.timestamp_us = e->ble.last_us;
-            e->payload_bytes = sizeof(e->ble);
-            e->partial = e->ble.truncated;
-        }
+        if (!store->rules[type].dest ||
+            monitor_snapshot(type, type == OBS_AP ? i : i - c->ap_slots, &c->incoming.event))
+            continue;
+        store->now = esp_timer_get_time();
         h_consume(store, c, true);
     }
 }
@@ -375,18 +371,17 @@ static void run(void *arg)
             }
         }
         if (active && !staging) {
-            stop = active->stop_requested;
+            if (ST.stop_state == H_STOP_RUNNING && active->stop_requested) {
+                monitor_command_t result;
+                esp_err_t err = monitor_command(ST.stop_ticket, &result);
+                if (err)
+                    h_stop_result(store, active, err, ST.stop_ticket, false);
+                else if (result.state == CMD_FINISHED || result.state == CMD_CANCELLED)
+                    h_stop_result(store, active, result.result, ST.stop_ticket,
+                                  result.state == CMD_CANCELLED);
+            }
+            stop = h_stop_due(store, active);
             plan = active->stop_epoch;
-            if (stop)
-                active->stop_sent = true;
-            active->stop_requested = false;
-        }
-        if (ST.stop_ticket && ST.stop_result == ESP_ERR_NOT_FINISHED) {
-            monitor_command_t result;
-            if (monitor_command(ST.stop_ticket, &result))
-                ST.stop_result = ESP_ERR_NOT_FOUND;
-            else if (result.state == CMD_FINISHED || result.state == CMD_CANCELLED)
-                ST.stop_result = result.result;
         }
         if (store->now - rate_at >= 1000000) {
             uint32_t rate = (ST.written - rate_bytes) * 1000000 / (store->now - rate_at);
@@ -400,9 +395,10 @@ static void run(void *arg)
             uint32_t ticket = 0;
             esp_err_t rc = monitor_stop_epoch(plan, &ticket);
             xSemaphoreTake(guard, portMAX_DELAY);
-            if (epoch == instance) {
-                ST.stop_ticket = ticket;
-                ST.stop_result = rc;
+            if (epoch == instance && active) {
+                store->now = esp_timer_get_time();
+                store->plan = monitor_plan_epoch();
+                h_stop_result(store, active, rc, ticket, false);
             }
             leave();
         }
@@ -442,14 +438,13 @@ probe_cap_t history_capability(probe_feature_t feature)
     if (!enter())
         return CAP_UNAVAILABLE;
     probe_cap_t cap = CAP_UNAVAILABLE;
-    bool usable = ST.state == H_READY || ST.state == H_BLANK;
+    bool usable = ST.index_state == H_INDEX_COMPLETE;
     if (feature == FEATURE_STORAGE) {
         if (active && store->config.mode == 1)
             usable = true;
         if (usable && !startup_error && !ST.stopped && !ST.write_limited)
             cap = active ? CAP_ON : CAP_OFF;
-    } else if (usable ||
-               (feature != FEATURE_HISTORY_SYNC && ST.state == H_CORRUPT && store->serial)) {
+    } else if (usable) {
         cap = CAP_ON;
     }
     if (!usable && ST.state == H_NO_HW)
@@ -602,7 +597,7 @@ esp_err_t history_clear(uint64_t g, const history_filter_t *f, bool preview, uns
     for (;;) {
         if (!enter())
             return ESP_ERR_TIMEOUT;
-        if (staging) {
+        if (staging || ST.index_state != H_INDEX_COMPLETE) {
             leave();
             return ESP_ERR_INVALID_STATE;
         }

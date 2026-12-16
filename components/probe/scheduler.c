@@ -508,7 +508,7 @@ static esp_err_t submit(operation_t op, const probe_config_t *c, unsigned mask, 
         busy() ? (committing ? ESP_ERR_NOT_FINISHED : ESP_ERR_TIMEOUT)
                : current()->result;
     detached = busy() && committing && ticket;
-    if (detached) *ticket = serial;
+    if (detached || (expected && ticket)) *ticket = serial;
     if (busy() && !committing) current()->state = CMD_CANCEL_REQUESTED;
     xSemaphoreGive(view);
     xSemaphoreGive(clients);
@@ -546,6 +546,7 @@ esp_err_t monitor_set_mask(unsigned mask)
 uint32_t monitor_plan_epoch(void) { return atomic_load(&plan_epoch); }
 esp_err_t monitor_stop_epoch(uint32_t expected, uint32_t *ticket)
 {
+    if (ticket) *ticket = 0;
     if (!expected) return ESP_ERR_INVALID_STATE;
     return submit(STOP, NULL, 0, ticket, expected);
 }

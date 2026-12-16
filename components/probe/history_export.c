@@ -147,6 +147,18 @@ static bool render(stream_t *s, history_format_t format, bool gap)
     COL(rolled, r->rolled);
     COL(protected, r->protected_record);
     COL(archived, r->archived);
+    bool snap = !gap && history_snapshot(r);
+    COL(snapshot, snap);
+    BIG(snapshot_us, snap ? r->snapshot_us : 0);
+    COL(source_valid, !gap && history_source_valid(r));
+    bool signal = !gap && history_rssi_valid(r);
+    COL(rssi_valid, signal);
+    int bytes = snprintf(s->line + len, sizeof(s->line) - len,
+                         signal ? (json ? "\"rssi\":%d," : "%d,") :
+                                  (json ? "\"rssi\":null," : ","), e->rssi);
+    if (bytes < 0 || (unsigned)bytes >= sizeof(s->line) - len)
+        return false;
+    len += bytes;
     if (t == OBS_ED || t == OBS_STATE) {
         int z = snprintf(s->line + len, sizeof(s->line) - len,
                          json ? "\"a\":%" PRId64 ",\"b\":%" PRId64 ",\"c\":%" PRId64 ","

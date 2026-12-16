@@ -49,6 +49,8 @@ void h_source(history_record_t *r)
 bool h_match(const history_record_t *r, const history_filter_t *f)
 {
     const probe_record_meta_t *m = &r->event.meta;
+    if ((f->boot || f->session || f->revision) && history_snapshot(r) && !history_source_valid(r))
+        return false;
     int64_t time = f->utc ? m->wall_us : m->timestamp_us;
     return (!f->utc || m->wall_time_valid) && (!f->since_us || time >= f->since_us) &&
            (!f->until_us || time < f->until_us) && (!f->boot || m->boot_id == f->boot) &&

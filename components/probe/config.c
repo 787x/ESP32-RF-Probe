@@ -163,7 +163,7 @@ probe_config_t probe_defaults(void)
 
 esp_err_t probe_preset(probe_preset_t preset, probe_config_t *out)
 {
-    if(!out || (unsigned)preset>STORAGE_OFF) return ESP_ERR_INVALID_ARG;
+    if(!out || (unsigned)preset>STATS_ONLY) return ESP_ERR_INVALID_ARG;
     *out=defaults;
     out->wifi_monitor.enabled=out->wifi_monitor.management=out->wifi_monitor.band24=out->wifi_monitor.band5=1;
     out->ble_monitor.enabled=out->ieee802154.enabled=out->ieee802154.receive_enabled=out->ieee802154.energy=1;
@@ -174,6 +174,13 @@ esp_err_t probe_preset(probe_preset_t preset, probe_config_t *out)
     if(preset>=LONG_TERM) {
         out->storage.enabled=preset!=STORAGE_OFF;
         if(preset==RAM_ONLY) out->storage.mode=1;
+        if(preset==STATS_ONLY) {
+            out->storage.rule[1][0]=out->storage.rule[3][0]='0';
+            out->storage.stats_s=120;
+            out->storage.age_s=3600;
+            out->storage.rollup_s=900;
+            strcpy(out->storage.order,"12345");
+        }
         if(preset==DETAIL) {
             for(unsigned i=0;i<6;i++) strcpy(out->storage.rule[i],"2,1,2,50,0,0,0");
             out->storage.changes=0;

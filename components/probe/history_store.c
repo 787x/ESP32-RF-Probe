@@ -19,6 +19,7 @@ static bool blank(const uint8_t *p, unsigned n)
 static bool fault(h_store_t *s, history_state_t state)
 {
     STATUS.state = state;
+    STATUS.index_state = H_INDEX_NONE;
     STATUS.error = state == H_IO ? ESP_FAIL : ESP_ERR_INVALID_CRC;
     if (state == H_IO)
         STATUS.io_errors++;
@@ -37,6 +38,15 @@ static bool program(h_store_t *s, unsigned off, const void *p, unsigned n)
         return fault(s, H_IO);
     }
     STATUS.written += n;
+    if (off < CONTROL * PAGE) {
+        STATUS.control_program += n;
+        if (n == 4 && off == s->slot * META + 252 && s->marker &&
+            ((s->marker ^ h_get(p, 4)) & ROTATION))
+            STATUS.rotation_program += n;
+        else if (s->retire)
+            STATUS.retirement_program += n;
+    } else
+        STATUS.data_program += n;
     return true;
 }
 static bool erase(h_store_t *s, unsigned i)
@@ -46,6 +56,10 @@ static bool erase(h_store_t *s, unsigned i)
         return fault(s, H_IO);
     }
     STATUS.erased += PAGE;
+    if (i < CONTROL)
+        STATUS.control_erases++;
+    else
+        STATUS.data_erases++;
     return true;
 }
 static bool budget(h_store_t *s, unsigned bytes)
@@ -514,12 +528,13 @@ bool h_mount(h_store_t *s, h_io_t io, uint64_t generation)
     STATUS.state = H_READY;
     if (!metadata(s) || (s->retire && !complete_retirement(s)))
         return false;
+    STATUS.index_state = H_INDEX_SCANNING;
     for (unsigned i = CONTROL; i < PAGES; i++)
         if (!scan(s, i) && STATUS.state == H_IO)
             return false;
     if (STATUS.state != H_READY) {
-        if (STATUS.state == H_CORRUPT)
-            replay(s);
+        if (STATUS.state == H_CORRUPT && s->serial && replay(s))
+            STATUS.index_state = H_INDEX_PARTIAL;
         return false;
     }
     if (!s->serial) {
@@ -527,9 +542,12 @@ bool h_mount(h_store_t *s, h_io_t io, uint64_t generation)
             return fault(s, H_CORRUPT);
         STATUS.state = H_BLANK;
         STATUS.generation = generation;
-        return generation != 0;
-    }
-    return replay(s);
+        if (!generation)
+            return fault(s, H_CORRUPT);
+    } else if (!replay(s))
+        return false;
+    STATUS.index_state = H_INDEX_COMPLETE;
+    return true;
 }
 bool h_format(h_store_t *s, uint64_t generation)
 {
@@ -581,6 +599,7 @@ void h_space(h_store_t *s)
     STATUS.blank_bytes = s->free_pages * PAGE;
     STATUS.occupied = 0;
     STATUS.readonly = STATUS.state != H_READY && STATUS.state != H_BLANK;
+    if (STATUS.readonly) STATUS.writable = 0;
     STATUS.degraded =
         STATUS.readonly || STATUS.recovery_errors || STATUS.full || STATUS.write_limited;
     memcpy(STATUS.protected_ranges, s->locks, sizeof(s->locks));
@@ -938,12 +957,10 @@ bool h_cursor(const history_filter_t *f, history_cursor_t *c)
     c->filter_hash = hash;
     return true;
 }
-history_result_t h_next(h_store_t *s, const history_filter_t *f, history_cursor_t *c,
+static history_result_t next_indexed(h_store_t *s, const history_filter_t *f, history_cursor_t *c,
                         history_record_t *r, history_range_t *gap)
 {
-    if (STATUS.state != H_READY && STATUS.state != H_BLANK &&
-        !(STATUS.state == H_CORRUPT && s->serial))
-        return H_ERROR;
+
     if (c->epoch || !h_cursor(f, c) ||
         (c->started && (!c->generation || c->limit > STATUS.high_id)) ||
         (!c->started && c->after && (!c->generation || c->after > STATUS.high_id)))
@@ -1019,4 +1036,18 @@ history_result_t h_next(h_store_t *s, const history_filter_t *f, history_cursor_
             return H_RECORD;
     }
     return H_MORE;
+}
+
+history_result_t h_next(h_store_t *s, const history_filter_t *f, history_cursor_t *c,
+                        history_record_t *r, history_range_t *gap)
+{
+    bool salvage = STATUS.index_state == H_INDEX_PARTIAL && f->from && f->from == f->to;
+    if (!salvage && STATUS.index_state != H_INDEX_COMPLETE)
+        return H_ERROR;
+    history_cursor_t trial = *c;
+    history_result_t rc = next_indexed(s, f, &trial, r, gap);
+    if (rc == H_ERROR || (salvage && rc != H_RECORD))
+        return H_ERROR;
+    *c = trial;
+    return rc;
 }

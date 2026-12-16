@@ -61,6 +61,6 @@ with tempfile.TemporaryDirectory() as folder:
         require([decode(bytes.fromhex(row["hr3"])) for row in rows] == reference, "JSON mismatch")
     with (work / "export3").open(newline="") as stream:
         rows = list(csv.reader(stream))
-        require(all(len(r) == 33 for r in rows), "CSV columns")
+        require(all(len(r) == 38 for r in rows), "CSV columns")
         require([decode(bytes.fromhex(row[-1])) for row in rows] == reference, "CSV mismatch")
     print("PASS independent HR3 v1 / CBOR / JSONL / CSV cross-check")

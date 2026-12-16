@@ -8,8 +8,12 @@ typedef struct {
     monitor_queue_t queue[2];
     h_batch_t batch;
     uint32_t stop_epoch;
+    uint32_t retry_keys[128];
+    int64_t retry_until[128];
+    unsigned retry_count;
+    bool compensating;
     unsigned capacity, ap_slots, ble_slots, snapshot_index, allocated;
-    int64_t snapshot_at, deadline, last[STORAGE_TYPES];
+    int64_t stop_at, retry_at, snapshot_at, deadline, last[STORAGE_TYPES];
     uint64_t serial, flush_to;
     bool stop_sent, draining, flushing, stop_requested;
     history_record_t incoming, trial;

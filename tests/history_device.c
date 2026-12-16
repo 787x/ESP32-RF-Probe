@@ -98,6 +98,68 @@ void history_test(void)
         CHECK(history_next(&cache, &ram, r, &gap) == H_STALE);
         printf("PR3 privacy purge PASS purged=%lu\n", h.purged - purged);
         CHECK(!probe_restore());
+        CHECK(!probe_preset(STATS_ONLY, c));
+        c->privacy.address = 2;
+        CHECK(!probe_save(c) && !probe_load() && !history_status(&h));
+        generated = h.generated;
+        written = h.written;
+        commits = h.flushed;
+        CHECK(!monitor_start(MON_ALL));
+        vTaskDelay(pdMS_TO_TICKS(250000));
+        CHECK(!monitor_stop());
+        vTaskDelay(pdMS_TO_TICKS(500));
+        CHECK(!history_flush() && !history_status(&h) && h.flushed > commits);
+        printf("PR3 STATS_ONLY seconds=250 commits=%lu generated=%llu written=%llu\n",
+               h.flushed - commits, h.generated - generated, h.written - written);
+        CHECK(!probe_preset(STORAGE_BALANCED, c));
+        c->privacy.address = 2;
+        c->privacy.name = c->privacy.ssid = c->privacy.manufacturer = c->privacy.service = 0;
+        c->storage.snapshot_s = 5;
+        strcpy(c->storage.rule[OBS_AP], "2,1,3,0,0,0,0");
+        strcpy(c->storage.rule[OBS_BLE], "2,1,2,0,0,0,0");
+        CHECK(!probe_save(c) && !monitor_start(MON_ALL));
+        base = h.high_id;
+        vTaskDelay(pdMS_TO_TICKS(65000));
+        CHECK(!monitor_stop());
+        vTaskDelay(pdMS_TO_TICKS(500));
+        CHECK(!history_flush());
+        f = (history_filter_t){.from = base + 1, .types = (1u << OBS_AP) | (1u << OBS_BLE)};
+        cur = (history_cursor_t){0};
+        unsigned ap = 0, ble = 0;
+        for (;;) {
+            rc = history_next(&f, &cur, r, &gap);
+            if (rc == H_END) break;
+            CHECK(rc != H_ERROR && rc != H_STALE);
+            if (rc != H_RECORD || !history_snapshot(r)) continue;
+            CHECK(history_source_valid(r) && r->event.meta.session && r->event.meta.revision &&
+                  !r->event.window_id && !r->event.capture_id &&
+                  r->snapshot_us >= r->event.meta.timestamp_us);
+            if (r->event.meta.type == OBS_AP) {
+                CHECK(r->event.channel);
+                ap++;
+            } else {
+                CHECK(r->event.meta.timestamp_us == r->event.ble.last_us &&
+                      (!history_rssi_valid(r) || (r->event.rssi >= r->event.ble.min &&
+                       r->event.rssi <= r->event.ble.max)));
+                ble++;
+            }
+        }
+        printf("PR3 snapshots ap=%u ble=%u\n", ap, ble);
+        CHECK(!probe_preset(RAM_ONLY, c));
+        c->storage.records = 8;
+        c->storage.ram_full = 4;
+        c->scheduler.stats_s = 2;
+        c->privacy.address = 2;
+        CHECK(!probe_save(c) && !monitor_start(MON_ALL));
+        for (int i = 0; i < 50; ++i) {
+            vTaskDelay(pdMS_TO_TICKS(500));
+            CHECK(!history_status(&h));
+            if (h.stop_state == H_STOP_DONE) break;
+        }
+        CHECK(!probe_info(&info) && !info.running.scanning && h.stop_state == H_STOP_DONE &&
+              h.stop_ticket && !h.stop_result);
+        printf("PR3 STOP PASS ticket=%lu attempts=%lu\n", h.stop_ticket, h.stop_attempts);
+        CHECK(!probe_restore());
         printf("PR3 DONE\n");
         return;
     }
@@ -209,6 +271,11 @@ void history_test(void)
     c->storage.enabled = 0;
     strcpy(c->system.name, "PR3-reboot");
     CHECK(!probe_save(c) && !history_status(&h) && !h.pending);
+    CHECK(h.control_program + h.data_program == h.written &&
+          (h.control_erases + h.data_erases) * 4096ULL == h.erased);
+    printf("PR3 wear control=%llu data=%llu retirement=%llu rotation=%llu erases=%lu/%lu\n",
+           h.control_program, h.data_program, h.retirement_program, h.rotation_program,
+           h.control_erases, h.data_erases);
     printf("PR3 SOAK PASS high=%llu\n", h.high_id);
     vTaskDelay(pdMS_TO_TICKS(500));
     esp_restart();

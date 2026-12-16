@@ -1,4 +1,4 @@
-#include "history_cache.h"
+#include "history_stop.h"
 #include <string.h>
 #define ST s->status
 #define CFG s->config
@@ -67,8 +67,8 @@ static bool cache(h_store_t *s, h_cache_t *c, history_record_t *r)
             h_loss(&ST.cache_loss[t], 1);
             if (CFG.ram_full >= 3) {
                 ST.stopped = true;
-                c->stop_requested = CFG.ram_full == 4;
-                c->stop_epoch = s->plan;
+                if (CFG.ram_full == 4)
+                    h_stop_request(s, c);
             }
             return false;
         }
@@ -221,22 +221,41 @@ void h_consume(h_store_t *s, h_cache_t *c, bool snapshot)
     s->boot = e->meta.boot_id;
     r->reader = snapshot ? 0 : c->sub[t < OBS_STATS];
     r->windows = t == OBS_STATS || t == OBS_CHANNEL;
-    r->first_window = e->window_id;
+    r->first_window = snapshot ? s->now : e->window_id;
     r->first_sequence = e->sequence;
     h_source(r);
     track(s, c, e);
     r->storage_missing = losses(s, t);
     unsigned key = 0, value = 0;
     history_rule_t rule = s->rules[t];
+    bool device = t == OBS_AP || t == OBS_BLE;
+    bool different = !CFG.changes || !device || changed(c, e, &key, &value);
+    unsigned slot = key % 128;
+    if (snapshot && c->compensating &&
+        (!key || c->retry_keys[slot] != key || !CFG.changes))
+        return;
+    if (key && c->retry_keys[slot] == key) {
+        c->retry_keys[slot] = 0;
+        c->retry_count--;
+    }
     if (!rule.dest ||
         (r->protocol && CFG.protocols && !(CFG.protocols & (1u << (r->protocol - 1)))) ||
         (r->band && CFG.bands && !(CFG.bands & (r->band == 5 ? 2 : 1))) ||
         (CFG.channel && t != OBS_STATS && t != OBS_STATE && CFG.channel != e->channel) ||
-        (CFG.changes && (t == OBS_AP || t == OBS_BLE) && !changed(c, e, &key, &value) &&
-         !snapshot) ||
-        (!snapshot && rule.hz &&
+        (!different && (!snapshot || c->compensating))) {
+        h_loss(&ST.filtered[t], 1);
+        return;
+    }
+    if (key && different) {
+        if (!c->retry_keys[slot])
+            c->retry_count++;
+        c->retry_keys[slot] = key;
+        if (!snapshot || !c->compensating)
+            c->retry_until[slot] = s->now + 60000000;
+    }
+    if (rule.hz &&
          !(t == OBS_STATE && (e->state.error || e->state.phase == MON_FAULT)) && c->last[t] &&
-         e->meta.timestamp_us - c->last[t] < 1000000LL / rule.hz)) {
+         (snapshot ? s->now : e->meta.timestamp_us) - c->last[t] < 1000000LL / rule.hz) {
         h_loss(&ST.filtered[t], 1);
         return;
     }
@@ -279,6 +298,10 @@ void h_consume(h_store_t *s, h_cache_t *c, bool snapshot)
     if (cache(s, c, r)) {
         c->last[t] = snapshot ? s->now : e->meta.timestamp_us;
         if (key) {
+            if (c->retry_keys[slot] == key) {
+                c->retry_keys[slot] = 0;
+                c->retry_count--;
+            }
             c->changes[key % 128].key = key;
             c->changes[key % 128].value = value;
         }
@@ -319,10 +342,8 @@ bool h_drain(h_store_t *s, h_cache_t *c, unsigned budget, bool force)
         if (!h_append(s, &c->trial)) {
             if (ST.error == ESP_ERR_NOT_FINISHED && (!force || c->flushing))
                 break;
-            if (ST.full && CFG.overflow == 3 && !c->stop_sent && !c->stop_requested) {
-                c->stop_epoch = s->plan;
-                c->stop_requested = true;
-            }
+            if (ST.full && CFG.overflow == 3)
+                h_stop_request(s, c);
             if (force || ST.stopped || ST.write_limited || ST.state == H_IO ||
                 ST.state == H_CORRUPT)
                 return false; // Caller still owns a retryable pending item.
