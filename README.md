@@ -94,6 +94,8 @@ system.timezone=CST-8
 
 ## PR3 离线使用
 
+需要更长保留时间时，可选 `STATS_ONLY`。默认以 120 秒合并兼容统计窗口，保留状态和损失，不保存逐设备声明。只复制预设的 storage 组即可保留现有采集设置。实机短测约 167 B/s，同板 LONG_TERM 约 715 B/s，实际保留时间随负载变化。接入同步前检查 `history_status.index_state` 是否为 `H_INDEX_COMPLETE`，遇到 H_ERROR 保留原游标并暂停 ACK。快照有效性、38 列 CSV、停止重试和分区写擦指标见 [PR3 架构](docs/PR3_ARCHITECTURE.md)。
+
 在任务上下文调用 [history.h](components/probe/include/history.h)。已有配置上只更换存储策略可从预设复制 storage 组，保留其他设置。要开机即采集，需同时选择 MONITOR_AUTO 并启用监测协议。以下为新设备完整预设，使用前确认会替换其他配置。
 
 ```c
