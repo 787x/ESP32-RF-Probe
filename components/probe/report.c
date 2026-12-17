@@ -127,15 +127,16 @@ esp_err_t report_validate_primary(const probe_config_t *c) {
     if (c->reporting.push && c->reporting.history && c->reporting.ack_mode && c->target.url[0]) {
         if (strncmp(c->target.url, "https://", 8) && strncmp(c->target.url, "mqtts://", 8))
             return ESP_ERR_NOT_SUPPORTED;
-        if (!io_busy() && targets_state != PLAN_LOADED)
-            targets_ensure_loaded();
-        if (targets_state == PLAN_LOADED) {
-            if (targets[0].types || targets[0].protocol || targets[0].band || targets[0].channel)
-                return ESP_ERR_NOT_SUPPORTED;
-            if (!strncmp(c->target.url, "mqtts://", 8) &&
-                (!targets[0].ack_topic[0] || strpbrk(targets[0].ack_topic, "#+")))
-                return ESP_ERR_NOT_SUPPORTED;
+        if (targets_state != PLAN_LOADED) {
+            if (io_busy())
+                return ESP_ERR_INVALID_STATE;
+            CHECK_RPC(targets_ensure_loaded());
         }
+        if (targets[0].types || targets[0].protocol || targets[0].band || targets[0].channel)
+            return ESP_ERR_NOT_SUPPORTED;
+        if (!strncmp(c->target.url, "mqtts://", 8) &&
+            (!targets[0].ack_topic[0] || strpbrk(targets[0].ack_topic, "#+")))
+            return ESP_ERR_NOT_SUPPORTED;
     }
     return ESP_OK;
 }
@@ -929,6 +930,7 @@ esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
                 return ESP_ERR_NO_MEM;
             }
             NUM(r, "id", i);
+            NUM(r, "primaryManaged", i == 0 ? 1 : 0);
             NUM(r, "enabled", t->enabled);
             STR(r, "name", t->name);
             STR(r, "url", t->url);
@@ -982,6 +984,16 @@ esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
         uint32_t id = 0;
         if (!ITEM(p, "id") || !opt_u32(p, "id", 0, 0, MAX_TARGETS - 1, &id))
             return ESP_ERR_INVALID_ARG;
+        if (id == 0) {
+            // Slot 0 base delivery settings are owned by global config target.* and reporting.*;
+            // reject writes to those fields here so accepted edits are never silently overwritten.
+            static const char *const global_keys[] = {
+                "enabled", "url",   "topic",  "port",   "timeoutMs", "periodS",
+                "retryS",  "batch", "format", "source", "client",    "ackMode"};
+            for (size_t k = 0; k < sizeof(global_keys) / sizeof(global_keys[0]); k++)
+                if (ITEM(p, global_keys[k]))
+                    return ESP_ERR_NOT_SUPPORTED;
+        }
         target_cfg_t next = targets[id];
         if (!next.used) {
             next = (target_cfg_t){.used = true,

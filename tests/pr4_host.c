@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include "monitor.h"
 #include "history.h"
 #include "cJSON.h"
 
@@ -21,12 +22,15 @@ typedef struct {
 enum { MQTT_EVENT_CONNECTED, MQTT_EVENT_ERROR, MQTT_EVENT_DISCONNECTED,
        MQTT_EVENT_SUBSCRIBED, MQTT_EVENT_PUBLISHED, MQTT_EVENT_DATA };
 
-static int revision, write_fault, commit_fault, read_fault, cancel_io;
+static int revision, write_fault, commit_fault, read_fault, cancel_io, host_io_busy;
 static unsigned char blob[4096];
 static size_t size;
 static const char *device="001122334455", *transaction="abcd";
 static void bump_revision(void) {revision++;}
 static bool io_cancel_pending(void) {return cancel_io != 0;}
+static bool io_busy(void) {return host_io_busy != 0;}
+static void sync_primary_target(void) {}
+static probe_config_t *effective;
 static void xQueueSend(void *queue,const void *data,int wait) {memcpy(queue,data,384);}
 static int nvs_open(const char *space,int mode,int *h) {*h=1;return 0;}
 static int nvs_find_key(int h,const char *k,int *t) {return ESP_ERR_NVS_NOT_FOUND;}
@@ -194,8 +198,56 @@ static void ota_streaming(void) {
     assert(!hdr_verified && ota_written_len == 0 && ota_aborts == 1);
     puts("PASS URL OTA streaming header across split chunks, truncation and wrong chip rejection");
 }
+static void primary_preflight(void) {
+    probe_config_t cfg = {0};
+    cfg.reporting.push = 1;
+    cfg.reporting.history = 1;
+    cfg.reporting.ack_mode = 1;
+    strcpy(cfg.target.url, "mqtts://broker.example:8883");
+    // 1. Corrupt/unreadable targets blob must propagate error, NOT return ESP_OK.
+    targets_state = PLAN_UNLOADED;
+    retry_load = 0;
+    read_fault = 95;
+    assert(report_validate_primary(&cfg) == 95);
+    read_fault = 0;
+    // 2. Quarantined targets blob with changed Flash bumps revision during preflight.
+    memset(targets, 0, sizeof targets);
+    targets[0].used = true;
+    strcpy(targets[0].ack_topic, "probe/ack");
+    targets_state = PLAN_LOADED;
+    targets_crc = esp_rom_crc32_le(0, (const uint8_t *)targets, sizeof targets);
+    target_cfg_t mod = targets[0];
+    strcpy(mod.ack_topic, "probe/ack2");
+    commit_fault = 96;
+    assert(save_plan("targets", TARGETS_MAGIC, targets, sizeof targets, 0, &mod, sizeof mod,
+                     &targets_state, &targets_crc) == 96);
+    assert(targets_state == PLAN_QUARANTINED);
+    commit_fault = 0;
+    int rev_before = revision;
+    assert(report_validate_primary(&cfg) == ESP_OK);
+    assert(targets_state == PLAN_LOADED && revision == rev_before + 1);
+    assert(!strcmp(targets[0].ack_topic, "probe/ack2"));
+    // 3. Unrelated config (push=0) does NOT fail even if targets blob is unreadable.
+    cfg.reporting.push = 0;
+    targets_state = PLAN_QUARANTINED;
+    read_fault = 97;
+    assert(report_validate_primary(&cfg) == ESP_OK);
+    read_fault = 0;
+    // 4. Missing ack_topic on mqtts:// is rejected.
+    cfg.reporting.push = 1;
+    targets_state = PLAN_LOADED;
+    targets[0].ack_topic[0] = 0;
+    assert(report_validate_primary(&cfg) == ESP_ERR_NOT_SUPPORTED);
+    // 5. Filtered reliable primary is rejected.
+    strcpy(targets[0].ack_topic, "probe/ack");
+    targets[0].types = 1;
+    assert(report_validate_primary(&cfg) == ESP_ERR_NOT_SUPPORTED);
+    targets[0].types = 0;
+    size = 0;
+    puts("PASS primary target preflight error propagation, quarantined Revision bump and validation");
+}
 int main(void) {
-    plans();fragments();ota_streaming();
+    plans();fragments();ota_streaming();primary_preflight();
     target_cfg_t *t=targets;
     *t=(target_cfg_t){.used=true,.client=1,.source=2,.ack_mode=1,.batch=1,.timeout_ms=500};
     strcpy(t->url,"https://first/");

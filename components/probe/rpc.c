@@ -295,8 +295,12 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
         (inet_addr(c->net.ip) == INADDR_NONE || inet_addr(c->net.mask) == INADDR_NONE ||
          inet_addr(c->net.gateway) == INADDR_NONE || inet_addr(c->net.dns) == INADDR_NONE))
         return ESP_ERR_INVALID_ARG;
-    if (!reload)
+    if (!reload) {
         CHECK_RPC(report_validate_primary(c));
+        // If preflight reloaded a quarantined targets blob and bumped Revision, reject stale rev.
+        if (rev != revision)
+            return ESP_ERR_INVALID_VERSION;
+    }
     if (IS("validate") || IS("validateImport"))
         return probe_validate(c);
     monitor_status_t m;

@@ -1868,7 +1868,7 @@
                   ),
                 ]),
               ) +
-              '<div class="grid"><label>槽位 ID (1-7)<input id="jId" type="number" min="1" max="7" value="1"></label>' +
+              '<div class="grid"><label>槽位 ID (0-7，0仅存扩展重试)<input id="jId" type="number" min="0" max="7" value="1"></label>' +
               '<label>名称<input id="jName" value="job-1"></label>' +
               '<label>触发<select id="jTrig"><option value="0">手动</option><option value="1">周期</option><option value="2">日历</option><option value="3">低空间</option><option value="4">写错</option><option value="5">活跃度</option></select></label>' +
               '<label>动作<select id="jAct"><option value="0">监测</option><option value="1">上报</option></select></label>' +
@@ -1958,6 +1958,7 @@
                 ),
               ]),
             ) +
+              '<p>槽位 0 的地址、主题、周期、格式和归档模式由下方 target.*/reporting.* 管理；此处对槽位 0 仅保存名称、归档确认主题与令牌。</p>' +
               '<div class="grid"><label>目标 ID (0-3)<input id="tId" type="number" min="0" max="3" value="1"></label>' +
               '<label>名称<input id="tName" value="target-1"></label>' +
               '<label>目标 URL<input id="tUrl" placeholder="http://192.168.1.10:9010/"></label>' +
@@ -2435,27 +2436,34 @@
         if (a === "runJob") await rpc("jobs.run", { id: +k });
         if (a === "cancelJob") await rpc("jobs.cancel", { id: +k });
         if (a === "delJob") await rpc("jobs.delete", { id: +k });
-        if (a === "saveJob")
-          await rpc("jobs.set", {
-            id: +$("jId").value,
+        if (a === "saveJob") {
+          let jid = +$("jId").value;
+          let jp = {
+            id: jid,
             name: $("jName").value,
-            enabled: true,
-            trigger: +$("jTrig").value,
-            action: +$("jAct").value,
-            periodS: +$("jPer").value,
-            durationS: +$("jDur").value,
-            mask: +$("jMask").value,
             conflict: +$("jConf").value,
             priority: +$("jPrio").value,
             missPolicy: +$("jMiss").value,
             graceMin: +$("jGrace").value,
             maxRetries: +$("jMaxR").value,
             retryS: +$("jRetS").value,
-          });
+          };
+          if (jid > 0) {
+            Object.assign(jp, {
+              enabled: true,
+              trigger: +$("jTrig").value,
+              action: +$("jAct").value,
+              periodS: +$("jPer").value,
+              durationS: +$("jDur").value,
+              mask: +$("jMask").value,
+            });
+          }
+          await rpc("jobs.set", jp);
+        }
         jobList = (await rpc("jobs.list")).jobs || [];
         await refresh();
         render();
-        toast("任务已更新");
+        toast(a === "cancelJob" ? "已取消本次运行/重试（重启后不保留，持久禁用请改 enabled）" : "任务已更新");
         return;
       }
       if (a === "reloadTargets" || a === "runTarget" || a === "migrateTarget" || a === "delTarget" || a === "saveTarget") {
@@ -2466,19 +2474,27 @@
         }
         if (a === "delTarget") await rpc("targets.delete", { id: +k });
         if (a === "saveTarget") {
+          let tid = +$("tId").value;
           let tp = {
-            id: +$("tId").value,
+            id: tid,
             name: $("tName").value,
-            enabled: $("tEnabled").checked,
-            format: +$("tFmt").value, ackMode: +$("tAck").value,
-            topic: $("tTopic").value, ackTopic: $("tReply").value,
-            timeoutMs: +$("tTimeout").value, batch: +$("tBatch").value,
-            retryS: +$("tRetry").value,
-            url: $("tUrl").value,
-            source: +$("tSrc").value,
-            client: +$("tCli").value,
-            periodS: +$("tPer").value,
+            ackTopic: $("tReply").value,
           };
+          if (tid > 0) {
+            Object.assign(tp, {
+              enabled: $("tEnabled").checked,
+              format: +$("tFmt").value,
+              ackMode: +$("tAck").value,
+              topic: $("tTopic").value,
+              timeoutMs: +$("tTimeout").value,
+              batch: +$("tBatch").value,
+              retryS: +$("tRetry").value,
+              url: $("tUrl").value,
+              source: +$("tSrc").value,
+              client: +$("tCli").value,
+              periodS: +$("tPer").value,
+            });
+          }
           if ($("tTok").value) tp.token = $("tTok").value;
           await rpc("targets.set", tp);
         }
