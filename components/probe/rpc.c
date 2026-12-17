@@ -6,21 +6,69 @@
 
 void live_reset(void);
 uint32_t submitted_ticket(void);
-esp_err_t finish_command(esp_err_t err, bool apply) {
+
+esp_err_t finish_command(esp_err_t err, bool apply, uint32_t *out_ticket) {
+    if (out_ticket)
+        *out_ticket = 0;
     if (err != ESP_ERR_NOT_FINISHED)
         return err;
     uint32_t ticket = apply ? probe_apply_ticket() : submitted_ticket();
     if (!ticket)
         return ESP_ERR_INVALID_STATE;
+    if (out_ticket)
+        *out_ticket = ticket;
+    uint32_t budget = effective ? effective->scheduler.command_ms : 4000;
+    if (budget < 1000)
+        budget = 1000;
+    if (budget > 8000)
+        budget = 8000;
+    int64_t deadline = NOW + budget;
     for (;;) {
         monitor_command_t c;
         CHECK_RPC(monitor_command(ticket, &c));
         if (c.state == CMD_FINISHED || c.state == CMD_CANCELLED)
             return c.result;
+        if (NOW >= deadline)
+            return ESP_ERR_NOT_FINISHED;
         vTaskDelay(1);
     }
 }
+
+static bool needs_restart(const probe_config_t *c) {
+    if (!c || !startup)
+        return false;
+    return memcmp(&c->net, &startup->net, sizeof c->net) != 0 ||
+           memcmp(&c->transport, &startup->transport, sizeof c->transport) != 0 ||
+           memcmp(&c->limits, &startup->limits, sizeof c->limits) != 0 ||
+           c->reporting.summary != startup->reporting.summary ||
+           memcmp(&c->clock, &startup->clock, sizeof c->clock) != 0 ||
+           memcmp(&c->system, &startup->system, sizeof c->system) != 0;
+}
+
+static void sync_effective_from_manager(void) {
+    if (!effective || probe_config_state() != CONFIG_READY)
+        return;
+    probe_save_phase_t ph = probe_save_phase();
+    if (ph == SAVE_APPLYING || ph == SAVE_WRITING)
+        return;
+    probe_config_t *cur = EXT(sizeof(*cur));
+    if (!cur)
+        return;
+    if (probe_get(cur) == ESP_OK) {
+        if (memcmp(&cur->privacy, &effective->privacy, sizeof cur->privacy)) {
+            live_reset();
+            link_purge();
+        }
+        if (memcmp(&cur->job, &effective->job, sizeof cur->job))
+            jobs_changed();
+        *effective = *cur;
+        degraded_config = false;
+    }
+    free(cur);
+}
+
 static esp_err_t status(cJSON *o) {
+    sync_effective_from_manager();
     probe_info_t i;
     CHECK_RPC(probe_info(&i));
     NUM(o, "reset", i.reset);
@@ -29,11 +77,18 @@ static esp_err_t status(cJSON *o) {
     NUM(o, "schema", i.schema);
     NUM(o, "bootMode", i.mode);
     NUM(o, "state", i.state);
+    NUM(o, "configState", i.config_state);
+    NUM(o, "configError", i.config_error);
+    NUM(o, "degradedConfig", degraded_config);
+    NUM(o, "credentialReady", credential_ready);
+    NUM(o, "pendingRestart", needs_restart(effective));
     BIG(o, "uptime", i.uptime_us);
     NUM(o, "internal", i.internal_free);
     NUM(o, "minInternal", i.internal_min);
+    NUM(o, "internalLargest", i.internal_largest);
     NUM(o, "psram", i.external_free);
     NUM(o, "minPsram", i.external_min);
+    NUM(o, "psramLargest", i.external_largest);
     NUM(o, "rpcStack", uxTaskGetStackHighWaterMark(NULL));
     NUM(o, "radioStack", i.monitor.radio_stack);
     NUM(o, "parserStack", i.monitor.parser_stack);
@@ -54,9 +109,14 @@ static esp_err_t status(cJSON *o) {
     NUM(o, "saveError", persistence.save_error);
     NUM(o, "rollbackError", persistence.rollback_error);
     cJSON *a = cJSON_AddArrayToObject(o, "radio");
+    if (!a)
+        return ESP_ERR_NO_MEM;
     for (int k = 1; k < RF_COUNT; k++) {
         cJSON *r = cJSON_CreateObject();
-        cJSON_AddItemToArray(a, r);
+        if (!r || !cJSON_AddItemToArray(a, r)) {
+            cJSON_Delete(r);
+            return ESP_ERR_NO_MEM;
+        }
         NUM(r, "rounds", i.monitor.radio[k].rounds);
         NUM(r, "protocol", k);
         BIG(r, "listen", i.monitor.radio[k].actual_us);
@@ -102,23 +162,28 @@ static esp_err_t status(cJSON *o) {
     BIG(o, "utc", time(NULL));
     link_info(o);
     network_info(o);
-    extern void delivery_info(cJSON *);
     delivery_info(o);
     jobs_info(o);
     ota_info(o);
     return ESP_OK;
 }
+
 static esp_err_t schema(cJSON *p, cJSON *o) {
-    unsigned start = number(p, "offset", 0);
-    if (start >= probe_schema_count())
+    uint32_t start = 0;
+    if (!opt_u32(p, "offset", 0, 0, probe_schema_count() ? probe_schema_count() - 1 : 0, &start))
         return ESP_ERR_INVALID_ARG;
     cJSON *a = cJSON_AddArrayToObject(o, "fields");
+    if (!a)
+        return ESP_ERR_NO_MEM;
     NUM(o, "count", probe_schema_count());
-    for (int i = start; i < start + 24 && i < probe_schema_count(); i++) {
+    for (size_t i = start; i < start + 24 && i < probe_schema_count(); i++) {
         probe_field_t f;
         CHECK_RPC(probe_schema_field(i, &f));
         cJSON *r = cJSON_CreateObject();
-        cJSON_AddItemToArray(a, r);
+        if (!r || !cJSON_AddItemToArray(a, r)) {
+            cJSON_Delete(r);
+            return ESP_ERR_NO_MEM;
+        }
         STR(r, "key", f.name);
         NUM(r, "type", f.type);
         NUM(r, "min", f.min);
@@ -138,17 +203,35 @@ static esp_err_t schema(cJSON *p, cJSON *o) {
     }
     return ESP_OK;
 }
+
 static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, char *buf) {
+    sync_effective_from_manager();
     *c = *effective;
     if (IS("config")) {
-        CHECK_RPC(probe_export(buf, PROBE_TEXT_MAX));
-        STR(o, "text", buf);
+        if (probe_config_state() == CONFIG_READY) {
+            CHECK_RPC(probe_export(buf, PROBE_TEXT_MAX));
+        } else {
+            probe_config_t redacted = *effective;
+            redacted.net.key[0] = redacted.net.key2[0] = redacted.net.apkey[0] = 0;
+            CHECK_RPC(probe_encode(&redacted, buf, PROBE_TEXT_MAX));
+        }
+        if (!STR(o, "text", buf))
+            return ESP_ERR_NO_MEM;
+        NUM(o, "pendingRestart", needs_restart(effective));
+        NUM(o, "startupMode", startup ? startup->system.mode : 0);
+        NUM(o, "startupNetMode", startup ? startup->net.mode : 0);
+        NUM(o, "startupPolicy", startup ? startup->net.policy : 0);
+        NUM(o, "startupWifiPort", startup ? startup->transport.wifi_port : 80);
         return ESP_OK;
     }
     if (IS("preset")) {
-        CHECK_RPC(probe_preset(number(p, "preset", 99), c));
+        uint32_t preset_id = 99;
+        if (!opt_u32(p, "preset", 99, 0, STATS_ONLY, &preset_id))
+            return ESP_ERR_INVALID_ARG;
+        CHECK_RPC(probe_preset((probe_preset_t)preset_id, c));
         CHECK_RPC(probe_encode(c, buf, PROBE_TEXT_MAX));
-        STR(o, "text", buf);
+        if (!STR(o, "text", buf))
+            return ESP_ERR_NO_MEM;
         return ESP_OK;
     }
     if (IS("plan")) {
@@ -159,20 +242,35 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
         NUM(o, "risk", m.cycle_risk);
         return ESP_OK;
     }
-    if (number(p, "rev", 0) != revision)
+    uint32_t rev = 0;
+    if (!opt_u32(p, "rev", 0, 1, UINT32_MAX, &rev) || rev != revision)
         return ESP_ERR_INVALID_VERSION;
     if (updating || pending_verification() || upgrade_selected())
         return ESP_ERR_INVALID_STATE;
     bool reload = IS("reload");
+    bool keep_secrets = false;
+    if (!opt_bool(p, "keepSecrets", false, &keep_secrets))
+        return ESP_ERR_INVALID_ARG;
+    const char *text = NULL;
     if (IS("defaults")) {
         *c = probe_defaults();
         c->beacon_test = effective->beacon_test;
-    } else if (IS("import") || IS("validateImport"))
-        CHECK_RPC(probe_decode(str(p, "text"), c));
-    else if (!reload) {
-        if (!*str(p, "text"))
+    } else if (IS("import") || IS("validateImport")) {
+        if (!opt_str(p, "text", "", &text) || !*text)
             return ESP_ERR_INVALID_ARG;
-        CHECK_RPC(probe_patch(str(p, "text"), c));
+        CHECK_RPC(probe_decode(text, c));
+        if (keep_secrets) {
+            if (!c->net.key[0])
+                strcpy(c->net.key, effective->net.key);
+            if (!c->net.key2[0])
+                strcpy(c->net.key2, effective->net.key2);
+            if (!c->net.apkey[0])
+                strcpy(c->net.apkey, effective->net.apkey);
+        }
+    } else if (!reload) {
+        if (!opt_str(p, "text", "", &text) || !*text)
+            return ESP_ERR_INVALID_ARG;
+        CHECK_RPC(probe_patch(text, c));
     }
     if (*c->net.ip &&
         (inet_addr(c->net.ip) == INADDR_NONE || inet_addr(c->net.mask) == INADDR_NONE ||
@@ -186,7 +284,18 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
         (reload || memcmp(&c->region, &effective->region,
                           offsetof(probe_config_t, reporting) - offsetof(probe_config_t, region))))
         return ESP_ERR_INVALID_STATE;
-    CHECK_RPC(finish_command(reload ? probe_load() : probe_save(c), true));
+
+    uint32_t ticket = 0;
+    esp_err_t save_err = finish_command(reload ? probe_load() : probe_save(c), true, &ticket);
+    NUM(o, "phase", probe_save_phase());
+    NUM(o, "ticket", ticket ? ticket : probe_apply_ticket());
+    if (save_err == ESP_ERR_NOT_FINISHED)
+        return ESP_ERR_NOT_FINISHED;
+    if (save_err) {
+        if (probe_config_state() == CONFIG_READY && probe_get(c) == ESP_OK)
+            *effective = *c;
+        return save_err;
+    }
     CHECK_RPC(probe_get(c));
     if (memcmp(&c->privacy, &effective->privacy, sizeof c->privacy)) {
         live_reset();
@@ -195,23 +304,23 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
     if (memcmp(&c->job, &effective->job, sizeof c->job))
         jobs_changed();
     *effective = *c;
+    degraded_config = false;
     revision++;
     if (!revision)
         revision++;
-    NUM(o, "phase", probe_save_phase());
-    NUM(o, "ticket", probe_apply_ticket());
-    NUM(o, "restart",
-        memcmp(&c->net, &startup->net, sizeof c->net) != 0 ||
-            memcmp(&c->transport, &startup->transport, sizeof c->transport) != 0 ||
-            memcmp(&c->limits, &startup->limits, sizeof c->limits) != 0 ||
-            c->reporting.summary != startup->reporting.summary ||
-            memcmp(&c->clock, &startup->clock, sizeof c->clock) != 0 ||
-            memcmp(&c->system, &startup->system, sizeof c->system) != 0);
+    NUM(o, "restart", needs_restart(c));
     return ESP_OK;
 }
+
+bool rpc_is_io_cmd(const char *cmd) {
+    return !strcmp(cmd, "ota.url") || !strcmp(cmd, "report") || !strcmp(cmd, "survey") ||
+           !strcmp(cmd, "net.test");
+}
+
 static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
     if (IS("key.rotate") && usb) {
-        if (strcmp(str(p, "confirm"), "ROTATE"))
+        const char *confirm = NULL;
+        if (!opt_str(p, "confirm", "", &confirm) || strcmp(confirm, "ROTATE"))
             return ESP_ERR_INVALID_ARG;
         extern esp_err_t rotate_key(void);
         CHECK_RPC(rotate_key());
@@ -221,23 +330,51 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
     if (IS("bonds.clear") && usb)
         return clear_bonds();
     if (IS("table"))
-        return table_read(p, o);
+        return (!usb && effective && !effective->reporting.pull) ? ESP_ERR_NOT_SUPPORTED
+                                                                 : table_read(p, o);
     if (IS("status"))
         return status(o);
+    if (IS("task")) {
+        uint32_t ticket = 0;
+        if (ITEM(p, "ticket")) {
+            if (!opt_u32(p, "ticket", 0, 1, UINT32_MAX, &ticket))
+                return ESP_ERR_INVALID_ARG;
+            monitor_command_t c;
+            CHECK_RPC(monitor_command(ticket, &c));
+            NUM(o, "ticket", c.id);
+            NUM(o, "commandState", c.state);
+            NUM(o, "result", c.result);
+            BIG(o, "submitted", c.submitted_us);
+            BIG(o, "finished", c.finished_us);
+            return ESP_OK;
+        }
+        link_tasks_info(o);
+        return ESP_OK;
+    }
     if (IS("key") && usb) {
+        if (!credential_ready)
+            return ESP_ERR_INVALID_STATE;
         STR(o, "key", access_key);
         return ESP_OK;
     }
     if (IS("cap")) {
         STR(o, "commands",
-            "status cap schema config patch import validate validateImport reload "
-            "defaults preset plan start pause resume stop cancel survey table live "
+            "status cap schema task config patch import validate validateImport reload "
+            "defaults preset plan start pause resume stop cancel survey net.test table live "
             "history flush format ack protect unprotect preview clear time report "
+            "targets.list targets.set targets.delete jobs.list jobs.set jobs.delete jobs.run "
             "ota.begin ota.write ota.end ota.cancel ota.url reboot");
         NUM(o, "input", INPUT);
         NUM(o, "output", OUTPUT);
+#ifdef CONFIG_ESP_HTTPS_SERVER_ENABLE
+        NUM(o, "https", 1);
+#else
         NUM(o, "https", 0);
+#endif
+        NUM(o, "mdns", 0);
         NUM(o, "beacon", 0);
+        NUM(o, "maxTargets", 4);
+        NUM(o, "maxJobs", 8);
         for (int k = 0; k <= FEATURE_RAW_FRAMES; k++) {
             char name[12];
             snprintf(name, sizeof name, "cap%d", k);
@@ -257,35 +394,47 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
         return e;
     }
     if (IS("time")) {
-        uint64_t t;
-        if (!decimal(str(p, "utc"), &t) || t < 1704067200 || t > 4102444800ULL)
+        uint64_t t = 0;
+        if (!ITEM(p, "utc") || !opt_u64(p, "utc", 0, &t) || t < 1704067200 || t > 4102444800ULL)
             return ESP_ERR_INVALID_ARG;
-        if (settimeofday(&(struct timeval){.tv_sec = t}, NULL))
+        if (settimeofday(&(struct timeval){.tv_sec = (time_t)t}, NULL))
             return ESP_FAIL;
         clock_mark(false);
         return ESP_OK;
     }
     if (IS("live"))
-        return live_read(p, o);
+        return (!usb && effective && !effective->reporting.pull) ? ESP_ERR_NOT_SUPPORTED
+                                                                 : live_read(p, o);
     if (IS("survey"))
         return survey_scan(p, o);
+    if (IS("net.test"))
+        return net_test(p, o);
     if (!strncmp(cmd, "ota.", 4))
         return ota_command(cmd, p, o);
+    if (!strncmp(cmd, "targets.", 8))
+        return report_command(cmd, p, o);
+    if (!strncmp(cmd, "jobs.", 5))
+        return jobs_command(cmd, p, o);
     if (updating && !IS("history"))
         return ESP_ERR_INVALID_STATE;
     if (IS("reboot")) {
         monitor_status_t m;
         monitor_status(&m);
-        if (m.phase != MON_IDLE)
-            CHECK_RPC(finish_command(monitor_stop(), false));
+        if (m.phase != MON_IDLE) {
+            uint32_t ticket = 0;
+            CHECK_RPC(finish_command(monitor_stop(), false, &ticket));
+        }
         CHECK_RPC(history_flush());
         restart_at = NOW + 2500;
         return ESP_OK;
     }
     if (IS("start") || IS("stop") || IS("pause") || IS("resume") || IS("report") || IS("cancel"))
         return jobs_command(cmd, p, o);
+    if (IS("history") && !usb && effective && !effective->reporting.pull)
+        return ESP_ERR_NOT_SUPPORTED;
     return history_rpc(cmd, p, o);
 }
+
 void rpc_run(char *input, char *out, bool usb) {
     cJSON *o = cJSON_CreateObject(), *p = NULL;
     int depth = 0;
@@ -308,6 +457,8 @@ void rpc_run(char *input, char *out, bool usb) {
         if (*s == '}' || *s == ']')
             depth--;
     }
+    if (quoted || depth != 0)
+        goto invalid;
     p = cJSON_ParseWithOpts(input, NULL, true);
     if (!cJSON_IsObject(p) || !o)
         goto invalid;
@@ -316,14 +467,17 @@ void rpc_run(char *input, char *out, bool usb) {
         if (ITEM(p, v->string) != v)
             goto invalid;
     }
-    if (!*str(p, "cmd"))
+    const char *cmd = NULL;
+    if (!opt_str(p, "cmd", "", &cmd) || !*cmd)
         goto invalid;
-    esp_err_t e = restart_at ? ESP_ERR_INVALID_STATE : dispatch(str(p, "cmd"), p, o, usb);
-    NUM(o, "error", e);
-    STR(o, "message", esp_err_to_name(e));
-    NUM(o, "rev", revision);
+    esp_err_t e = restart_at ? ESP_ERR_INVALID_STATE : dispatch(cmd, p, o, usb);
+    if (!NUM(o, "error", e) || !STR(o, "message", esp_err_to_name(e)) || !NUM(o, "rev", revision))
+        goto oom;
     if (cJSON_PrintPreallocated(o, out, OUTPUT - 128, false))
         goto end;
+oom:
+    strcpy(out, "{\"error\":257,\"message\":\"ESP_ERR_NO_MEM\"}");
+    goto end;
 invalid:
     strcpy(out, "{\"error\":258,\"message\":\"invalid request or response capacity\"}");
 end:

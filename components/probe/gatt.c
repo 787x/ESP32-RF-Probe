@@ -16,9 +16,10 @@ static bool notify, configured, authorized;
 static char *rx, *tx;
 static unsigned used, offset, remain;
 static int64_t deadline;
-static atomic_uint lost,denied,sent,received,notify_errors;
+static atomic_uint lost,denied,sent,received,notify_errors,bytes_rx,bytes_tx;
 void gatt_info(cJSON *o){
  NUM(o,"attDenied",denied);NUM(o,"attSent",sent);NUM(o,"attReceived",received);NUM(o,"attErrors",notify_errors);
+ NUM(o,"attBytesRx",bytes_rx);NUM(o,"attBytesTx",bytes_tx);
  if(lock&&xSemaphoreTake(lock,0)){
  NUM(o,"attNotify",notify);NUM(o,"attUsed",used);NUM(o,"attRemain",remain);NUM(o,"attEpoch",epoch);
  xSemaphoreGive(lock);}
@@ -66,6 +67,7 @@ static int access_cb(uint16_t c, uint16_t a, struct ble_gatt_access_ctxt *ctxt, 
             used = 0;
         }
         used += len;
+        bytes_rx += len;
         deadline = NOW + 10000;
         if (memchr(rx, 0, used) || memchr(rx, '\n', used - 1)) {
             rc = BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
@@ -223,12 +225,16 @@ void gatt_tick(void) {
     if(!xSemaphoreTake(lock,0))return;
     if (epoch==generation&&remain && notify) {
         if (mtu >= 23) {
-            unsigned n = MIN(startup->limits.mtu, MIN(remain, mtu - 3));
+            unsigned ble_chunk = effective && effective->transport.ble_chunk >= 20
+                                     ? effective->transport.ble_chunk
+                                     : 20;
+            unsigned cap = MIN(startup->limits.mtu, ble_chunk);
+            unsigned n = MIN(cap, MIN(remain, mtu - 3));
             struct os_mbuf *om = ble_hs_mbuf_from_flat(tx + offset, n);
             xSemaphoreGive(lock);
             int rc=om?ble_gatts_notify_custom(peer,handle,om):BLE_HS_ENOMEM;
             xSemaphoreTake(lock,portMAX_DELAY);
-            if(rc)notify_errors++;else sent++;
+            if(rc)notify_errors++;else { sent++; bytes_tx += n; }
             if (!rc&&generation==epoch) {
                 offset += n;
                 remain -= n;

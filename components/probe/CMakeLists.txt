@@ -8,7 +8,7 @@ idf_component_register(
     LDFRAGMENTS "release.lf"
     INCLUDE_DIRS "include"
     REQUIRES nvs_flash esp_psram spi_flash esp_timer esp_app_format esp_partition
-    PRIV_REQUIRES efuse mbedtls esp_wifi esp_event esp_netif bt ieee802154 json esp_driver_usb_serial_jtag esp_http_server app_update esp_http_client mqtt esp_https_ota)
+    PRIV_REQUIRES efuse mbedtls esp_wifi esp_event esp_netif bt ieee802154 json esp_driver_usb_serial_jtag esp_http_server esp_https_server app_update esp_http_client mqtt esp_https_ota)
 if(PROBE_FORCE_ROLLBACK AND PROBE_MANAGEMENT_TEST)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PROBE_FORCE_ROLLBACK)
 endif()

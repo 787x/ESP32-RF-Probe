@@ -126,9 +126,9 @@ static const field_t fields[] = {
     OPT(storage.compensate), SEC(storage.retry_s,1,3600), SEC(storage.retry_ttl_s,1,86400),
 #undef FIELD_VERSION
 #define FIELD_VERSION 1
-    OPT(reporting.push), FLAG(reporting.pull), SEC(reporting.period_s,1,86400),
-    ENUM(reporting.format,2,true), FLAG(transport.usb), OPT(transport.ble), OPT(transport.wifi),
-    MEASURE(transport.usb_chunk,64,4096,"bytes"), MEASURE(transport.ble_chunk,1,512,"bytes"),
+    OPT(reporting.push), OPT(reporting.pull), SEC(reporting.period_s,1,86400),
+    ENUM(reporting.format,3,false), FLAG(transport.usb), OPT(transport.ble), OPT(transport.wifi),
+    NUMBER(transport.usb_chunk,64,4096,false,FIELD_UINT,"bytes"), NUMBER(transport.ble_chunk,20,512,false,FIELD_UINT,"bytes"),
     NUM(transport.wifi_port,1,65535,false), FLAG(beacon_test.enabled),
     NUMBER(beacon_test.auto_start,0,1,false,FIELD_BOOL,NULL), NUMBER(beacon_test.rf_gate,0,1,false,FIELD_BOOL,NULL),
     NUM(beacon_test.count,0,PROBE_PROFILES,false),
@@ -153,14 +153,19 @@ static const field_t fields[] = {
     NUM(limits.clients,1,5,false),SEC(limits.idle_s,1,10),
     NUMBER(limits.internal_kib,8,128,false,FIELD_UINT,"KiB"),NUMBER(limits.external_kib,64,4096,false,FIELD_UINT,"KiB"),
     NUM(limits.live,16,512,false), NUM(limits.queue,1,8,false),
-    NUMBER(limits.mtu,20,512,false,FIELD_UINT,"bytes")
+    NUMBER(limits.mtu,20,512,false,FIELD_UINT,"bytes"),
+#undef FIELD_VERSION
+#define FIELD_VERSION 9
+    ENUM(net.recovery,2,false), OPT(net.https), SEC(net.connect_s,5,120),
+    ENUM(reporting.usb_mode,2,false), ENUM(reporting.ble_mode,2,false), ENUM(reporting.ack_mode,1,false),
+    NUM(limits.survey,8,128,false)
 };
 #define COUNT (sizeof(fields)/sizeof(fields[0]))
 
 static const probe_config_t defaults = {
     .version = PROBE_SCHEMA,
     .net={.channel=6,.policy=1,.retry_s=10,.attempts=4,.scan_ms=120,.window_s=60,.offline_s=120,
-          .adv_ms=250,.ap="RF-Probe",.host="rf-probe"},
+          .adv_ms=250,.recovery=0,.https=0,.connect_s=15,.ap="RF-Probe",.host="rf-probe"},
     .clock={.sync_s=3600}, .job={.mask=7,.threshold=1,.hold_s=5},
     .target={.timeout_ms=3000,.port=9010,.retry_s=30,.topic="probe/status"},
     .system = {"C5-Probe", "UTC0", NETWORK_STANDBY, 3, 60},
@@ -178,8 +183,8 @@ static const probe_config_t defaults = {
         "0,1,1,0,0,0,0","2,1,3,5,0,0,0","0,1,1,0,0,0,0","2,1,2,5,0,0,0",
         "0,1,1,0,0,0,0","0,1,2,0,0,0,0","2,1,8,0,0,0,0","2,1,8,1,0,0,0",
         "2,1,7,0,0,0,0","2,1,9,0,0,0,0","2,1,9,0,0,0,0","2,1,8,0,0,0,0"}},
-    .limits={.clients=3,.idle_s=2,.internal_kib=14,.external_kib=256,.live=128,.queue=4,.mtu=244},
-    .reporting = {.period_s = 60,.batch=4},
+    .limits={.clients=3,.idle_s=2,.internal_kib=14,.external_kib=256,.live=128,.queue=4,.mtu=244,.survey=64},
+    .reporting = {.pull=1,.period_s = 60,.format=2,.batch=4,.usb_mode=0,.ble_mode=0,.ack_mode=1},
     .transport = {.usb_chunk = 512, .ble_chunk = 20, .wifi_port = 80},
     .beacon_test = {.rf_gate = 1}
 };
@@ -248,14 +253,21 @@ esp_err_t probe_schema_field(size_t index, probe_field_t *out)
     };
     out->apply = f->reserved ? "unavailable" : !strncmp(f->key,"system.",7) ? "boot" :
         !strncmp(f->key,"beacon_test.",12)?"config-only":"stop-drain-replan";
-    if(f->since==8 || !strncmp(f->key,"transport.",10)) out->apply="boot";
-    if(!strncmp(f->key,"reporting.",10)||!strncmp(f->key,"job.",4)||!strncmp(f->key,"target.",7)) out->apply="live";
+    if(!f->reserved && (f->since>=8 || !strncmp(f->key,"transport.",10))) out->apply="boot";
+    if(!f->reserved && (!strncmp(f->key,"reporting.",10)||!strncmp(f->key,"job.",4)||!strncmp(f->key,"target.",7)||!strcmp(f->key,"limits.survey")||!strcmp(f->key,"transport.ble_chunk"))) out->apply="live";
     if(!strcmp(f->key,"net.mode")) out->choices="off|STA|AP|APSTA";
     if(!strcmp(f->key,"net.policy")) out->choices="network-first|scan-first|time-slice|fixed|offline";
+    if(!strcmp(f->key,"net.recovery")) out->choices="retry|ap|offline";
+    if(!strcmp(f->key,"reporting.format")) out->choices="binary|cbor|jsonl|csv";
+    if(!strcmp(f->key,"reporting.usb_mode")||!strcmp(f->key,"reporting.ble_mode")) out->choices="status|summary|stats";
+    if(!strcmp(f->key,"reporting.ack_mode")) out->choices="manual|auto";
     if(!strcmp(f->key,"job.action"))out->choices="monitor|report";
     if(!strcmp(f->key,"reporting.summary")){out->dependency="transport.ble";out->apply="boot";}
     if(!strcmp(f->key,"reporting.history"))out->dependency="HTTP(S) or MQTT(S), unfiltered prefix";
     if(!strcmp(f->key,"net.active")||!strcmp(f->key,"net.scan_ms"))out->apply="live";
+#ifndef CONFIG_ESP_HTTPS_SERVER_ENABLE
+    if(!strcmp(f->key,"net.https")) { out->implemented=out->writable=false; out->apply="unavailable"; }
+#endif
     if(!strcmp(f->key,"job.trigger")) out->choices="off|period|calendar|low-storage|write-errors";
     if(!strcmp(f->key,"wifi_monitor.dfs"))out->dependency="band5 + country + driver confirmation";
     if(!strcmp(f->key,"wifi_monitor.order"))out->dependency="fixed: exactly one channel";
@@ -370,6 +382,9 @@ esp_err_t probe_validate(const probe_config_t *c)
 #ifndef CONFIG_BT_NIMBLE_EXT_SCAN
     if (c->ble_monitor.extended_scan) return ESP_ERR_NOT_SUPPORTED;
 #endif
+#ifndef CONFIG_ESP_HTTPS_SERVER_ENABLE
+    if (c->net.https) return ESP_ERR_NOT_SUPPORTED;
+#endif
     if (!probe_valid_tz(c->system.timezone)) return ESP_ERR_INVALID_ARG;
     if (c->ble_monitor.window_ms > c->ble_monitor.interval_ms ||
         (c->wifi_monitor.enabled && !(c->wifi_monitor.band24 || c->wifi_monitor.band5)) ||
@@ -464,7 +479,11 @@ static esp_err_t decode_into(const char *text, probe_config_t *out, bool patch)
         out->wifi_monitor.csi_raw=1;
 #endif
     }
-    if(out->version>=2 && out->version<=7) out->version=PROBE_SCHEMA;
+    if(out->version<=8){
+        if(!out->reporting.pull) out->reporting.pull=defaults.reporting.pull;
+        if(!out->reporting.format) out->reporting.format=defaults.reporting.format;
+    }
+    if(out->version>=2 && out->version<PROBE_SCHEMA) out->version=PROBE_SCHEMA;
     esp_err_t err = probe_validate(out);
 
     return err;

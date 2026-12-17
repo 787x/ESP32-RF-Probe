@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import ssl
 import time
 import urllib.request
 import zlib
@@ -27,9 +28,10 @@ def unpack(line):
 
 
 class Client:
-    def __init__(self, address):
+    def __init__(self, address, insecure=False):
         self.address = address
         self.key = os.getenv("PROBE_KEY", "-")
+        self.insecure = insecure
         self.ble = self.port = None
 
     async def __aenter__(self):
@@ -103,7 +105,8 @@ class Client:
             return result
         req = urllib.request.Request(self.address.rstrip("/") + "/rpc", data,
                                      {"Content-Type": "application/octet-stream"})
-        with urllib.request.urlopen(req, timeout=10) as response:
+        ctx = ssl._create_unverified_context() if (self.insecure and self.address.startswith("https://")) else None
+        with urllib.request.urlopen(req, timeout=10, context=ctx) as response:
             return json.load(response)
 
     async def call(self, cmd, **params):
@@ -130,26 +133,35 @@ async def main():
     parser.add_argument("params", nargs="?", default="{}", help="JSON object or @file")
     parser.add_argument("--download", type=Path)
     parser.add_argument("--install", type=Path)
+    parser.add_argument("--insecure", action="store_true", help="skip TLS cert verify for local self-signed HTTPS")
     a = parser.parse_args()
     params = json.loads(Path(a.params[1:]).read_text(encoding="utf8") if a.params.startswith("@") else a.params)
-    async with Client(a.address) as c:
+    async with Client(a.address, insecure=a.insecure) as c:
         if a.install:
             image = a.install.read_bytes()
             result = await c.call("ota.begin", size=len(image), sha256=hashlib.sha256(image).hexdigest(), confirm="INSTALL")
+            sess = result.get("otaSession")
             for pos in range(0, len(image), 4096):
                 if result["error"]:
                     break
-                result = await c.call("ota.write", offset=pos, data=base64.b64encode(image[pos:pos+4096]).decode())
+                kw = dict(offset=pos, data=base64.b64encode(image[pos:pos+4096]).decode())
+                if sess:
+                    kw["otaSession"] = sess
+                result = await c.call("ota.write", **kw)
             if not result["error"]:
                 result = await c.call("ota.end")
         elif a.download:
+            st = await c.call("status")
+            dev_gen = st.get("generation", "")
             checkpoint = a.download.with_suffix(a.download.suffix + ".cursor")
             if checkpoint.exists():
                 saved = json.loads(checkpoint.read_text())
                 if saved["filter"] != params:
                     raise ValueError("filter changed")
+                if saved.get("generation") and dev_gen and saved["generation"] != dev_gen:
+                    raise ValueError("device history generation changed")
             else:
-                saved = dict(filter=params, cursor={}, size=0)
+                saved = dict(filter=params, generation=dev_gen, cursor={}, size=0)
             with a.download.open("r+b" if checkpoint.exists() else "xb") as f:
                 if os.fstat(f.fileno()).st_size < saved["size"]:
                     raise ValueError("truncated file")

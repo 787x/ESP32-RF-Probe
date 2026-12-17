@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "esp_err.h"
 
-#define PROBE_SCHEMA 8
+#define PROBE_SCHEMA 9
 typedef enum { SAVE_IDLE, SAVE_VALIDATED, SAVE_WRITING, SAVE_APPLYING, SAVE_COMMITTED,
                SAVE_EFFECTIVE, SAVE_FAILED, SAVE_ROLLBACK, SAVE_DIVERGED } probe_save_phase_t;
 probe_save_phase_t probe_save_phase(void);
@@ -67,6 +67,7 @@ typedef struct {
     storage_config_t storage;
     struct {
         uint32_t push, pull, period_s, format, usb_s, ble_s, summary, history, client, batch;
+        uint32_t usb_mode, ble_mode, ack_mode;
     } reporting;
     struct {
         uint32_t usb, ble, wifi, usb_chunk, ble_chunk, wifi_port;
@@ -77,13 +78,14 @@ typedef struct {
     } beacon_test;
     struct {
         uint32_t mode, channel, policy, retry_s, attempts, active, scan_ms, window_s, offline_s, adv_ms;
+        uint32_t recovery, https, connect_s;
         char ssid[33], backup[33], ap[33], host[33], key[64], key2[64], apkey[64];
         char ip[16], gateway[16], mask[16], dns[16];
     } net;
     struct { char server[65]; uint32_t sync_s; } clock;
     struct { uint32_t mask, duration_s, period_s, minute, days, trigger, threshold, hold_s, rounds, action; } job;
     struct { char url[161], topic[65]; uint32_t timeout_ms, port, retry_s; } target;
-    struct { uint32_t clients, idle_s, internal_kib, external_kib, live, queue, mtu; } limits;
+    struct { uint32_t clients, idle_s, internal_kib, external_kib, live, queue, mtu, survey; } limits;
 } probe_config_t;
 
 typedef enum { FIELD_UINT, FIELD_BOOL, FIELD_ENUM, FIELD_STRING } probe_field_type_t;

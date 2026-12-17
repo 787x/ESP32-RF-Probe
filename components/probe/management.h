@@ -34,6 +34,41 @@ esp_err_t network_grant(unsigned mask);
 static inline const char *str(cJSON *o, const char *k) {
     return cJSON_GetStringValue(ITEM(o, k)) ?: "";
 }
+static inline bool opt_str(cJSON *o, const char *k, const char *def, const char **out) {
+    cJSON *v = ITEM(o, k);
+    if (!v) {
+        *out = def;
+        return true;
+    }
+    if (!cJSON_IsString(v) || !v->valuestring)
+        return false;
+    *out = v->valuestring;
+    return true;
+}
+static inline bool opt_bool(cJSON *o, const char *k, bool def, bool *out) {
+    cJSON *v = ITEM(o, k);
+    if (!v) {
+        *out = def;
+        return true;
+    }
+    if (!cJSON_IsBool(v))
+        return false;
+    *out = cJSON_IsTrue(v);
+    return true;
+}
+static inline bool opt_u32(cJSON *o, const char *k, uint32_t def, uint32_t min_v, uint32_t max_v,
+                           uint32_t *out) {
+    cJSON *v = ITEM(o, k);
+    if (!v) {
+        *out = def;
+        return true;
+    }
+    if (!cJSON_IsNumber(v) || v->valuedouble < (double)min_v || v->valuedouble > (double)max_v ||
+        v->valuedouble != (double)(uint32_t)v->valuedouble)
+        return false;
+    *out = (uint32_t)v->valuedouble;
+    return true;
+}
 static inline uint32_t number(cJSON *o, const char *k, uint32_t def) {
     cJSON *v = ITEM(o, k);
     return !v ? def
@@ -43,11 +78,11 @@ static inline uint32_t number(cJSON *o, const char *k, uint32_t def) {
                : UINT32_MAX;
 }
 static inline bool decimal(const char *s, uint64_t *out) {
-    if (!*s)
+    if (!s || !*s)
         return false;
     uint64_t n = 0;
     while (*s) {
-        unsigned d = *s++ - '0';
+        unsigned d = (unsigned)(unsigned char)*s++ - '0';
         if (d > 9 || n > (UINT64_MAX - d) / 10)
             return false;
         n = n * 10 + d;
@@ -55,20 +90,36 @@ static inline bool decimal(const char *s, uint64_t *out) {
     *out = n;
     return true;
 }
+static inline bool opt_u64(cJSON *o, const char *k, uint64_t def, uint64_t *out) {
+    cJSON *v = ITEM(o, k);
+    if (!v) {
+        *out = def;
+        return true;
+    }
+    if (!cJSON_IsString(v) || !v->valuestring)
+        return false;
+    return decimal(v->valuestring, out);
+}
 extern probe_config_t *effective, *startup;
 extern char access_key[33];
 extern atomic_bool online, management_ready, advertising, connected;
-extern bool updating;
+extern atomic_bool ota_cancel_req;
+extern bool updating, credential_ready, degraded_config;
 extern int64_t restart_at;
 extern unsigned revision;
 void rpc_run(char *input, char *out, bool usb);
+bool rpc_is_io_cmd(const char *cmd);
 void link_request(char *input, char *out, bool usb);
+bool io_post_report(int target_index);
+bool io_busy(void);
+void link_tasks_info(cJSON *o);
 esp_err_t web_enable(bool enable);
 esp_err_t gatt_register(void);
 esp_err_t gatt_enable(bool on);
 void gatt_tick(void);
 esp_err_t net_enable(bool on);
 esp_err_t survey_scan(cJSON *p, cJSON *out);
+esp_err_t net_test(cJSON *p, cJSON *out);
 void network_tick(void);
 void network_info(cJSON *out);
 esp_err_t jobs_command(const char *cmd, cJSON *p, cJSON *out);
@@ -89,10 +140,14 @@ void report_local(const char *data, bool usb, bool ble);
 bool pending_verification(void);
 bool upgrade_selected(void);
 void jobs_info(cJSON *out);
-esp_err_t finish_command(esp_err_t err, bool apply);
+esp_err_t finish_command(esp_err_t err, bool apply, uint32_t *out_ticket);
 esp_err_t ota_command(const char *cmd, cJSON *p, cJSON *out);
 void ota_tick(void);
 void ota_info(cJSON *out);
 void live_tick(void);
 esp_err_t live_read(cJSON *p, cJSON *out);
 esp_err_t history_rpc(const char *cmd, cJSON *p, cJSON *out);
+esp_err_t report_execute(int target_index, cJSON *out);
+void delivery_info(cJSON *o);
+void report_tick(void);
+esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out);

@@ -1,5 +1,9 @@
 #include "driver/usb_serial_jtag.h"
 #include "esp_http_server.h"
+#ifdef CONFIG_ESP_HTTPS_SERVER_ENABLE
+#include "esp_https_server.h"
+#include "tls_cert.inc"
+#endif
 #include "esp_ota_ops.h"
 #include "esp_random.h"
 #include "esp_rom_crc.h"
@@ -10,27 +14,56 @@
 
 #define SLOTS 12
 typedef struct {
-    char id[33], request[INPUT + 1], reply[OUTPUT - 128];
+    char id[33], cmd[24], request[INPUT + 1], reply[OUTPUT - 128];
     unsigned char digest[32];
     enum { EMPTY, QUEUED, RUNNING, DONE } state;
     bool usb;
-    int64_t completed;
+    int64_t accepted, started, completed;
 } slot_t;
+
+typedef struct {
+    enum { IO_SLOT, IO_REPORT } kind;
+    slot_t *slot;
+    int target_index;
+} io_item_t;
+
 static slot_t *slots;
-static QueueHandle_t reports;
-static atomic_uint usb_drops;
-static TaskHandle_t serial_handle;
+static QueueHandle_t reports, queue, io_queue;
+static atomic_uint usb_drops, usb_rx_errors, usb_tx_errors;
+static atomic_uint usb_bytes_rx, usb_bytes_tx;
+static atomic_bool io_running;
+static TaskHandle_t serial_handle, rpc_handle, io_handle;
+static bool usb_driver_installed;
+
 typedef struct {
     char data[512];
 } notice_t;
+
 bool memory_available(unsigned extra) {
-    return startup &&
-           heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >
-               startup->limits.internal_kib * 1024 + extra &&
-           heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > startup->limits.external_kib * 1024;
+    if (!startup)
+        return false;
+    size_t free_int = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    size_t largest_int = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    size_t free_ext = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    size_t min_largest = extra > 8192 ? extra : 8192;
+    return free_int > (size_t)startup->limits.internal_kib * 1024 + extra &&
+           largest_int >= min_largest &&
+           free_ext > (size_t)startup->limits.external_kib * 1024;
 }
+
+bool io_busy(void) {
+    return io_running || (io_queue && uxQueueMessagesWaiting(io_queue) > 0);
+}
+
+bool io_post_report(int target_index) {
+    if (!io_queue)
+        return false;
+    io_item_t item = {.kind = IO_REPORT, .slot = NULL, .target_index = target_index};
+    return xQueueSend(io_queue, &item, 0) == pdTRUE;
+}
+
 void report_local(const char *data, bool usb, bool ble) {
-    if (usb) {
+    if (usb && reports) {
         notice_t item = {0};
         if (strlcpy(item.data, data, sizeof item.data) >= sizeof item.data ||
             !xQueueSend(reports, &item, 0))
@@ -39,15 +72,20 @@ void report_local(const char *data, bool usb, bool ble) {
     if (ble)
         gatt_report(data);
 }
+
 static SemaphoreHandle_t mutex;
-static QueueHandle_t queue;
 static httpd_handle_t server;
+static bool server_https;
+bool web_is_running(void) { return server != NULL; }
+bool web_is_https(void) { return server != NULL && server_https; }
 static char *http_in, *http_out, *serial_in, *serial_out;
 char access_key[33];
 atomic_bool management_ready;
+bool credential_ready, degraded_config;
 probe_config_t *effective, *startup;
 unsigned revision;
 int64_t restart_at;
+
 esp_err_t rotate_key(void) {
     if (updating)
         return ESP_ERR_INVALID_STATE;
@@ -64,6 +102,7 @@ esp_err_t rotate_key(void) {
     nvs_close(h);
     return e;
 }
+
 static esp_err_t credential(void) {
     nvs_handle_t h;
     CHECK_RPC(nvs_open("pr4", NVS_READWRITE, &h));
@@ -81,6 +120,29 @@ static esp_err_t credential(void) {
     nvs_close(h);
     return e ? e : strlen(access_key) == 32 ? ESP_OK : ESP_ERR_INVALID_SIZE;
 }
+
+// Parse top-level "cmd" string from JSON body without heap allocation.
+static bool extract_json_cmd(const char *body, char *out, size_t out_sz) {
+    out[0] = 0;
+    cJSON *p = cJSON_ParseWithOpts(body, NULL, true);
+    if (!cJSON_IsObject(p)) {
+        cJSON_Delete(p);
+        return false;
+    }
+    const char *c = cJSON_GetStringValue(ITEM(p, "cmd"));
+    bool ok = c && *c && strlen(c) < out_sz;
+    if (ok)
+        strcpy(out, c);
+    cJSON_Delete(p);
+    return ok;
+}
+
+static bool is_control_exempt_cmd(const char *cmd) {
+    return !strcmp(cmd, "status") || !strcmp(cmd, "cap") || !strcmp(cmd, "task") ||
+           !strcmp(cmd, "stop") || !strcmp(cmd, "cancel") || !strcmp(cmd, "ota.cancel") ||
+           !strcmp(cmd, "reboot");
+}
+
 // RP1 <id> <key or -> <compact JSON or ?>. Only a local cable can bootstrap.
 void link_request(char *input, char *out, bool usb) {
     strcpy(out, "{\"error\":\"invalid\"}");
@@ -99,14 +161,23 @@ void link_request(char *input, char *out, bool usb) {
             strlen(id))
         return;
     unsigned mismatch = 0;
-    if (!usb && strlen(key) == 32)
+    if (!usb) {
+        if (!credential_ready || strlen(key) != 32) {
+            strcpy(out, "{\"error\":\"unauthorized\"}");
+            return;
+        }
         for (int i = 0; i < 32; i++)
-            mismatch |= key[i] ^ access_key[i];
-    if (!usb && (strlen(key) != 32 || mismatch)) {
-        strcpy(out, "{\"error\":\"unauthorized\"}");
-        return;
+            mismatch |= (unsigned)(key[i] ^ access_key[i]);
+        if (mismatch) {
+            strcpy(out, "{\"error\":\"unauthorized\"}");
+            return;
+        }
     }
     bool poll = !strcmp(body, "?");
+    char parsed_cmd[24] = {0};
+    if (!poll)
+        extract_json_cmd(body, parsed_cmd, sizeof parsed_cmd);
+
     unsigned char digest[32];
     if (mbedtls_sha256((uint8_t *)body, strlen(body), digest, 0))
         return;
@@ -133,12 +204,16 @@ void link_request(char *input, char *out, bool usb) {
             state = s->state == RUNNING ? "running" : "accepted";
     } else if (!poll) {
         state = "busy";
-        if (old && uxQueueSpacesAvailable(queue) &&
-            (memory_available(0) || usb || strstr(body, "\"status\""))) {
+        bool admitted = memory_available(0) || usb || is_control_exempt_cmd(parsed_cmd);
+        if (old && uxQueueSpacesAvailable(queue) && admitted) {
             strcpy(old->request, body);
             strcpy(old->id, id);
+            strlcpy(old->cmd, parsed_cmd, sizeof old->cmd);
             old->usb = usb;
             memcpy(old->digest, digest, 32);
+            old->accepted = NOW;
+            old->started = 0;
+            old->completed = 0;
             old->state = QUEUED;
             if (xQueueSend(queue, &old, 0))
                 state = "accepted";
@@ -150,19 +225,58 @@ void link_request(char *input, char *out, bool usb) {
         snprintf(out, OUTPUT, "{\"v\":1,\"id\":\"%s\",\"state\":\"%s\"}", id, state);
     xSemaphoreGive(mutex);
 }
+
+void link_tasks_info(cJSON *o) {
+    cJSON *arr = cJSON_AddArrayToObject(o, "tasks");
+    if (!arr)
+        return;
+    static const char *const names[] = {"empty", "accepted", "running", "done"};
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    for (int i = 0; i < SLOTS; i++) {
+        slot_t *t = slots + i;
+        if (t->state == EMPTY)
+            continue;
+        cJSON *r = cJSON_CreateObject();
+        if (!r || !cJSON_AddItemToArray(arr, r)) {
+            cJSON_Delete(r);
+            break;
+        }
+        STR(r, "id", t->id);
+        STR(r, "cmd", t->cmd);
+        STR(r, "state", names[t->state]);
+        NUM(r, "usb", t->usb);
+        BIG(r, "accepted", t->accepted);
+        BIG(r, "started", t->started);
+        BIG(r, "completed", t->completed);
+    }
+    xSemaphoreGive(mutex);
+    NUM(o, "ioBusy", io_busy());
+}
+
 void link_info(cJSON *o) {
     extern unsigned gatt_lost(void);
-    extern void gatt_info(cJSON *);gatt_info(o);NUM(o, "gattDrops", gatt_lost());
+    extern void gatt_info(cJSON *);
+    gatt_info(o);
+    NUM(o, "gattDrops", gatt_lost());
     NUM(o, "usbDrops", usb_drops);
-    NUM(o, "queued", uxQueueMessagesWaiting(queue));
-    NUM(o, "usbStack", uxTaskGetStackHighWaterMark(serial_handle));
+    NUM(o, "usbRxErrors", usb_rx_errors);
+    NUM(o, "usbTxErrors", usb_tx_errors);
+    NUM(o, "usbBytesRx", usb_bytes_rx);
+    NUM(o, "usbBytesTx", usb_bytes_tx);
+    NUM(o, "queued", queue ? uxQueueMessagesWaiting(queue) : 0);
+    NUM(o, "ioBusy", io_busy());
+    NUM(o, "usbStack", serial_handle ? uxTaskGetStackHighWaterMark(serial_handle) : 0);
+    NUM(o, "ioStack", io_handle ? uxTaskGetStackHighWaterMark(io_handle) : 0);
     NUM(o, "admission", memory_available(0));
 #ifdef PROBE_LINK_TEST
     extern void loopback_status(cJSON *);
     loopback_status(o);
 #endif
 }
+
 void link_purge(void) {
+    if (!mutex)
+        return;
     xSemaphoreTake(mutex, portMAX_DELAY);
     for (unsigned i = 0; i < SLOTS; i++)
         if (slots[i].state == DONE) {
@@ -171,14 +285,52 @@ void link_purge(void) {
         }
     xSemaphoreGive(mutex);
 }
+
+static void io_worker(void *arg) {
+    io_item_t item;
+    for (;;) {
+        if (xQueueReceive(io_queue, &item, portMAX_DELAY)) {
+            io_running = true;
+            if (item.kind == IO_SLOT && item.slot) {
+                slot_t *s = item.slot;
+                rpc_run(s->request, s->reply, s->usb);
+                memset(s->request, 0, sizeof s->request);
+                xSemaphoreTake(mutex, portMAX_DELAY);
+                s->completed = NOW;
+                s->state = DONE;
+                xSemaphoreGive(mutex);
+            } else if (item.kind == IO_REPORT) {
+                report_execute(item.target_index, NULL);
+            }
+            io_running = false;
+        }
+    }
+}
+
 static void executor(void *arg) {
     jobs_boot();
     slot_t *s;
     for (;;) {
         if (xQueueReceive(queue, &s, pdMS_TO_TICKS(30))) {
             xSemaphoreTake(mutex, portMAX_DELAY);
+            s->started = NOW;
             s->state = RUNNING;
+            bool offload = s->cmd[0] && rpc_is_io_cmd(s->cmd);
             xSemaphoreGive(mutex);
+            if (offload && io_queue) {
+                io_item_t item = {.kind = IO_SLOT, .slot = s, .target_index = -1};
+                if (xQueueSend(io_queue, &item, 0) == pdTRUE) {
+                    goto tick;
+                }
+                // IO queue full: reject cleanly without blocking control plane.
+                strcpy(s->reply, "{\"error\":263,\"message\":\"ESP_ERR_TIMEOUT\"}");
+                memset(s->request, 0, sizeof s->request);
+                xSemaphoreTake(mutex, portMAX_DELAY);
+                s->completed = NOW;
+                s->state = DONE;
+                xSemaphoreGive(mutex);
+                goto tick;
+            }
             rpc_run(s->request, s->reply, s->usb);
             memset(s->request, 0, sizeof s->request);
             xSemaphoreTake(mutex, portMAX_DELAY);
@@ -186,14 +338,17 @@ static void executor(void *arg) {
             s->state = DONE;
             xSemaphoreGive(mutex);
         }
+    tick:
         if (restart_at && NOW >= restart_at)
             esp_restart();
         ota_tick();
         network_tick();
         jobs_tick();
+        report_tick();
         live_tick();
     }
 }
+
 static void serial_task(void *arg) {
     unsigned n = 0;
     char buf[256];
@@ -201,13 +356,18 @@ static void serial_task(void *arg) {
     for (;;) {
         if (xQueueReceive(reports, &notice, 0)) {
             unsigned size = strlen(notice.data);
-            int n =
+            int out_len =
                 snprintf(serial_out, OUTPUT, "!%08x:%08x:%s\n", size,
                          (unsigned)esp_rom_crc32_le(0, (uint8_t *)notice.data, size), notice.data);
-            if (usb_serial_jtag_write_bytes(serial_out, n, pdMS_TO_TICKS(50)) != n)
+            if (out_len > 0 &&
+                usb_serial_jtag_write_bytes(serial_out, out_len, pdMS_TO_TICKS(50)) == out_len)
+                usb_bytes_tx += (unsigned)out_len;
+            else
                 usb_drops++;
         }
         int len = usb_serial_jtag_read_bytes(buf, sizeof buf, pdMS_TO_TICKS(10));
+        if (len > 0)
+            usb_bytes_rx += (unsigned)len;
         for (int i = 0; i < len; i++) {
             if (buf[i] == '\n') {
                 serial_in[n] = 0;
@@ -222,30 +382,42 @@ static void serial_task(void *arg) {
                              (unsigned)esp_rom_crc32_le(0, (uint8_t *)serial_out + 19, size));
                     serial_out[19] = '{';
                     serial_out[19 + size] = '\n';
+                    unsigned chunk_max = startup ? startup->transport.usb_chunk : 512;
+                    if (chunk_max < 64 || chunk_max > 4096)
+                        chunk_max = 512;
                     for (unsigned pos = 0; pos < size + 20;) {
                         unsigned chunk = size + 20 - pos;
-                        if (chunk > 512)
-                            chunk = 512;
-                        if (usb_serial_jtag_write_bytes(serial_out + pos, chunk,
-                                                        pdMS_TO_TICKS(150)) != chunk)
+                        if (chunk > chunk_max)
+                            chunk = chunk_max;
+                        int w = usb_serial_jtag_write_bytes(serial_out + pos, chunk,
+                                                            pdMS_TO_TICKS(150));
+                        if (w != (int)chunk) {
+                            usb_tx_errors++;
                             break;
+                        }
+                        usb_bytes_tx += (unsigned)w;
                         pos += chunk;
                     }
+                } else if (n > 0) {
+                    usb_rx_errors++;
                 }
                 n = 0;
             } else if (n < INPUT + 20)
                 serial_in[n++] = buf[i];
-            else
+            else {
+                usb_rx_errors++;
                 n = 0;
+            }
         }
         gatt_tick();
     }
 }
+
 extern const char page[] asm("_binary_index_html_start");
 static esp_err_t home(httpd_req_t *r) {
     httpd_resp_set_hdr(r, "Content-Security-Policy",
                        "default-src 'self'; script-src 'unsafe-inline'; "
-                       "style-src 'unsafe-inline'; connect-src 'self' ws:; "
+                       "style-src 'unsafe-inline'; connect-src 'self' ws: wss:; "
                        "frame-ancestors 'none'; base-uri 'none'");
     return httpd_resp_sendstr(r, page);
 }
@@ -256,7 +428,8 @@ static bool local_origin(httpd_req_t *r) {
     if (httpd_req_get_hdr_value_str(r, "Origin", origin, sizeof origin) ||
         httpd_req_get_hdr_value_str(r, "Host", host, sizeof host))
         return false;
-    return !strncmp(origin, "http://", 7) && !strcasecmp(origin + 7, host);
+    return (!strncmp(origin, "http://", 7) && !strcasecmp(origin + 7, host)) ||
+           (!strncmp(origin, "https://", 8) && !strcasecmp(origin + 8, host));
 }
 static esp_err_t post(httpd_req_t *r) {
     if (!local_origin(r))
@@ -302,19 +475,51 @@ esp_err_t web_enable(bool enable) {
     if (!enable) {
         if (!server)
             return ESP_OK;
+#ifdef CONFIG_ESP_HTTPS_SERVER_ENABLE
+        if (server_https) {
+            CHECK_RPC(httpd_ssl_stop(server));
+            server = NULL;
+            server_https = false;
+            return ESP_OK;
+        }
+#endif
         CHECK_RPC(httpd_stop(server));
         server = NULL;
+        server_https = false;
         return ESP_OK;
     }
     if (server)
         return ESP_OK;
-    httpd_config_t c = HTTPD_DEFAULT_CONFIG();
-    c.stack_size = 5120;
-    c.server_port = startup->transport.wifi_port;
-    c.max_open_sockets = startup->limits.clients;
-    c.lru_purge_enable = true;
-    c.recv_wait_timeout = c.send_wait_timeout = startup->limits.idle_s;
-    CHECK_RPC(httpd_start(&server, &c));
+    if (startup->net.https) {
+#ifdef CONFIG_ESP_HTTPS_SERVER_ENABLE
+        // Never silently downgrade from HTTPS to HTTP.
+        if (!memory_available(28000))
+            return ESP_ERR_NO_MEM;
+        httpd_ssl_config_t sc = HTTPD_SSL_CONFIG_DEFAULT();
+        sc.httpd.stack_size = 7168;
+        sc.port_secure = startup->transport.wifi_port == 80 ? 443 : startup->transport.wifi_port;
+        sc.httpd.max_open_sockets = startup->limits.clients > 3 ? 3 : startup->limits.clients;
+        sc.httpd.lru_purge_enable = true;
+        sc.httpd.recv_wait_timeout = sc.httpd.send_wait_timeout = startup->limits.idle_s;
+        sc.servercert = probe_tls_cert_pem;
+        sc.servercert_len = sizeof(probe_tls_cert_pem);
+        sc.prvtkey_pem = probe_tls_key_pem;
+        sc.prvtkey_len = sizeof(probe_tls_key_pem);
+        CHECK_RPC(httpd_ssl_start(&server, &sc));
+        server_https = true;
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+    } else {
+        httpd_config_t c = HTTPD_DEFAULT_CONFIG();
+        c.stack_size = 5120;
+        c.server_port = startup->transport.wifi_port;
+        c.max_open_sockets = startup->limits.clients;
+        c.lru_purge_enable = true;
+        c.recv_wait_timeout = c.send_wait_timeout = startup->limits.idle_s;
+        CHECK_RPC(httpd_start(&server, &c));
+        server_https = false;
+    }
     httpd_uri_t routes[] = {
         {.uri = "/", .method = HTTP_GET, .handler = home},
         {.uri = "/rpc", .method = HTTP_POST, .handler = post},
@@ -328,11 +533,64 @@ esp_err_t web_enable(bool enable) {
     }
     return ESP_OK;
 }
+
+static void cleanup_management(void) {
+    management_ready = false;
+    if (rpc_handle) {
+        vTaskDelete(rpc_handle);
+        rpc_handle = NULL;
+    }
+    if (io_handle) {
+        vTaskDelete(io_handle);
+        io_handle = NULL;
+    }
+    if (serial_handle) {
+        vTaskDelete(serial_handle);
+        serial_handle = NULL;
+    }
+    if (usb_driver_installed) {
+        usb_serial_jtag_driver_uninstall();
+        usb_driver_installed = false;
+    }
+    if (io_queue) {
+        vQueueDelete(io_queue);
+        io_queue = NULL;
+    }
+    if (queue) {
+        vQueueDelete(queue);
+        queue = NULL;
+    }
+    if (reports) {
+        vQueueDelete(reports);
+        reports = NULL;
+    }
+    if (mutex) {
+        vSemaphoreDelete(mutex);
+        mutex = NULL;
+    }
+    free(slots);
+    slots = NULL;
+    free(effective);
+    effective = NULL;
+    free(startup);
+    startup = NULL;
+    free(http_in);
+    http_in = NULL;
+    free(http_out);
+    http_out = NULL;
+    free(serial_in);
+    serial_in = NULL;
+    free(serial_out);
+    serial_out = NULL;
+}
+
 static void *json_alloc(size_t bytes) { return EXT(bytes); }
+
 esp_err_t management_start(void) {
     cJSON_InitHooks(&(cJSON_Hooks){.malloc_fn = json_alloc, .free_fn = free});
     slots = EXT(sizeof(*slots) * SLOTS);
     reports = xQueueCreate(2, sizeof(notice_t));
+    io_queue = xQueueCreate(4, sizeof(io_item_t));
     mutex = xSemaphoreCreateMutex();
     effective = EXT(sizeof(*effective));
     startup = EXT(sizeof(*startup));
@@ -341,21 +599,40 @@ esp_err_t management_start(void) {
     http_out = EXT(OUTPUT);
     serial_in = EXT(INPUT + 22);
     serial_out = EXT(OUTPUT + 22);
-    if (!slots || !reports || !mutex || !startup || !effective || !http_in || !http_out ||
-        !serial_in || !serial_out)
+    if (!slots || !reports || !io_queue || !mutex || !startup || !effective || !http_in ||
+        !http_out || !serial_in || !serial_out) {
+        cleanup_management();
         return ESP_ERR_NO_MEM;
-    CHECK_RPC(probe_get(startup));
-    queue = xQueueCreate(startup->limits.queue, sizeof(slot_t *));
-    if (!queue)
+    }
+    if (probe_get(startup) != ESP_OK) {
+        *startup = probe_defaults();
+        degraded_config = true;
+    }
+    queue = xQueueCreate(startup->limits.queue ? startup->limits.queue : 4, sizeof(slot_t *));
+    if (!queue) {
+        cleanup_management();
         return ESP_ERR_NO_MEM;
+    }
     *effective = *startup;
-    CHECK_RPC(credential());
+    if (credential() == ESP_OK) {
+        credential_ready = true;
+    } else {
+        memset(access_key, 0, sizeof access_key);
+        credential_ready = false;
+    }
     usb_serial_jtag_driver_config_t cfg = {.rx_buffer_size = 1024, .tx_buffer_size = 2048};
-    CHECK_RPC(usb_serial_jtag_driver_install(&cfg));
-    if (xTaskCreate(serial_task, "usb-rpc", 4608, NULL, 4, &serial_handle) != pdPASS)
+    esp_err_t e = usb_serial_jtag_driver_install(&cfg);
+    if (e) {
+        cleanup_management();
+        return e;
+    }
+    usb_driver_installed = true;
+    if (xTaskCreate(serial_task, "usb-rpc", 3584, NULL, 4, &serial_handle) != pdPASS ||
+        xTaskCreate(io_worker, "io-rpc", 6144, NULL, 2, &io_handle) != pdPASS ||
+        xTaskCreate(executor, "rpc", 9216, NULL, 3, &rpc_handle) != pdPASS) {
+        cleanup_management();
         return ESP_ERR_NO_MEM;
-    if (xTaskCreate(executor, "rpc", 14336, NULL, 3, NULL) != pdPASS)
-        return ESP_ERR_NO_MEM;
+    }
     management_ready = true;
 #ifdef PROBE_LINK_TEST
     extern void loopback_start(void);

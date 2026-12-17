@@ -1,60 +1,85 @@
 #include "management.h"
 #include "mbedtls/base64.h"
 #include <sys/param.h>
-#define CACHE 96
+
+#define LIVE_STATS_CAP 32
 static monitor_subscription_t sub;
 static monitor_event_t *events;
+static monitor_event_t *stats_events;
+static unsigned live_cap;
 static uint64_t head, floor_id;
+static uint64_t stats_head, stats_floor;
+static unsigned live_detail_drops, live_stats_drops;
 static int64_t until;
+
+static bool is_high_prio_event(uint8_t type) {
+    return type == OBS_STATS || type == OBS_CHANNEL || type == OBS_ED;
+}
+
 void live_reset(void) {
     if (sub)
         monitor_unsubscribe(sub);
     sub = 0;
     floor_id = head;
+    stats_floor = stats_head;
 }
+
 void live_tick(void) {
-    if (!sub)
+    if (!sub || !events || !live_cap)
         return;
     if (NOW > until) {
         live_reset();
         return;
     }
+    monitor_event_t tmp;
     for (int i = 0; i < 64; i++) {
-        if (monitor_read(sub, events + head % CACHE))
+        if (monitor_read(sub, &tmp))
             break;
+        if (is_high_prio_event(tmp.meta.type) && stats_events) {
+            stats_events[stats_head % LIVE_STATS_CAP] = tmp;
+            stats_head++;
+            if (stats_head - stats_floor > LIVE_STATS_CAP) {
+                stats_floor++;
+                live_stats_drops++;
+            }
+        }
+        events[head % live_cap] = tmp;
         head++;
-        if (head - floor_id > CACHE)
+        if (head - floor_id > live_cap) {
             floor_id++;
+            live_detail_drops++;
+        }
     }
 }
-static void hex(cJSON *o, const char *key, const uint8_t *v, unsigned n) {
+
+static bool hex(cJSON *o, const char *key, const uint8_t *v, unsigned n) {
     char b[129];
     if (n > 64)
-        return;
-    for (int i = 0; i < n; i++)
+        n = 64;
+    for (unsigned i = 0; i < n; i++)
         sprintf(b + i * 2, "%02x", v[i]);
     b[n * 2] = 0;
-    STR(o, key, b);
+    return STR(o, key, b) != NULL;
 }
-static void render(cJSON *r, const monitor_event_t *e) {
-    NUM(r, "type", e->meta.type);
-    NUM(r, "ch", e->channel);
+
+static bool render(cJSON *r, const monitor_event_t *e, bool include_csi_iq) {
+    if (!NUM(r, "type", e->meta.type) || !NUM(r, "ch", e->channel))
+        return false;
     BIG(r, "us", e->meta.timestamp_us);
     BIG(r, "boot", e->meta.boot_id);
-    NUM(r, "session", e->meta.session);
-    NUM(r, "revision", e->meta.revision);
+    if (!NUM(r, "session", e->meta.session) || !NUM(r, "revision", e->meta.revision))
+        return false;
     BIG(r, "sequence", e->sequence);
     BIG(r, "window", e->window_id);
-    NUM(r, "partial", e->partial);
-    NUM(r, "uncertain", e->attribution_uncertain);
-    NUM(r, "index", e->batch_index);
-    NUM(r, "batch", e->batch_count);
+    if (!NUM(r, "partial", e->partial) || !NUM(r, "uncertain", e->attribution_uncertain) ||
+        !NUM(r, "index", e->batch_index) || !NUM(r, "batch", e->batch_count))
+        return false;
     if (e->meta.type <= OBS_154 && e->rssi != 127)
         NUM(r, "rssi", e->rssi);
     if (e->meta.wall_time_valid)
         BIG(r, "utc_us", e->meta.wall_us);
     if (!e->detail)
-        return;
+        return true;
     switch (e->meta.type) {
     case OBS_WIFI:
     case OBS_AP: {
@@ -65,14 +90,24 @@ static void render(cJSON *r, const monitor_event_t *e) {
         NUM(r, "width", w->width_mhz);
         NUM(r, "retry", w->retry);
         NUM(r, "frame", w->type);
-        if (w->has_load)
+        NUM(r, "subtype", w->subtype);
+        if (w->has_load) {
             NUM(r, "bssLoad", w->utilization);
+            NUM(r, "stations", w->stations);
+        }
         break;
     }
     case OBS_BLE: {
         const ble_obs_t *b = &e->ble;
         hex(r, "address", b->addr, 6);
         NUM(r, "addressType", b->addr_type);
+        NUM(r, "advType", b->adv_type);
+        if (b->has_tx)
+            NUM(r, "txPower", b->tx);
+        if (b->appearances)
+            NUM(r, "appearances", b->appearances);
+        if (b->last_us)
+            BIG(r, "lastUs", b->last_us);
         hex(r, "name", b->name, b->name_len);
         if (b->has_company)
             NUM(r, "company", b->company);
@@ -82,6 +117,7 @@ static void render(cJSON *r, const monitor_event_t *e) {
     }
     case OBS_154:
         NUM(r, "lqi", e->mac.lqi);
+        NUM(r, "frameType", e->mac.type);
         if (e->mac.has_src_pan)
             NUM(r, "pan", e->mac.src_pan);
         break;
@@ -97,8 +133,22 @@ static void render(cJSON *r, const monitor_event_t *e) {
         break;
     case OBS_CSI:
         NUM(r, "size", e->csi.size);
+        NUM(r, "phy", e->csi.phy);
+        NUM(r, "rate", e->csi.rate);
+        hex(r, "source", e->csi.src, 6);
         if (e->csi.summary)
             NUM(r, "power", e->csi.sum_squares);
+        if (include_csi_iq && e->csi.raw && e->csi.size && e->csi.size <= sizeof(e->csi.iq)) {
+            size_t b64_cap = ((e->csi.size + 2) / 3) * 4 + 4;
+            char *b64 = EXT(b64_cap);
+            size_t out_n = 0;
+            if (b64) {
+                if (!mbedtls_base64_encode((unsigned char *)b64, b64_cap, &out_n,
+                                           (const unsigned char *)e->csi.iq, e->csi.size))
+                    STR(r, "iq", b64);
+                free(b64);
+            }
+        }
         break;
     case OBS_CHANNEL: {
         const monitor_channel_stats_t *c = &e->channel_stats;
@@ -109,17 +159,23 @@ static void render(cJSON *r, const monitor_event_t *e) {
         BIG(r, "wait", c->wait_us);
         NUM(r, "coverage", c->coverage);
         NUM(r, "estimateCoverage", c->estimate_coverage);
+        NUM(r, "estimated", c->estimated);
         if (c->listen_us && c->estimated)
             NUM(r, "airtime", c->airtime_fraction);
-        if (c->ed.samples)
+        if (c->ed.samples) {
             NUM(r, "dbm", (double)c->ed.sum / c->ed.samples);
+            NUM(r, "edSamples", c->ed.samples);
+        }
         break;
     }
     }
+    return true;
 }
+
 esp_err_t table_read(cJSON *p, cJSON *o) {
-    unsigned type = number(p, "type", OBS_AP), start = number(p, "offset", 0);
-    if (type != OBS_AP && type != OBS_BLE)
+    uint32_t type = OBS_AP, start = 0, limit = 16;
+    if (!opt_u32(p, "type", OBS_AP, 1, 10, &type) || (type != OBS_AP && type != OBS_BLE) ||
+        !opt_u32(p, "offset", 0, 0, 4096, &start) || !opt_u32(p, "limit", 16, 1, 32, &limit))
         return ESP_ERR_INVALID_ARG;
     unsigned end = type == OBS_AP ? effective->scheduler.ap_slots : effective->ble_monitor.records;
     if (start >= end)
@@ -128,8 +184,12 @@ esp_err_t table_read(cJSON *p, cJSON *o) {
     if (!e)
         return ESP_ERR_NO_MEM;
     cJSON *rows = cJSON_AddArrayToObject(o, "rows");
+    if (!rows) {
+        free(e);
+        return ESP_ERR_NO_MEM;
+    }
     unsigned n = 0;
-    while (start < end && n < 16) {
+    while (start < end && n < limit) {
         esp_err_t err = monitor_snapshot(type, start++, e);
         if (err == ESP_ERR_NOT_FOUND)
             continue;
@@ -138,52 +198,86 @@ esp_err_t table_read(cJSON *p, cJSON *o) {
             return err;
         }
         cJSON *r = cJSON_CreateObject();
-        cJSON_AddItemToArray(rows, r);
-        render(r, e);
+        if (!r || !cJSON_AddItemToArray(rows, r)) {
+            cJSON_Delete(r);
+            free(e);
+            return ESP_ERR_NO_MEM;
+        }
+        render(r, e, false);
         n++;
     }
     free(e);
     NUM(o, "next", start < end ? start : 0);
     return ESP_OK;
 }
+
 esp_err_t live_read(cJSON *p, cJSON *out) {
+    uint32_t types = 0, channel = 0, limit = 16;
+    bool priority = false, include_iq = false;
+    if (!opt_u32(p, "types", 0, 0, 4095, &types) || !opt_u32(p, "channel", 0, 0, 177, &channel) ||
+        !opt_u32(p, "limit", 16, 1, 32, &limit) || !opt_bool(p, "priority", false, &priority) ||
+        !opt_bool(p, "iq", false, &include_iq))
+        return ESP_ERR_INVALID_ARG;
+    if (!live_cap) {
+        live_cap = startup ? startup->limits.live : 128;
+        if (live_cap < 16)
+            live_cap = 16;
+        if (live_cap > 512)
+            live_cap = 512;
+    }
     if (!events)
-        events = EXT(CACHE * sizeof(*events));
-    if (!events)
+        events = EXT(live_cap * sizeof(*events));
+    if (!stats_events)
+        stats_events = EXT(LIVE_STATS_CAP * sizeof(*stats_events));
+    if (!events || !stats_events)
         return ESP_ERR_NO_MEM;
     if (!sub)
         CHECK_RPC(monitor_subscribe_ex(
-            &(monitor_options_t){.capacity = startup->limits.live, .overflow = DROP_LOW}, &sub));
+            &(monitor_options_t){.capacity = live_cap, .overflow = DROP_LOW}, &sub));
     until = NOW + 30000;
     live_tick();
-    uint64_t pos = floor_id;
-    if (ITEM(p, "after") && !decimal(str(p, "after"), &pos))
+
+    monitor_event_t *ring = priority ? stats_events : events;
+    unsigned cap = priority ? LIVE_STATS_CAP : live_cap;
+    uint64_t cur_head = priority ? stats_head : head;
+    uint64_t cur_floor = priority ? stats_floor : floor_id;
+
+    uint64_t pos = cur_floor;
+    if (ITEM(p, "after") && !opt_u64(p, "after", cur_floor, &pos))
         return ESP_ERR_INVALID_ARG;
-    if (pos > head)
+    if (pos > cur_head)
         return ESP_ERR_INVALID_STATE;
-    BIG(out, "missing", pos < floor_id ? floor_id - pos : 0);
-    pos = MAX(pos, floor_id);
+    BIG(out, "missing", pos < cur_floor ? cur_floor - pos : 0);
+    pos = MAX(pos, cur_floor);
     monitor_queue_t q;
     CHECK_RPC(monitor_queue(sub, &q));
     NUM(out, "drops", q.dropped);
+    NUM(out, "ringDrops", priority ? live_stats_drops : live_detail_drops);
+    NUM(out, "capacity", cap);
     cJSON *rows = cJSON_AddArrayToObject(out, "events");
-    unsigned types = number(p, "types", 0), channel = number(p, "channel", 0);
-    for (int i = 0; pos < head && i < 16;) {
-        monitor_event_t *e = events + pos++ % CACHE;
+    if (!rows)
+        return ESP_ERR_NO_MEM;
+    for (unsigned i = 0; pos < cur_head && i < limit;) {
+        monitor_event_t *e = ring + pos++ % cap;
         if ((types && !(types & (1u << e->meta.type))) || (channel && channel != e->channel))
             continue;
         cJSON *r = cJSON_CreateObject();
-        cJSON_AddItemToArray(rows, r);
-        render(r, e);
+        if (!r || !cJSON_AddItemToArray(rows, r)) {
+            cJSON_Delete(r);
+            return ESP_ERR_NO_MEM;
+        }
+        render(r, e, include_iq);
         i++;
     }
     BIG(out, "after", pos);
     return ESP_OK;
 }
+
 typedef struct {
     uint8_t bytes[12288];
     size_t n;
 } buffer_t;
+
 static bool sink(void *ctx, const void *data, size_t n) {
     buffer_t *b = ctx;
     if (n > sizeof b->bytes - b->n)
@@ -192,74 +286,102 @@ static bool sink(void *ctx, const void *data, size_t n) {
     b->n += n;
     return true;
 }
+
 static bool parse_filter(cJSON *p, history_filter_t *f) {
-#define READ(k)                                                                                    \
-    if (ITEM(p, #k) && !decimal(str(p, #k), &f->k))                                                \
-    return false
-    READ(from);
-    READ(to);
-    READ(boot);
-#undef READ
-    uint64_t t;
+    if (!opt_u64(p, "from", 0, &f->from) || !opt_u64(p, "to", 0, &f->to) ||
+        !opt_u64(p, "boot", 0, &f->boot))
+        return false;
+    if (f->from && f->to && f->from > f->to)
+        return false;
+    uint64_t t = 0;
     if (ITEM(p, "since")) {
-        if (!decimal(str(p, "since"), &t) || t > INT64_MAX)
+        if (!opt_u64(p, "since", 0, &t) || t > INT64_MAX)
             return false;
-        f->since_us = t;
+        f->since_us = (int64_t)t;
     }
     if (ITEM(p, "until")) {
-        if (!decimal(str(p, "until"), &t) || t > INT64_MAX)
+        if (!opt_u64(p, "until", 0, &t) || t > INT64_MAX)
             return false;
-        f->until_us = t;
+        f->until_us = (int64_t)t;
     }
-#define VALUE(k, max)                                                                              \
-    if (number(p, #k, 0) > max)                                                                    \
-        return false;                                                                              \
-    f->k = number(p, #k, 0)
-    VALUE(types, 4095);
-    VALUE(session, UINT32_MAX - 1);
-    VALUE(revision, UINT32_MAX - 1);
-    VALUE(protocol, 4);
-    VALUE(band, 24);
-    if (f->band && f->band != 5 && f->band != 24)
-        return ESP_ERR_INVALID_ARG;
-    VALUE(channel, 177);
-#undef VALUE
-    f->cache = cJSON_IsTrue(ITEM(p, "cache"));
-    f->reverse = cJSON_IsTrue(ITEM(p, "reverse"));
-    f->utc = cJSON_IsTrue(ITEM(p, "utc"));
+    if (f->since_us && f->until_us && f->since_us > f->until_us)
+        return false;
+    uint32_t v = 0;
+    if (!opt_u32(p, "types", 0, 0, 4095, &v))
+        return false;
+    f->types = v;
+    if (!opt_u32(p, "session", 0, 0, UINT32_MAX - 1, &v))
+        return false;
+    f->session = v;
+    if (!opt_u32(p, "revision", 0, 0, UINT32_MAX - 1, &v))
+        return false;
+    f->revision = v;
+    if (!opt_u32(p, "protocol", 0, 0, 4, &v))
+        return false;
+    f->protocol = v;
+    if (!opt_u32(p, "band", 0, 0, 24, &v))
+        return false;
+    if (v && v != 5 && v != 24)
+        return false;
+    f->band = v;
+    if (!opt_u32(p, "channel", 0, 0, 177, &v))
+        return false;
+    f->channel = v;
+    if (!opt_bool(p, "cache", false, &f->cache) || !opt_bool(p, "reverse", false, &f->reverse) ||
+        !opt_bool(p, "utc", false, &f->utc))
+        return false;
     return true;
 }
+
+static bool filter_has_constraints(const history_filter_t *f) {
+    return f->from || f->to || f->boot || f->since_us || f->until_us || f->types || f->session ||
+           f->revision || f->protocol || f->band || f->channel || f->cache || f->reverse;
+}
+
 esp_err_t history_rpc(const char *cmd, cJSON *p, cJSON *out) {
     if (IS("flush"))
         return history_flush();
-    if (IS("format"))
-        return !strcmp(str(p, "confirm"), "ERASE HISTORY") ? history_format() : ESP_ERR_INVALID_ARG;
+    if (IS("format")) {
+        const char *confirm = NULL;
+        if (!opt_str(p, "confirm", "", &confirm) || strcmp(confirm, "ERASE HISTORY"))
+            return ESP_ERR_INVALID_ARG;
+        return history_format();
+    }
     history_status_t h;
     CHECK_RPC(history_status(&h));
     history_filter_t f = {0};
     if (!parse_filter(p, &f))
         return ESP_ERR_INVALID_ARG;
     uint64_t generation = 0, after = 0;
-    if (ITEM(p, "generation") && !decimal(str(p, "generation"), &generation))
+    if (!opt_u64(p, "generation", 0, &generation) || !opt_u64(p, "after", 0, &after))
         return ESP_ERR_INVALID_ARG;
-    if (ITEM(p, "after") && !decimal(str(p, "after"), &after))
-        return ESP_ERR_INVALID_ARG;
-    if (h.index_state != H_INDEX_COMPLETE && !(IS("history") && h.index_state == H_INDEX_PARTIAL &&
-                                               f.from && f.from == f.to && !f.cache))
+    if (h.index_state != H_INDEX_COMPLETE &&
+        !(IS("history") && h.index_state == H_INDEX_PARTIAL && f.from && f.from == f.to &&
+          !f.cache))
         return ESP_ERR_INVALID_STATE;
     if (IS("ack")) {
-        uint64_t through;
-        unsigned client = number(p, "client", 4);
-        if (client > 3 || f.cache || !generation || !decimal(str(p, "through"), &through) ||
-            strcmp(str(p, "confirm"), "DURABLE PREFIX"))
+        uint64_t through = 0;
+        uint32_t client = 4;
+        const char *confirm = NULL;
+        if (!opt_u32(p, "client", 4, 0, 3, &client) || filter_has_constraints(&f) || !generation ||
+            !ITEM(p, "through") || !opt_u64(p, "through", 0, &through) ||
+            !opt_str(p, "confirm", "", &confirm) || strcmp(confirm, "DURABLE PREFIX"))
             return ESP_ERR_INVALID_ARG;
         return history_ack(generation, client, through);
     }
-    if (IS("protect") || IS("unprotect"))
-        return history_protect(generation, (history_range_t){f.from, f.to}, IS("protect"));
-    if (IS("preview") || IS("clear")) {
-        if (IS("clear") && strcmp(str(p, "confirm"), "DELETE RANGE"))
+    if (IS("protect") || IS("unprotect")) {
+        if (!generation || !f.from || !f.to || f.from > f.to || f.cache)
             return ESP_ERR_INVALID_ARG;
+        return history_protect(generation, (history_range_t){f.from, f.to}, IS("protect"));
+    }
+    if (IS("preview") || IS("clear")) {
+        if (!generation)
+            return ESP_ERR_INVALID_ARG;
+        if (IS("clear")) {
+            const char *confirm = NULL;
+            if (!opt_str(p, "confirm", "", &confirm) || strcmp(confirm, "DELETE RANGE"))
+                return ESP_ERR_INVALID_ARG;
+        }
         unsigned count = 0;
         CHECK_RPC(history_clear(generation, &f, IS("preview"), &count));
         NUM(out, "count", count);
@@ -268,30 +390,35 @@ esp_err_t history_rpc(const char *cmd, cJSON *p, cJSON *out) {
     if (!IS("history"))
         return ESP_ERR_NOT_SUPPORTED;
     history_cursor_t c = {.generation = generation, .after = after};
-    if (ITEM(p, "epoch") && !decimal(str(p, "epoch"), &c.epoch))
+    if (!opt_u64(p, "epoch", 0, &c.epoch))
         return ESP_ERR_INVALID_ARG;
     if (ITEM(p, "limit")) {
-        if (!decimal(str(p, "limit"), &c.limit) || !generation || !ITEM(p, "hash"))
+        uint32_t hash = 0;
+        if (!opt_u64(p, "limit", 0, &c.limit) || !generation || !ITEM(p, "hash") ||
+            !opt_u32(p, "hash", 0, 0, UINT32_MAX, &hash))
             return ESP_ERR_INVALID_ARG;
         c.started = true;
-        c.filter_hash = number(p, "hash", 0);
+        c.filter_hash = hash;
     }
-    unsigned fmt = number(p, "format", 2);
-    if (fmt > 3)
+    uint32_t fmt = 2;
+    if (!opt_u32(p, "format", 2, 0, 3, &fmt))
         return ESP_ERR_INVALID_ARG;
+    uint32_t chunk = effective ? effective->storage.export_chunk : 512;
+    if (chunk < 64 || chunk > 4096)
+        chunk = 512;
     buffer_t *b = EXT(sizeof(*b));
     if (!b)
         return ESP_ERR_NO_MEM;
-    history_result_t result = history_export(&f, &c, fmt, 512, sink, b);
+    history_result_t result = history_export(&f, &c, fmt, chunk, sink, b);
     NUM(out, "code", result);
     esp_err_t err = ESP_OK;
     if (result == H_RECORD || result == H_GAP) {
-        size_t n;
+        size_t n = 0;
         unsigned char *encoded = EXT(16400);
         if (!encoded || mbedtls_base64_encode(encoded, 16400, &n, b->bytes, b->n))
             err = ESP_ERR_NO_MEM;
-        else
-            STR(out, "data", (char *)encoded);
+        else if (!STR(out, "data", (char *)encoded))
+            err = ESP_ERR_NO_MEM;
         free(encoded);
     }
     free(b);

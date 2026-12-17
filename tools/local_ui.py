@@ -3,8 +3,9 @@ import argparse
 import hmac
 import json
 import secrets
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
+from threading import Lock
 
 from probe import frame, unpack
 
@@ -39,28 +40,36 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
             version, ident, key, body = self.rfile.read(n).split(b" ", 3)
             if (not hmac.compare_digest(key, self.server.key.encode()) or version != b"RP1"
-                    or b"\n" in body or not ident.isalnum()):
+                    or b"\n" in body or not ident or not all(
+                        c in b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-"
+                        for c in ident
+                    )):
                 return self.send_error(403)
             port = self.server.device
-            port.write(frame(b"RP1 " + ident + b" - " + body))
-            for _ in range(8):
-                line = port.read_until(b"\n", 24600)
-                if not line:
-                    break
-                reply = unpack(line)
-                if reply.get("id", "").encode() == ident:
-                    self.answer(json.dumps(reply).encode(), "application/json")
-                    return
+            with self.server.lock:
+                port.write(frame(b"RP1 " + ident + b" - " + body))
+                for _ in range(16):
+                    line = port.read_until(b"\n", 24600)
+                    if not line:
+                        break
+                    try:
+                        reply = unpack(line)
+                    except ValueError:
+                        continue
+                    if reply.get("id", "").encode() == ident:
+                        self.answer(json.dumps(reply).encode(), "application/json")
+                        return
             self.send_error(504)
         except (ValueError, OSError):
             self.send_error(400)
 
 
 def create(port, device=None):
-    server = HTTPServer(("127.0.0.1", port), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.origin = "http://127.0.0.1:" + str(server.server_port)
     server.key = secrets.token_hex(16)
     server.device = device
+    server.lock = Lock()
     return server
 
 
