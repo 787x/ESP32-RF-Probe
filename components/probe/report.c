@@ -477,49 +477,59 @@ static esp_err_t run_one_target(int idx) {
         return ESP_ERR_INVALID_STATE;
     const target_cfg_t *t = &targets[idx];
     target_rt_t *rt = &work[idx];
-    monitor_status_t m;
-    monitor_status(&m);
-    history_status_t h;
-    esp_err_t he = history_status(&h);
+    struct {
+        monitor_status_t m;
+        history_status_t h;
+        char data[512];
+    } *ctx = EXT(sizeof(*ctx));
+    if (!ctx)
+        return ESP_ERR_NO_MEM;
+    monitor_status(&ctx->m);
+    esp_err_t he = history_status(&ctx->h);
     esp_err_t e;
     if (t->source == 2) {
         if (he)
             e = he;
         else
-            e = sync_batch(t, rt, &h);
+            e = sync_batch(t, rt, &ctx->h);
     } else {
-        char data[512];
         int n;
         if (t->source == 1) {
-            n = snprintf(data, sizeof data,
+            n = snprintf(ctx->data, sizeof ctx->data,
                          "{\"v\":1,\"device\":\"%s\",\"us\":\"%lld\",\"session\":%lu,\"phase\":%u,"
                          "\"mask\":%u,\"ch\":%u,\"rx\":[%lu,%lu,%lu,%lu],\"used\":%lu,"
                          "\"writable\":%lu,\"pending\":%lu,\"index\":%u,\"lost\":%lu,"
                          "\"internal\":%u}",
                          effective ? device : "probe", esp_timer_get_time(),
-                         (unsigned long)m.session, m.phase, m.mask, m.channel,
-                         (unsigned long)m.counts[1].received, (unsigned long)m.counts[2].received,
-                         (unsigned long)m.counts[3].received, (unsigned long)m.counts[4].received,
-                         he ? 0UL : (unsigned long)h.occupied, he ? 0UL : (unsigned long)h.writable,
-                         he ? 0UL : (unsigned long)h.pending, he ? 0U : h.index_state,
-                         (unsigned long)m.subscriber_drops,
+                         (unsigned long)ctx->m.session, ctx->m.phase, ctx->m.mask, ctx->m.channel,
+                         (unsigned long)ctx->m.counts[1].received,
+                         (unsigned long)ctx->m.counts[2].received,
+                         (unsigned long)ctx->m.counts[3].received,
+                         (unsigned long)ctx->m.counts[4].received,
+                         he ? 0UL : (unsigned long)ctx->h.occupied,
+                         he ? 0UL : (unsigned long)ctx->h.writable,
+                         he ? 0UL : (unsigned long)ctx->h.pending, he ? 0U : ctx->h.index_state,
+                         (unsigned long)ctx->m.subscriber_drops,
                          (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
         } else {
-            n = snprintf(data, sizeof data,
+            n = snprintf(ctx->data, sizeof ctx->data,
                          "{\"v\":1,\"device\":\"%s\",\"us\":\"%lld\",\"session\":%lu,\"phase\":%u,"
                          "\"rx\":[%lu,%lu,%lu],\"pending\":%lu,\"index\":%u,\"lost\":%lu}",
                          effective ? device : "probe", esp_timer_get_time(),
-                         (unsigned long)m.session, m.phase, (unsigned long)m.counts[1].received,
-                         (unsigned long)m.counts[2].received, (unsigned long)m.counts[3].received,
-                         he ? 0UL : (unsigned long)h.pending, he ? 0U : h.index_state,
-                         (unsigned long)m.subscriber_drops);
+                         (unsigned long)ctx->m.session, ctx->m.phase,
+                         (unsigned long)ctx->m.counts[1].received,
+                         (unsigned long)ctx->m.counts[2].received,
+                         (unsigned long)ctx->m.counts[3].received,
+                         he ? 0UL : (unsigned long)ctx->h.pending, he ? 0U : ctx->h.index_state,
+                         (unsigned long)ctx->m.subscriber_drops);
         }
-        e = deliver_target(t, data, n, 2, 0, 0, NULL, 0);
+        e = deliver_target(t, ctx->data, n, 2, 0, 0, NULL, 0);
         if (!e) {
             rt->delivered++;
             rt->reachable = true;
         }
     }
+    free(ctx);
     rt->last_error = e;
     if (!e) {
         rt->last_sent = NOW;

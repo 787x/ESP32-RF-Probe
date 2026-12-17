@@ -56,7 +56,7 @@ with create(0, port) as server, sync_playwright() as pw:
     page.fill("#tCli","3")
     page.fill("#tBatch","8")
     page.click('[data-act="saveTarget"]')
-    page.wait_for_function("targetList.some(t=>t.id===3&&!t.enabled&&t.batch===8&&t.format===1&&t.ackMode===1&&t.ackTopic==='test/ack')")
+    page.wait_for_function("!busy&&targetList.some(t=>t.id===3&&!t.enabled&&t.batch===8&&t.format===1&&t.ackMode===1&&t.ackTopic==='test/ack')")
     page.click('[data-act="delTarget:3"]')
     page.wait_for_function("!targetList.some(t=>t.id===3)&&state.rev===rev")
     print("target form, persisted settings readback and versioned delete PASS",flush=True)

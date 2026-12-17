@@ -62,9 +62,13 @@ async def check(port):
         c.port.write(packet[9:] + packet)
         for _ in range(2):
             assert unpack(c.port.readline())["id"] == ident
-        await asyncio.sleep(.2)
-        result = await c.exchange(ident, "?")
-        assert result["result"]["error"] == 0
+        deadline = time.monotonic() + 3.0
+        while True:
+            result = await c.exchange(ident, "?")
+            if result.get("state") == "done" or time.monotonic() >= deadline:
+                break
+            await asyncio.sleep(.05)
+        assert result.get("state") == "done" and result["result"]["error"] == 0, result
         assert (await c.exchange(ident, request.split(" ", 3)[-1])) == result
         assert (await c.exchange(ident, "{}"))["state"] == "conflict"
         assert (await call("status"))["rev"] == config["rev"] + 1

@@ -914,6 +914,7 @@
       "</small></div>";
     const section = (t, s) =>
       "<section><h2>" + esc(t) + "</h2>" + s + "</section>";
+    const raw = (html) => ({ __html: html });
     const table = (cols, data) =>
       data.length
         ? '<div class="scroll"><table><thead><tr>' +
@@ -923,7 +924,7 @@
             .map(
               (r) =>
                 "<tr>" +
-                r.map((v) => "<td>" + esc(v) + "</td>").join("") +
+                r.map((v) => "<td>" + (v && v.__html != null ? v.__html : esc(v)) + "</td>").join("") +
                 "</tr>",
             )
             .join("") +
@@ -1850,8 +1851,10 @@
                 j.action ? "上报" : "监测",
                 j.mask,
                 j.runs + "/" + j.failures,
-                btn("runJob:" + j.id, "运行") +
-                  (j.id > 0 ? " " + btn("delJob:" + j.id, "删除", "danger") : ""),
+                raw(
+                  btn("runJob:" + j.id, "运行") +
+                    (j.id > 0 ? " " + btn("delJob:" + j.id, "删除", "danger") : ""),
+                ),
               ]),
             ) +
               '<div class="grid"><label>槽位 ID (1-7)<input id="jId" type="number" min="1" max="7" value="1"></label>' +
@@ -1915,8 +1918,10 @@
                 ["状态", "摘要", "历史"][t.source] || t.source,
                 t.client,
                 t.sentThrough + " / " + t.confirmedThrough + " / " + t.ackedThrough + " · 缺口 " + t.gap + " · 重试 " + t.retries + " · ACK 错误 " + t.ackError,
-                btn("runTarget:" + t.id, "触发") +
-                  (t.id > 0 ? " " + btn("delTarget:" + t.id, "删除", "danger") : ""),
+                raw(
+                  btn("runTarget:" + t.id, "触发") +
+                    (t.id > 0 ? " " + btn("delTarget:" + t.id, "删除", "danger") : ""),
+                ),
               ]),
             ) +
               '<div class="grid"><label>目标 ID (1-3)<input id="tId" type="number" min="1" max="3" value="1"></label>' +
@@ -2019,7 +2024,7 @@
                 "reboot",
                 "重启",
               ) +
-              '<p id="otaInfo"></p><p>HTTPS SHA-256 · ' + esc(state.tlsSHA256 || '未配置，使用 USB 运行 tools/tls_identity.py') + '</p>',
+              '<p id="otaInfo"></p><p style="overflow-wrap:anywhere">HTTPS SHA-256 · ' + esc(state.tlsSHA256 || '未配置，使用 USB 运行 tools/tls_identity.py') + '</p>',
           ) +
           details(
             "从 URL 安装",

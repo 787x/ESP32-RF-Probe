@@ -129,6 +129,7 @@ probe_config_state_t probe_config_status(esp_err_t *error);
 typedef enum { BALANCED, WIFI_5GHZ, WIFI_DEEP, BLE_FOCUS, IEEE_FOCUS, LOW_DATA, LONG_TERM, STORAGE_BALANCED, DETAIL, RAM_ONLY, STORAGE_OFF, STATS_ONLY } probe_preset_t;
 esp_err_t probe_preset(probe_preset_t preset, probe_config_t *out);
 probe_config_t probe_defaults(void);
+void probe_defaults_into(probe_config_t *out);
 esp_err_t probe_validate(const probe_config_t *cfg);
 esp_err_t probe_encode(const probe_config_t *cfg, char *out, size_t size);
 esp_err_t probe_patch(const char *text, probe_config_t *out);

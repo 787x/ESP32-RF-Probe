@@ -690,7 +690,7 @@ esp_err_t management_start(void) {
         return ESP_ERR_NO_MEM;
     }
     if (probe_get(startup) != ESP_OK) {
-        *startup = probe_defaults();
+        probe_defaults_into(startup);
         degraded_config = true;
     }
     queue = xQueueCreate(startup->limits.queue ? startup->limits.queue : 4, sizeof(slot_t *));

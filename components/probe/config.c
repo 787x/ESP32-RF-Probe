@@ -194,6 +194,11 @@ probe_config_t probe_defaults(void)
     return defaults;
 }
 
+void probe_defaults_into(probe_config_t *out)
+{
+    if (out) *out = defaults;
+}
+
 esp_err_t probe_preset(probe_preset_t preset, probe_config_t *out)
 {
     if(!out || (unsigned)preset>STATS_ONLY) return ESP_ERR_INVALID_ARG;

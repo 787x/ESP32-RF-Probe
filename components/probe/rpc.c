@@ -267,7 +267,7 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
         return ESP_ERR_INVALID_ARG;
     const char *text = NULL;
     if (IS("defaults")) {
-        *c = probe_defaults();
+        probe_defaults_into(c);
         c->beacon_test = effective->beacon_test;
     } else if (IS("import") || IS("validateImport")) {
         if (!opt_str(p, "text", "", &text) || !*text)
