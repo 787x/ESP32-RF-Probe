@@ -2,7 +2,7 @@
 #include "esp_http_server.h"
 #ifdef CONFIG_ESP_HTTPS_SERVER_ENABLE
 #include "esp_https_server.h"
-#include "tls_cert.inc"
+
 #endif
 #include "esp_ota_ops.h"
 #include "esp_random.h"
@@ -51,15 +51,27 @@ bool memory_available(unsigned extra) {
            free_ext > (size_t)startup->limits.external_kib * 1024;
 }
 
-bool io_busy(void) {
-    return io_running || (io_queue && uxQueueMessagesWaiting(io_queue) > 0);
+// One outstanding lease, including queue transit and completion delivery.
+// Only executor grants/releases it. While leased configuration and RF mode are pinned.
+static bool surveying;
+static atomic_bool io_done;
+static io_item_t completed;
+static esp_err_t io_result;
+bool io_busy(void) { return io_running; }
+bool io_owner(void) { return xTaskGetCurrentTaskHandle() == io_handle; }
+bool io_survey(void) { return surveying; }
+static bool enqueue(io_item_t item) {
+    if (io_busy() || pending_command() || !config_operational() || ota_mutating_blocked() ||
+        restart_at || !io_queue) return false;
+    surveying = item.slot && !strcmp(item.slot->cmd, "survey");
+    report_prepare();
+    io_running = true;
+    if (xQueueSend(io_queue, &item, 0)) return true;
+    io_running = surveying = false;
+    return false;
 }
-
 bool io_post_report(int target_index) {
-    if (!io_queue)
-        return false;
-    io_item_t item = {.kind = IO_REPORT, .slot = NULL, .target_index = target_index};
-    return xQueueSend(io_queue, &item, 0) == pdTRUE;
+    return enqueue((io_item_t){.kind = IO_REPORT, .target_index = target_index});
 }
 
 void report_local(const char *data, bool usb, bool ble) {
@@ -257,6 +269,7 @@ void link_info(cJSON *o) {
     extern unsigned gatt_lost(void);
     extern void gatt_info(cJSON *);
     gatt_info(o);
+    identity_info(o);
     NUM(o, "gattDrops", gatt_lost());
     NUM(o, "usbDrops", usb_drops);
     NUM(o, "usbRxErrors", usb_rx_errors);
@@ -286,67 +299,105 @@ void link_purge(void) {
     xSemaphoreGive(mutex);
 }
 
+static void publish(slot_t *s) {
+    memset(s->request, 0, sizeof s->request);
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    s->completed = NOW;
+    s->state = DONE;
+    xSemaphoreGive(mutex);
+}
+
 static void io_worker(void *arg) {
     io_item_t item;
     for (;;) {
-        if (xQueueReceive(io_queue, &item, portMAX_DELAY)) {
-            io_running = true;
-            if (item.kind == IO_SLOT && item.slot) {
-                slot_t *s = item.slot;
-                rpc_run(s->request, s->reply, s->usb);
-                memset(s->request, 0, sizeof s->request);
-                xSemaphoreTake(mutex, portMAX_DELAY);
-                s->completed = NOW;
-                s->state = DONE;
-                xSemaphoreGive(mutex);
-            } else if (item.kind == IO_REPORT) {
-                report_execute(item.target_index, NULL);
-            }
-            io_running = false;
-        }
+        if (!xQueueReceive(io_queue, &item, portMAX_DELAY)) continue;
+        if (item.kind == IO_SLOT)
+            rpc_run(item.slot->request, item.slot->reply, item.slot->usb);
+        else
+            io_result = config_operational() && !ota_mutating_blocked()
+                        ? report_execute(item.target_index, NULL) : ESP_ERR_INVALID_STATE;
+        completed = item;
+        io_done = true;
     }
 }
 
+static atomic_uint heartbeat;
+bool control_alive(void) {
+    return management_ready && heartbeat && (uint32_t)NOW - heartbeat < 3000;
+}
+
 static void executor(void *arg) {
+    monitor_bind_control();
+    identity_init();
     jobs_boot();
-    slot_t *s;
+    slot_t *s, *waiting = NULL;
     for (;;) {
+        heartbeat = NOW;
+        if (io_done) {
+            io_done = false;
+            report_complete();
+            surveying = false;
+            io_running = false;
+            if (completed.slot) publish(completed.slot);
+            else {
+                job_delivery_done(io_result);
+                if (waiting && !pending_command()) {
+                    snprintf(waiting->reply,sizeof waiting->reply,
+                       "{\"error\":%d,\"message\":\"%s\",\"rev\":%u}",io_result,esp_err_to_name(io_result),revision);
+                    publish(waiting);
+                    waiting=NULL;
+                }
+            }
+        }
+        uint32_t ticket = pending_command();
+        if (ticket) {
+            esp_err_t e = command_tick();
+            if (!pending_command() && waiting) {
+                if (!e && !strcmp(waiting->cmd,"reboot")) {
+                    e = history_flush();
+                    if (!e) restart_at = NOW + 2500;
+                }
+                snprintf(waiting->reply, sizeof waiting->reply,
+                    "{\"ticket\":%lu,\"error\":%d,\"message\":\"%s\",\"rev\":%u,\"phase\":%u}",
+                    (unsigned long)ticket,e,esp_err_to_name(e),revision,probe_save_phase());
+                publish(waiting);
+                waiting = NULL;
+            }
+        }
         if (xQueueReceive(queue, &s, pdMS_TO_TICKS(15))) {
             xSemaphoreTake(mutex, portMAX_DELAY);
             s->started = NOW;
             s->state = RUNNING;
-            bool offload = s->cmd[0] && rpc_is_io_cmd(s->cmd);
             xSemaphoreGive(mutex);
-            if (offload && io_queue) {
-                io_item_t item = {.kind = IO_SLOT, .slot = s, .target_index = -1};
-                if (xQueueSend(io_queue, &item, 0) == pdTRUE) {
+            if (rpc_is_io_cmd(s->cmd)) {
+                if (!enqueue((io_item_t){.kind=IO_SLOT,.slot=s}))
+                    strcpy(s->reply, "{\"error\":259,\"message\":\"ESP_ERR_INVALID_STATE\"}");
+                else goto tick;
+            } else {
+                bool leased=io_busy();
+                ticket = pending_command();
+                rpc_run(s->request, s->reply, s->usb);
+                if (!leased && io_busy()) {
+                    waiting=s;
                     goto tick;
                 }
-                // IO queue full: reject cleanly without blocking control plane.
-                strcpy(s->reply, "{\"error\":263,\"message\":\"ESP_ERR_TIMEOUT\"}");
-                memset(s->request, 0, sizeof s->request);
-                xSemaphoreTake(mutex, portMAX_DELAY);
-                s->completed = NOW;
-                s->state = DONE;
-                xSemaphoreGive(mutex);
-                goto tick;
+                if (!ticket && pending_command()) {
+                    waiting = s;
+                    goto tick;
+                }
             }
-            rpc_run(s->request, s->reply, s->usb);
-            memset(s->request, 0, sizeof s->request);
-            xSemaphoreTake(mutex, portMAX_DELAY);
-            s->completed = NOW;
-            s->state = DONE;
-            xSemaphoreGive(mutex);
+            publish(s);
         }
     tick:
-        if (restart_at && NOW >= restart_at)
-            esp_restart();
+        if (restart_at && NOW >= restart_at) esp_restart();
         ota_tick();
-        network_tick();
-        jobs_tick();
-        report_tick();
-        live_tick();
-        gatt_tick();
+        if (!pending_command() && !io_busy() && config_operational() && !ota_mutating_blocked()) {
+            network_tick();
+            jobs_tick();
+            if (!pending_command() && !io_busy()) report_tick();
+        }
+        if (!pending_command() && config_operational()) live_tick();
+        if (!surveying) gatt_tick();
     }
 }
 
@@ -506,10 +557,9 @@ esp_err_t web_enable(bool enable) {
         sc.httpd.max_open_sockets = startup->limits.clients > 3 ? 3 : startup->limits.clients;
         sc.httpd.lru_purge_enable = true;
         sc.httpd.recv_wait_timeout = sc.httpd.send_wait_timeout = startup->limits.idle_s;
-        sc.servercert = probe_tls_cert_pem;
-        sc.servercert_len = sizeof(probe_tls_cert_pem);
-        sc.prvtkey_pem = probe_tls_key_pem;
-        sc.prvtkey_len = sizeof(probe_tls_key_pem);
+        CHECK_RPC(identity_get(&sc.servercert,&sc.prvtkey_pem));
+        sc.servercert_len=strlen((const char *)sc.servercert)+1;
+        sc.prvtkey_len=strlen((const char *)sc.prvtkey_pem)+1;
         CHECK_RPC(httpd_ssl_start(&server, &sc));
         server_https = true;
 #else

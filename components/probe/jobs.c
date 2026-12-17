@@ -1,6 +1,6 @@
 #include "esp_rom_crc.h"
 #include "management.h"
-#include "nvs.h"
+#include "plans.h"
 #include <sys/param.h>
 #include <time.h>
 
@@ -26,7 +26,7 @@ typedef struct {
     int32_t last_day;
     uint32_t last_day_gen;
     int64_t next_at, threshold_at, last_run_at;
-    uint32_t runs, failures;
+    uint32_t runs, failures, skipped, queued, completed;
     esp_err_t last_error;
 } job_rt_t;
 
@@ -68,68 +68,54 @@ static void sync_primary_job(void) {
     j->target_id = -1;
 }
 
-static void load_jobs(void) {
-    if (jobs_loaded)
-        return;
-    jobs_loaded = true;
-    jobs_blob_t *blob = EXT(sizeof(*blob));
-    if (blob) {
-        nvs_handle_t h;
-        if (!nvs_open("pr4", NVS_READONLY, &h)) {
-            size_t len = sizeof(*blob);
-            if (!nvs_get_blob(h, "jobs", blob, &len) && len == sizeof(*blob) &&
-                blob->magic == JOBS_MAGIC &&
-                esp_rom_crc32_le(0, (const uint8_t *)blob->items, sizeof blob->items) ==
-                    blob->crc) {
-                memcpy(jobs, blob->items, sizeof jobs);
-            }
-            // Restore persisted calendar day markers
-            for (int i = 0; i < MAX_JOBS; i++) {
-                char k[12];
-                snprintf(k, sizeof k, "jday%d", i);
-                int32_t d = 0;
-                if (!nvs_get_i32(h, k, &d)) {
-                    job_rt[i].last_day = d;
-                    job_rt[i].last_day_gen = jobs[i].plan_gen;
-                }
-            }
-            nvs_close(h);
-        }
-        free(blob);
-    }
+static esp_err_t load_error;
+static int64_t retry_load;
+static esp_err_t load_jobs(void) {
+    if (jobs_loaded) return ESP_OK;
+    if (NOW < retry_load) return load_error;
+    retry_load = NOW + 5000;
+    load_error = read_plan("jobs",JOBS_MAGIC,jobs,sizeof jobs);
+    if (load_error) return load_error;
+    memset(job_rt,0,sizeof job_rt);
     sync_primary_job();
+    jobs_loaded = true;
+    return ESP_OK;
 }
 
-static esp_err_t save_jobs(void) {
-    jobs_blob_t *blob = EXT(sizeof(*blob));
-    if (!blob)
-        return ESP_ERR_NO_MEM;
-    blob->magic = JOBS_MAGIC;
-    memcpy(blob->items, jobs, sizeof blob->items);
-    blob->crc = esp_rom_crc32_le(0, (const uint8_t *)blob->items, sizeof blob->items);
-    nvs_handle_t h;
-    esp_err_t e = nvs_open("pr4", NVS_READWRITE, &h);
-    if (!e) {
-        e = nvs_set_blob(h, "jobs", blob, sizeof(*blob));
-        if (!e)
-            e = nvs_commit(h);
-        nvs_close(h);
-    }
-    free(blob);
+static esp_err_t publish_job(unsigned id, const job_cfg_t *next) {
+    esp_err_t e = save_plan("jobs",JOBS_MAGIC,jobs,sizeof jobs,id,next,sizeof *next,&jobs_loaded);
+    if (!jobs_loaded) load_error = e;
+    if (!e) memset(&job_rt[id],0,sizeof job_rt[id]);
     return e;
 }
 
-static void persist_job_day(int id, int32_t day) {
+// Reserve a calendar occurrence durably before issuing its side effect.
+static esp_err_t reserve_day(int id, int32_t day) {
     nvs_handle_t h;
-    if (!nvs_open("pr4", NVS_READWRITE, &h)) {
-        char k[12];
-        snprintf(k, sizeof k, "jday%d", id);
-        if (!nvs_set_i32(h, k, day))
-            nvs_commit(h);
-        nvs_close(h);
+    CHECK_RPC(nvs_open(PLAN_NS,NVS_READWRITE,&h));
+    char k[16];
+    snprintf(k,sizeof k,"day%d",id);
+    uint64_t prev=0;
+    uint32_t identity=esp_rom_crc32_le(0,(uint8_t *)&jobs[id],sizeof jobs[id]);
+    uint64_t stamp=((uint64_t)identity<<32)|(uint32_t)day;
+    esp_err_t e=nvs_get_u64(h,k,&prev);
+    if (e==ESP_ERR_NVS_NOT_FOUND) {
+        int32_t old=0;
+        char legacy[16];
+        snprintf(legacy,sizeof legacy,"jday%d",id);
+        e=nvs_get_i32(h,legacy,&old);
+        if (e==ESP_ERR_NVS_NOT_FOUND) e=ESP_OK;
+        if (!e && old>=day) e=ESP_ERR_INVALID_STATE;
+    } else if (!e && (prev>>32)==identity && (uint32_t)prev>=(uint32_t)day)
+        e=ESP_ERR_INVALID_STATE;
+    if (!e) e=nvs_set_u64(h,k,stamp);
+    if (!e) e=nvs_commit(h);
+    nvs_close(h);
+    if (!e || e==ESP_ERR_INVALID_STATE) {
+        job_rt[id].last_day=day;
+        job_rt[id].last_day_gen=jobs[id].plan_gen;
     }
-    job_rt[id].last_day = day;
-    job_rt[id].last_day_gen = jobs[id].plan_gen;
+    return e;
 }
 
 static void capture_rounds(const monitor_status_t *m, unsigned mask, unsigned count) {
@@ -159,9 +145,8 @@ static bool reached(const monitor_status_t *m) {
 }
 
 void jobs_changed(void) {
-    jobs[0].plan_gen++;
+    jobs[0].plan_gen = 0;
     job_rt[0].next_at = job_rt[0].threshold_at = 0;
-    scheduled = false;
     // Do NOT clear pause_reason / paused_session here: modifying future job plans
     // must not strand an active auto-management or network-recovery paused scan!
 }
@@ -189,78 +174,122 @@ static unsigned auto_protocol_mask(void) {
     return m;
 }
 
-static esp_err_t start(unsigned mask, unsigned duration, unsigned count, int job_id,
-                       uint32_t *out_ticket) {
+static struct transition {
+    enum { NONE, STARTING, PAUSING, RESUMING, STOPPING } op;
+    int id;
+    unsigned duration;
+    pause_reason_t why;
+    bool automatic, calendar;
+} change;
+static int replacement=-1, delivery_job=-1;
+static bool replacement_manual;
+static esp_err_t execute_job(int id,bool manual,uint32_t *ticket);
+
+static void account(int id,esp_err_t e) {
+    if (id<0) return;
+    job_rt_t *rt=job_rt+id;
+    rt->last_error=e;
+    if (e) rt->failures++;
+    else { rt->runs++; rt->last_run_at=NOW; }
+}
+void job_delivery_done(esp_err_t e) {
+    account(delivery_job,e);
+    if (!e && delivery_job>=0) job_rt[delivery_job].completed++;
+    delivery_job=-1;
+}
+static void stopped(int64_t at) {
+    if (active_job_id>=0) job_rt[active_job_id].completed++;
+    pause_reason=PAUSE_NONE;
+    paused_session=active_run_id=rounds=0;
+    scheduled=false;
+    stop_at=0;
+    active_job_id=-1;
+    if (paused_at) { paused_ms+=at-paused_at; paused_at=0; }
+}
+void jobs_complete(esp_err_t e,int64_t at) {
+    struct transition t=change;
+    change=(struct transition){0};
+    job_result=e;
+    if (t.op==STARTING) {
+        account(t.id,e);
+        if (t.automatic) {
+            if (!e) auto_state=AUTO_STARTED;
+            else if (++auto_attempts>=MAX_AUTO_RETRIES) auto_state=AUTO_PERMANENT_FAIL;
+            else { auto_state=AUTO_RETRY_WAIT; auto_next_at=NOW+5000; }
+        }
+        if (e && radio_current()==RF_MONITOR) radio_grant(RF_MANAGEMENT);
+    }
+    if (e) {
+        if (replacement>=0) account(replacement,e);
+        replacement=-1;
+        return;
+    }
     monitor_status_t m;
     monitor_status(&m);
-    if (m.phase != MON_IDLE || !mask || mask > 7 || duration > 604800 || count > 100000)
+    if (t.op==STOPPING) {
+        stopped(at);
+        int next=replacement;
+        replacement=-1;
+        if (next>=0) job_result=execute_job(next,replacement_manual,NULL);
+    } else if (m.phase==MON_IDLE) {
+        // An independent storage STOP may already have superseded this command.
+        stopped(at);
+    } else if (t.op==STARTING) {
+        session=m.session;
+        stop_at=t.duration ? at+t.duration*1000LL : 0;
+        slice_at=at+startup->net.offline_s*1000LL;
+        pause_reason=PAUSE_NONE;
+        active_job_id=t.id;
+        active_run_id=++run_seq;
+        scheduled=t.calendar;
+    } else if (m.session==session && t.op==PAUSING) {
+        paused_session=m.session;
+        paused_at=at;
+        pause_reason=t.why;
+        if (t.why==PAUSE_AUTO_WINDOW) slice_at=at+startup->net.window_s*1000LL;
+        if (t.why==PAUSE_NET_RECOVERY) radio_grant(RF_MANAGEMENT);
+    } else if (m.session==session && t.op==RESUMING) {
+        paused_ms+=at-paused_at;
+        paused_at=0;
+        pause_reason=PAUSE_NONE;
+        slice_at=at+startup->net.offline_s*1000LL;
+    }
+}
+static esp_err_t track(struct transition t,esp_err_t e,uint32_t *ticket) {
+    change=t;
+    e=finish_command(e,false,ticket);
+    if (e!=ESP_ERR_NOT_FINISHED) jobs_complete(e,NOW);
+    return e;
+}
+static esp_err_t start(unsigned mask,unsigned duration,unsigned count,int id,uint32_t *ticket) {
+    monitor_status_t m;
+    monitor_status(&m);
+    if (m.phase!=MON_IDLE || !mask || mask>7 || duration>604800 || count>100000)
         return ESP_ERR_INVALID_ARG;
-    if (startup->net.policy == 3 && (mask != MON_WIFI || effective->wifi_monitor.order != 2))
+    if (startup->net.policy==3 && (mask!=MON_WIFI || effective->wifi_monitor.order!=2))
         return ESP_ERR_NOT_SUPPORTED;
     CHECK_RPC(network_grant(mask));
     if (!memory_available(m.radio_stack ? 4096 : 18000)) {
-        if (radio_current() == RF_MONITOR)
-            radio_grant(RF_MANAGEMENT);
+        if (radio_current()==RF_MONITOR) radio_grant(RF_MANAGEMENT);
         return ESP_ERR_NO_MEM;
     }
-    capture_rounds(&m, mask, count);
-    esp_err_t e = finish_command(monitor_start(radio_current() == RF_HOME ? MON_WIFI : mask), false,
-                                 out_ticket);
-    if (!e) {
-        monitor_status(&m);
-        session = m.session;
-        stop_at = duration ? NOW + duration * 1000LL : 0;
-        slice_at = NOW + startup->net.offline_s * 1000LL;
-        pause_reason = PAUSE_NONE;
-        active_job_id = job_id;
-        active_run_id = ++run_seq;
-    } else if (e != ESP_ERR_NOT_FINISHED && radio_current() == RF_MONITOR) {
-        radio_grant(RF_MANAGEMENT);
-    }
-    return e;
+    capture_rounds(&m,mask,count);
+    return track((struct transition){.op=STARTING,.id=id,.duration=duration},
+                 monitor_start(radio_current()==RF_HOME ? MON_WIFI : mask),ticket);
 }
-
-static esp_err_t pause_job(pause_reason_t why, uint32_t *out_ticket) {
-    CHECK_RPC(finish_command(monitor_pause(), false, out_ticket));
+static esp_err_t pause_job(pause_reason_t why,uint32_t *ticket) {
+    return track((struct transition){.op=PAUSING,.why=why},monitor_pause(),ticket);
+}
+static esp_err_t resume_job(uint32_t *ticket) {
     monitor_status_t m;
     monitor_status(&m);
-    paused_session = m.session;
-    paused_at = NOW;
-    pause_reason = why;
-    if (why == PAUSE_AUTO_WINDOW)
-        slice_at = NOW + startup->net.window_s * 1000LL;
-    if (why == PAUSE_NET_RECOVERY)
-        radio_grant(RF_MANAGEMENT);
-    return ESP_OK;
-}
-
-static esp_err_t resume_job(uint32_t *out_ticket) {
-    monitor_status_t m;
-    monitor_status(&m);
-    if (m.phase != MON_PAUSED || m.session != paused_session)
-        return ESP_ERR_INVALID_STATE;
+    if (m.phase!=MON_PAUSED || m.session!=paused_session) return ESP_ERR_INVALID_STATE;
     CHECK_RPC(network_grant(m.mask));
-    if (radio_current() != RF_HOME && (m.mask & MON_WIFI))
-        CHECK_RPC(shared_wifi_resume());
-    CHECK_RPC(finish_command(monitor_resume(), false, out_ticket));
-    paused_ms += NOW - paused_at;
-    paused_at = 0;
-    pause_reason = PAUSE_NONE;
-    slice_at = NOW + startup->net.offline_s * 1000LL;
-    return ESP_OK;
+    if (radio_current()!=RF_HOME && (m.mask&MON_WIFI)) CHECK_RPC(shared_wifi_resume());
+    return track((struct transition){.op=RESUMING},monitor_resume(),ticket);
 }
-
-static esp_err_t stop_job(uint32_t *out_ticket) {
-    pause_reason = PAUSE_NONE;
-    paused_session = 0;
-    stop_at = 0;
-    rounds = 0;
-    active_job_id = -1;
-    if (paused_at) {
-        paused_ms += NOW - paused_at;
-        paused_at = 0;
-    }
-    return finish_command(monitor_stop(), false, out_ticket);
+static esp_err_t stop_job(uint32_t *ticket) {
+    return track((struct transition){.op=STOPPING},monitor_stop(),ticket);
 }
 
 static esp_err_t execute_job(int id, bool manual, uint32_t *out_ticket) {
@@ -268,35 +297,34 @@ static esp_err_t execute_job(int id, bool manual, uint32_t *out_ticket) {
         return ESP_ERR_INVALID_ARG;
     const job_cfg_t *j = &jobs[id];
     job_rt_t *rt = &job_rt[id];
-    esp_err_t e;
-    if (j->action == 1) {
-        e = io_post_report(j->target_id) ? ESP_OK : ESP_ERR_TIMEOUT;
-    } else {
-        monitor_status_t m;
-        monitor_status(&m);
-        if (m.phase != MON_IDLE) {
-            if (j->conflict == 1 && (manual || active_job_id < 0 ||
-                                     j->priority >= jobs[active_job_id].priority)) {
-                CHECK_RPC(stop_job(out_ticket));
-            } else {
-                return j->conflict == 0 ? ESP_OK : ESP_ERR_INVALID_STATE;
-            }
+    if (j->action==1) {
+        if (!io_post_report(j->target_id)) {
+            account(id,ESP_ERR_INVALID_STATE);
+            return ESP_ERR_INVALID_STATE;
         }
-        e = start(j->mask, j->duration_s, j->rounds, id, out_ticket);
+        delivery_job=id;
+        rt->queued++;
+        return ESP_ERR_NOT_FINISHED;
     }
-    rt->last_error = e;
-    if (!e) {
-        rt->runs++;
-        rt->last_run_at = NOW;
-        scheduled = !manual;
-    } else {
-        rt->failures++;
+    monitor_status_t m;
+    monitor_status(&m);
+    if (m.phase!=MON_IDLE) {
+        if (j->conflict!=1 || (!manual && active_job_id>=0 && j->priority<jobs[active_job_id].priority)) {
+            rt->skipped++;
+            return ESP_ERR_INVALID_STATE;
+        }
+        replacement=id;
+        replacement_manual=manual;
+        return stop_job(out_ticket);
     }
+    esp_err_t e=start(j->mask,j->duration_s,j->rounds,id,out_ticket);
+    if (e==ESP_ERR_NOT_FINISHED) { change.calendar=!manual; rt->queued++; }
+    else if (e) account(id,e);
     return e;
 }
 
 esp_err_t jobs_command(const char *cmd, cJSON *p, cJSON *out) {
-    load_jobs();
+    if (!strncmp(cmd,"jobs.",5)) CHECK_RPC(load_jobs());
     sync_primary_job();
     uint32_t ticket = 0;
     if (IS("report")) {
@@ -364,6 +392,9 @@ esp_err_t jobs_command(const char *cmd, cJSON *p, cJSON *out) {
             NUM(r, "id", i);
             NUM(r, "enabled", j->enabled);
             STR(r, "name", j->name);
+            NUM(r,"queued",rt->queued);
+            NUM(r,"skipped",rt->skipped);
+            NUM(r,"completed",rt->completed);
             NUM(r, "planGen", j->plan_gen);
             NUM(r, "mask", j->mask);
             NUM(r, "durationS", j->duration_s);
@@ -406,9 +437,8 @@ esp_err_t jobs_command(const char *cmd, cJSON *p, cJSON *out) {
         uint32_t id = 0;
         if (!ITEM(p, "id") || !opt_u32(p, "id", 0, 1, MAX_JOBS - 1, &id))
             return ESP_ERR_INVALID_ARG;
-        memset(&jobs[id], 0, sizeof jobs[id]);
-        memset(&job_rt[id], 0, sizeof job_rt[id]);
-        return save_jobs();
+        if ((int)id==active_job_id) return ESP_ERR_INVALID_STATE;
+        return publish_job(id,&(job_cfg_t){.plan_gen=jobs[id].plan_gen+1});
     }
     if (IS("jobs.set")) {
         uint32_t id = 0;
@@ -460,8 +490,8 @@ esp_err_t jobs_command(const char *cmd, cJSON *p, cJSON *out) {
             return ESP_ERR_INVALID_ARG;
         next.used = true;
         next.enabled = en;
-        strcpy(next.name, name);
-        next.plan_gen++;
+        if (name!=next.name) strcpy(next.name, name);
+        next.plan_gen=jobs[id].plan_gen+1;
         next.mask = mask;
         next.duration_s = dur;
         next.period_s = per;
@@ -477,10 +507,8 @@ esp_err_t jobs_command(const char *cmd, cJSON *p, cJSON *out) {
         next.conflict = (uint8_t)conf;
         next.priority = (uint8_t)prio;
         next.target_id = (int8_t)tid;
-        jobs[id] = next;
-        job_rt[id].next_at = 0;
-        job_rt[id].threshold_at = 0;
-        return save_jobs();
+        if ((int)id==active_job_id) return ESP_ERR_INVALID_STATE;
+        return publish_job(id,&next);
     }
     return ESP_ERR_NOT_SUPPORTED;
 }
@@ -546,7 +574,7 @@ static void format_local_push(char *data, size_t cap, uint32_t mode, const monit
 void jobs_tick(void) {
     if (!config_operational() || ota_mutating_blocked() || restart_at)
         return;
-    load_jobs();
+    bool plans_ready = load_jobs()==ESP_OK;
     sync_primary_job();
     monitor_status_t m;
     monitor_status(&m);
@@ -566,7 +594,8 @@ void jobs_tick(void) {
             } else {
                 esp_err_t e = start(mask, 0, 0, -1, NULL);
                 job_result = e;
-                if (!e) {
+                if (e==ESP_ERR_NOT_FINISHED) change.automatic=true;
+                else if (!e) {
                     auto_state = AUTO_STARTED;
                 } else if (e == ESP_ERR_NOT_SUPPORTED || e == ESP_ERR_INVALID_ARG) {
                     auto_state = AUTO_PERMANENT_FAIL;
@@ -590,7 +619,7 @@ void jobs_tick(void) {
         pause_reason = PAUSE_NONE;
         paused_session = 0;
         stop_at = 0;
-        active_job_id = -1;
+        stopped(NOW);
     }
     if (((stop_at && NOW >= stop_at) || reached(&m)) && session == m.session) {
         job_result = stop_job(NULL);
@@ -630,7 +659,7 @@ void jobs_tick(void) {
         report_local(data, false, true);
         ble_at = NOW + effective->reporting.ble_s * 1000LL;
     }
-    if (startup->system.mode != SCHEDULED)
+    if (!plans_ready || pending_command() || startup->system.mode != SCHEDULED)
         return;
     for (int i = 0; i < MAX_JOBS; i++) {
         const job_cfg_t *j = &jobs[i];
@@ -657,11 +686,10 @@ void jobs_tick(void) {
         if (!due)
             continue;
         rt->threshold_at = 0;
-        esp_err_t e = execute_job(i, false, NULL);
-        job_result = e;
-        // Only consume calendar day if the job actually started (or conflict policy is skip).
-        if (j->trigger == 2 && (!e || j->conflict == 0))
-            persist_job_day(i, cal_day);
+        esp_err_t e = j->trigger==2 ? reserve_day(i,cal_day) : ESP_OK;
+        if (!e) e=execute_job(i,false,NULL);
+        else rt->last_error=e;
+        job_result=e;
         uint32_t wait_s = j->trigger >= 3 ? (j->cooldown_s ?: (j->period_s ?: 60))
                                           : (j->period_s ?: 60);
         rt->next_at = NOW + (int64_t)wait_s * 1000LL;
@@ -670,7 +698,7 @@ void jobs_tick(void) {
 }
 
 void jobs_info(cJSON *o) {
-    load_jobs();
+    NUM(o,"jobsError",load_error);
     NUM(o, "scheduled", scheduled);
     NUM(o, "activeJob", active_job_id);
     NUM(o, "activeRun", active_run_id);

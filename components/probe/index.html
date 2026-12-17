@@ -746,6 +746,8 @@
     }
     const err = (e) => toast(e?.message || String(e));
     function rpc(cmd, p = {}, resume) {
+      const editing = /^(jobs|targets)\.(set|delete)$/.test(cmd);
+      if (editing) p.rev = rev;
       let run = async () => {
         if (!link) throw Error("请先连接设备");
         let id =
@@ -788,6 +790,7 @@
                   r.message +
                   (r.error === 266 ? "，请重新读取配置并检查版本" : ""),
               );
+            if (editing) rev = r.rev;
             return r;
           }
           if (!["accepted", "running"].includes(a.state)) {
@@ -1911,7 +1914,7 @@
                 t.url,
                 ["状态", "摘要", "历史"][t.source] || t.source,
                 t.client,
-                t.sentThrough + "/" + t.ackedThrough,
+                t.sentThrough + " / " + t.confirmedThrough + " / " + t.ackedThrough + " · 缺口 " + t.gap + " · 重试 " + t.retries + " · ACK 错误 " + t.ackError,
                 btn("runTarget:" + t.id, "触发") +
                   (t.id > 0 ? " " + btn("delTarget:" + t.id, "删除", "danger") : ""),
               ]),
@@ -2009,7 +2012,7 @@
                 "reboot",
                 "重启",
               ) +
-              '<p id="otaInfo"></p>',
+              '<p id="otaInfo"></p><p>HTTPS SHA-256 · ' + esc(state.tlsSHA256 || '未配置，使用 USB 运行 tools/tls_identity.py') + '</p>',
           ) +
           details(
             "从 URL 安装",
@@ -2211,6 +2214,7 @@
         $("raw").value = await e.target.files[0].text();
     });
     let abort = false;
+    let otaSession;
     async function install() {
       let file = $("image").files[0];
       if (!file || file.size > state.size)
@@ -2218,11 +2222,11 @@
       if (!confirm("写入非运行应用槽并选为下次启动镜像？")) return;
       let data = new Uint8Array(await file.arrayBuffer());
       let sha256 = await digest(data);
-      await rpc("ota.begin", { size: file.size, sha256, confirm: "INSTALL" });
+      ({otaSession} = await rpc("ota.begin", { size: file.size, sha256, confirm: "INSTALL" }));
       abort = false;
       for (let offset = 0; offset < data.length; offset += 4096) {
         if (abort) return;
-        let r = await rpc("ota.write", {
+        let r = await rpc("ota.write", { otaSession,
           offset,
           data: btoa(String.fromCharCode(...data.slice(offset, offset + 4096))),
         });
@@ -2230,7 +2234,7 @@
         $("otaInfo").textContent = r.offset + " / " + file.size + " B";
       }
       if (!abort) {
-        await rpc("ota.end");
+        await rpc("ota.end", {otaSession});
         $("otaInfo").textContent = "已校验并选择启动槽，请手动重启。";
       }
     }
@@ -2488,6 +2492,12 @@
       if (["protect", "unprotect", "preview", "clear"].includes(a)) {
         p = { ...readFilter(), generation: state.generation };
         if (p.cache) throw Error("该操作只适用于 Flash");
+        if (["protect","unprotect"].includes(a)) {
+          for (let [key,value] of Object.entries(p))
+            if (!["from","to","generation"].includes(key) && value)
+              throw Error("保护操作只支持起止记录 ID，请先移除其他筛选条件");
+          p = {from:p.from,to:p.to,generation:p.generation};
+        }
         if (a === "preview") {
           let r = await rpc(a, p);
           preview = JSON.stringify(p);
@@ -2538,7 +2548,7 @@
       }
       if (a === "abort") {
         abort = true;
-        rpc("ota.cancel")
+        rpc("ota.cancel", {otaSession: otaSession || state.otaSession})
           .then(() => toast("已取消"))
           .catch(err);
         return;
@@ -2575,11 +2585,13 @@
         await refresh();
         if (page <= 4 && state.mask) {
           let r = await rpc("live", {
-            ...(liveAfter ? { after: liveAfter } : {}),
+            ...(liveAfter ? { after: liveAfter, streamGen: liveGen } : {}),
             types: [482, 259, 8, 304, 4][page],
           });
+          liveGen = r.streamGen;
           liveAfter = r.after;
-          missing += Number(r.missing);
+          if (r.stale) { events = []; missing = 0; }
+          missing += Number(r.missing || 0);
           events = events.concat(r.events).slice(-160);
         }
         if (!page) render();

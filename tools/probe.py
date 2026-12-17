@@ -109,12 +109,16 @@ class Client:
         with urllib.request.urlopen(req, timeout=10, context=ctx) as response:
             return json.load(response)
 
-    async def call(self, cmd, **params):
-        ident = secrets.token_hex(10)
+    async def call(self, cmd, *, resume_id=None, **params):
+        ident = resume_id or secrets.token_hex(10)
+        self.last_id = ident
         body = json.dumps(dict(cmd=cmd, **params), ensure_ascii=False, separators=(",", ":"))
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
-            answer = await self.exchange(ident, body)
+            try:
+                answer = await self.exchange(ident, "?" if resume_id else body)
+            except (TimeoutError, OSError) as exc:
+                raise TimeoutError(f"result unknown, resume with --resume {ident}") from exc
             if answer.get("id") != ident:
                 raise RuntimeError(answer)
             if answer.get("state") == "done":
@@ -131,13 +135,16 @@ async def main():
     parser.add_argument("address", help="COM6, ble:ADDRESS or http://192.168.4.1")
     parser.add_argument("cmd", nargs="?", default="status")
     parser.add_argument("params", nargs="?", default="{}", help="JSON object or @file")
+    parser.add_argument("--resume", help="poll an existing RP1 request ID")
     parser.add_argument("--download", type=Path)
     parser.add_argument("--install", type=Path)
     parser.add_argument("--insecure", action="store_true", help="skip TLS cert verify for local self-signed HTTPS")
     a = parser.parse_args()
     params = json.loads(Path(a.params[1:]).read_text(encoding="utf8") if a.params.startswith("@") else a.params)
     async with Client(a.address, insecure=a.insecure) as c:
-        if a.install:
+        if a.resume:
+            result = await c.call("", resume_id=a.resume)
+        elif a.install:
             image = a.install.read_bytes()
             result = await c.call("ota.begin", size=len(image), sha256=hashlib.sha256(image).hexdigest(), confirm="INSTALL")
             sess = result.get("otaSession")
@@ -149,7 +156,7 @@ async def main():
                     kw["otaSession"] = sess
                 result = await c.call("ota.write", **kw)
             if not result["error"]:
-                result = await c.call("ota.end")
+                result = await c.call("ota.end", otaSession=sess)
         elif a.download:
             st = await c.call("status")
             dev_gen = st.get("generation", "")

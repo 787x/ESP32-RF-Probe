@@ -26,22 +26,22 @@ async def test(port, path, fail):
         assert before["phase"] == 0
         opts = dict(size=len(image), sha256=sha, confirm="INSTALL")
         assert (await c.call("ota.begin", **(opts | {"size": 4194305})))["error"]
-        await check("ota.begin", **opts)
-        await check("ota.cancel")
+        sess = (await check("ota.begin", **opts))["otaSession"]
+        await check("ota.cancel", otaSession=sess)
         for byte in (0, 12):
-            await check("ota.begin", **opts)
+            sess = (await check("ota.begin", **opts))["otaSession"]
             bad = bytearray(image[:4096])
             bad[byte] ^= 1
-            assert (await c.call("ota.write", data=base64.b64encode(bad).decode(), offset=0))["error"]
+            assert (await c.call("ota.write", otaSession=sess, data=base64.b64encode(bad).decode(), offset=0))["error"]
         print("oversize, cancellation, header and chip rejection PASS", flush=True)
-        await check("ota.begin", **opts)
+        sess = (await check("ota.begin", **opts))["otaSession"]
         for offset in range(0, len(image), 4096):
             chunk = image[offset:offset+4096]
-            r = await check("ota.write", data=base64.b64encode(chunk).decode(), offset=offset)
+            r = await check("ota.write", otaSession=sess, data=base64.b64encode(chunk).decode(), offset=offset)
             assert r["offset"] == offset + len(chunk)
             if offset % 262144 == 0:
                 print(offset, flush=True)
-        await check("ota.end")
+        await check("ota.end", otaSession=sess)
         assert (await check("status"))["selected"]
         await check("reboot")
     await asyncio.sleep(7)

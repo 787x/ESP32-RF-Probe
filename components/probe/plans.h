@@ -1,0 +1,64 @@
+#pragma once
+#include "nvs.h"
+#include "esp_rom_crc.h"
+#ifdef PROBE_MANAGEMENT_TEST
+#define PLAN_NS "pr4_test"
+#else
+#define PLAN_NS "pr4"
+#endif
+
+// Existing blob layout: magic, CRC32, fixed array. Absence alone means empty.
+static esp_err_t read_plan(const char *key, uint32_t magic, void *items, size_t bytes) {
+    nvs_handle_t h;
+    esp_err_t e = nvs_open(PLAN_NS, NVS_READONLY, &h);
+    if (e == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (e) return e;
+    uint32_t *buf = EXT(bytes + 8);
+    size_t n = bytes + 8;
+    e = buf ? nvs_get_blob(h, key, buf, &n) : ESP_ERR_NO_MEM;
+    if (e == ESP_ERR_NVS_NOT_FOUND) {
+        nvs_type_t type;
+        e = nvs_find_key(h,key,&type);
+        if (!e) e = ESP_ERR_NVS_TYPE_MISMATCH;
+        else if (e == ESP_ERR_NVS_NOT_FOUND) e = ESP_OK;
+    } else if (!e) {
+        if (n != bytes+8 || buf[0] != magic ||
+            buf[1] != esp_rom_crc32_le(0,(uint8_t *)(buf+2),bytes))
+            e = ESP_ERR_INVALID_CRC;
+        else memcpy(items,buf+2,bytes);
+    }
+    free(buf);
+    nvs_close(h);
+    return e;
+}
+
+// Reopen and verify even on a commit error. A confirmed write with an SDK
+// error is quarantined until reload; never publish a speculative array.
+static esp_err_t save_plan(const char *key, uint32_t magic, void *items, size_t bytes,
+                           unsigned id, const void *next, size_t stride, bool *loaded) {
+    uint32_t *buf = EXT(bytes+8);
+    void *check = EXT(bytes);
+    if (!buf || !check) { free(buf); free(check); return ESP_ERR_NO_MEM; }
+    uint8_t *data = (uint8_t *)(buf+2);
+    memcpy(data,items,bytes);
+    memcpy(data+stride*id,next,stride);
+    buf[0]=magic;
+    buf[1]=esp_rom_crc32_le(0,data,bytes);
+    nvs_handle_t h;
+    esp_err_t e = nvs_open(PLAN_NS,NVS_READWRITE,&h);
+    if (!e) {
+        e=nvs_set_blob(h,key,buf,bytes+8);
+        if (!e) e=nvs_commit(h);
+        nvs_close(h);
+        esp_err_t r=read_plan(key,magic,check,bytes);
+        if (r || memcmp(check,data,bytes)) e=e ?: (r ?: ESP_ERR_INVALID_RESPONSE);
+        if (e && (r || memcmp(check,items,bytes))) *loaded=false;
+    }
+    if (!e) {
+        memcpy(items,data,bytes);
+        bump_revision();
+    }
+    free(check);
+    free(buf);
+    return e;
+}

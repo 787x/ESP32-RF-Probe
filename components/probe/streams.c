@@ -255,13 +255,17 @@ esp_err_t live_read(cJSON *p, cJSON *out) {
     uint64_t cur_head = priority ? stats_head : head;
     uint64_t cur_floor = priority ? stats_floor : floor_id;
 
+    uint32_t token=(stream_gen & 0x7fffffffU) ?: 1;
+    if (priority) token|=0x80000000U;
+    NUM(out,"priority",priority);
+    if (ITEM(p,"after") && !ITEM(p,"streamGen")) return ESP_ERR_INVALID_ARG;
     uint32_t req_gen = 0;
     if (ITEM(p, "streamGen")) {
         if (!opt_u32(p, "streamGen", 0, 1, UINT32_MAX, &req_gen))
             return ESP_ERR_INVALID_ARG;
-        if (req_gen != stream_gen) {
+        if (req_gen != token) {
             NUM(out, "streamSchema", 1);
-            NUM(out, "streamGen", stream_gen);
+            NUM(out, "streamGen", token);
             NUM(out, "stale", 1);
             BIG(out, "after", cur_floor);
             cJSON_AddArrayToObject(out, "events");
@@ -275,7 +279,7 @@ esp_err_t live_read(cJSON *p, cJSON *out) {
     if (pos > cur_head)
         return ESP_ERR_INVALID_STATE;
     NUM(out, "streamSchema", 1);
-    NUM(out, "streamGen", stream_gen);
+    NUM(out, "streamGen", token);
     NUM(out, "stale", 0);
     BIG(out, "missing", pos < cur_floor ? cur_floor - pos : 0);
     pos = MAX(pos, cur_floor);
@@ -373,6 +377,20 @@ static bool filter_has_constraints(const history_filter_t *f) {
 }
 
 esp_err_t history_rpc(const char *cmd, cJSON *p, cJSON *out) {
+    const char *allowed=IS("protect") || IS("unprotect") ? " cmd generation from to " :
+        IS("ack") ? " cmd generation client through confirm " :
+        IS("format") ? " cmd confirm " : IS("flush") ? " cmd " :
+        IS("clear") || IS("preview") ?
+        " cmd generation from to boot since until types session revision protocol band channel cache reverse utc confirm " : NULL;
+    if (allowed) {
+        cJSON *v;
+        cJSON_ArrayForEach(v,p) {
+            char word[32];
+            if (!v->string[0] || strlen(v->string)>28 || strchr(v->string,' ')) return ESP_ERR_INVALID_ARG;
+            snprintf(word,sizeof word," %s ",v->string);
+            if (!strstr(allowed,word)) return ESP_ERR_INVALID_ARG;
+        }
+    }
     if (IS("flush"))
         return history_flush();
     if (IS("format")) {

@@ -32,6 +32,10 @@ static TaskHandle_t task;
 static monitor_command_t history[8];
 static uint32_t serial;
 static bool committing, detached;
+static TaskHandle_t control;
+static uint32_t control_ticket;
+void monitor_bind_control(void) { control = xTaskGetCurrentTaskHandle(); }
+uint32_t management_ticket(void) { return control_ticket; }
 static atomic_uint plan_epoch = 1;
 static atomic_uint wait_ms = 4000;
 static monitor_command_t *current(void)
@@ -503,6 +507,16 @@ static esp_err_t submit(operation_t op, const probe_config_t *c, unsigned mask, 
     if (!xQueueSend(commands, &op, 0)) {
         current()->state = CMD_FINISHED;
         current()->result = ESP_FAIL;
+    }
+    // Publish the actual ticket before the radio task can observe the submission.
+    // History STOP_MONITOR and non-management callers retain their synchronous contract.
+    if (xTaskGetCurrentTaskHandle() == control && !expected && busy()) {
+        control_ticket = serial;
+        detached = op == APPLY;
+        if (ticket) *ticket = serial;
+        xSemaphoreGive(view);
+        xSemaphoreGive(clients);
+        return ESP_ERR_NOT_FINISHED;
     }
     xSemaphoreGive(view);
     xSemaphoreTake(done, pdMS_TO_TICKS(atomic_load(&wait_ms)));

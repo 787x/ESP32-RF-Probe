@@ -18,6 +18,8 @@ from receiver import store
 async def check(port):
     async with Client(port) as c:
         async def call(cmd, **p):
+            if cmd in ("jobs.set","jobs.delete","targets.set","targets.delete"):
+                p["rev"] = (await c.call("status"))["rev"]
             r = await c.call(cmd, **p)
             if r["error"]:
                 raise RuntimeError((cmd, r["message"]))
@@ -51,6 +53,7 @@ async def check(port):
         tasks = await call("task")
         assert "tasks" in tasks
         print("redaction, stale revision, strict filter/band, cap, multi-target/job CRUD PASS", flush=True)
+        config = await call("config")
         ident = secrets.token_hex(10)
         request = "RP1 " + ident + " - " + json.dumps(dict(cmd="patch", rev=config["rev"], text="reporting.period_s=72"))
         packet = frame(request.encode())
@@ -90,6 +93,7 @@ async def check(port):
             await call("start", mask=7, duration=25)
             lv0 = await call("live")
             assert lv0["streamSchema"] == 1 and lv0["streamGen"] >= 1 and lv0["stale"] == 0
+            assert (await call("live", priority=True, streamGen=lv0["streamGen"]))["stale"]
             stale_lv = await call("live", streamGen=(lv0["streamGen"] ^ 1) or 2)
             assert stale_lv["stale"] == 1 and stale_lv["events"] == []
             await asyncio.sleep(1)

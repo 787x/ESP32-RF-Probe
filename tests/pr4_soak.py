@@ -44,7 +44,7 @@ async def run(args):
             if "rpcStack" in info:
                 min_rpc_stack = min(min_rpc_stack, int(info["rpcStack"]))
             st = info
-            live = await c.call("live", types=480, **({"after": after} if after else {}))
+            live = await c.call("live", types=480, **({"after": after,"streamGen":live["streamGen"]} if after else {}))
             if live.get("error"):
                 raise RuntimeError(("live error", live))
             after = live.get("after")

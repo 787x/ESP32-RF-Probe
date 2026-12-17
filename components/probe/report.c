@@ -4,9 +4,12 @@
 #include "lwip/sockets.h"
 #include "management.h"
 #include "mqtt_client.h"
-#include "nvs.h"
+#include "plans.h"
 #include <sys/param.h>
 #include <time.h>
+#include "esp_mac.h"
+#include "esp_random.h"
+#include "mbedtls/sha256.h"
 
 #define MAX_TARGETS 4
 #define TARGETS_MAGIC 0x54475431u
@@ -31,7 +34,8 @@ typedef struct {
 } targets_blob_t;
 
 typedef struct {
-    uint64_t sent_through, acked_through;
+    uint64_t generation, sent_through, confirmed, acked_through, gap, query;
+    esp_err_t ack_error;
     uint32_t delivered, failures, retries;
     int64_t last_sent, next_at;
     esp_err_t last_error;
@@ -42,14 +46,22 @@ static target_cfg_t targets[MAX_TARGETS];
 static target_rt_t target_rt[MAX_TARGETS];
 static bool targets_loaded;
 
-static atomic_int mqtt_state;
-static char mqtt_ack_buf[384];
-static atomic_bool mqtt_ack_ready;
+// Control publishes an immutable configuration lease. Progress is private to
+// the worker until its completion mailbox is consumed by the control task.
+static target_rt_t work[MAX_TARGETS];
+static char device[13], transaction[33];
+static esp_err_t prepared;
+static void nonce(void) {
+    uint8_t v[16];
+    esp_fill_random(v,sizeof v);
+    for (int i=0;i<16;i++) sprintf(transaction+2*i,"%02x",v[i]);
+}
 
 static void sync_primary_target(void) {
     if (!effective)
         return;
     target_cfg_t *t = &targets[0];
+    target_cfg_t old=*t;
     t->used = true;
     if (!t->name[0])
         strcpy(t->name, "primary");
@@ -65,89 +77,95 @@ static void sync_primary_target(void) {
     t->source = effective->reporting.history ? 2 : 0;
     t->client = (uint8_t)effective->reporting.client;
     t->ack_mode = (uint8_t)effective->reporting.ack_mode;
+    if (memcmp(&old,t,sizeof old)) memset(target_rt,0,sizeof *target_rt);
 }
 
-static void targets_load(void) {
-    if (targets_loaded)
-        return;
-    targets_loaded = true;
-    targets_blob_t *blob = EXT(sizeof(*blob));
-    if (blob) {
-        nvs_handle_t h;
-        if (!nvs_open("pr4", NVS_READONLY, &h)) {
-            size_t len = sizeof(*blob);
-            if (!nvs_get_blob(h, "targets", blob, &len) && len == sizeof(*blob) &&
-                blob->magic == TARGETS_MAGIC &&
-                esp_rom_crc32_le(0, (const uint8_t *)blob->items, sizeof blob->items) ==
-                    blob->crc) {
-                memcpy(targets, blob->items, sizeof targets);
-            }
-            nvs_close(h);
-        }
-        free(blob);
-    }
+static esp_err_t load_error;
+static int64_t retry_load;
+static esp_err_t targets_load(void) {
+    if (targets_loaded) return ESP_OK;
+    if (NOW < retry_load) return load_error;
+    retry_load = NOW + 5000;
+    load_error = read_plan("targets",TARGETS_MAGIC,targets,sizeof targets);
+    if (load_error) return load_error;
+    memset(target_rt,0,sizeof target_rt);
     sync_primary_target();
+    targets_loaded = true;
+    return ESP_OK;
 }
 
-static esp_err_t targets_save(void) {
-    targets_blob_t *blob = EXT(sizeof(*blob));
-    if (!blob)
-        return ESP_ERR_NO_MEM;
-    blob->magic = TARGETS_MAGIC;
-    memcpy(blob->items, targets, sizeof blob->items);
-    blob->crc = esp_rom_crc32_le(0, (const uint8_t *)blob->items, sizeof blob->items);
-    nvs_handle_t h;
-    esp_err_t e = nvs_open("pr4", NVS_READWRITE, &h);
-    if (!e) {
-        e = nvs_set_blob(h, "targets", blob, sizeof(*blob));
-        if (!e)
-            e = nvs_commit(h);
-        nvs_close(h);
-    }
-    free(blob);
+static esp_err_t publish_target(unsigned id, const target_cfg_t *next) {
+    esp_err_t e = save_plan("targets",TARGETS_MAGIC,targets,sizeof targets,id,next,sizeof *next,&targets_loaded);
+    if (!targets_loaded) load_error = e;
+    if (!e) memset(&target_rt[id],0,sizeof target_rt[id]);
     return e;
 }
 
-static bool parse_ack_json(const char *body, uint64_t expected_gen, unsigned expected_client,
-                           uint64_t max_through, uint64_t *out_through) {
-    if (!body || !*body)
-        return false;
-    cJSON *root = cJSON_Parse(body);
-    if (!cJSON_IsObject(root)) {
-        cJSON_Delete(root);
-        return false;
-    }
-    cJSON *ack = ITEM(root, "ack");
-    if (!cJSON_IsObject(ack))
-        ack = root;
-    uint64_t gen = 0, through = 0;
-    uint32_t client = 99;
-    const char *confirm = NULL;
-    bool ok = opt_u64(ack, "generation", 0, &gen) && gen == expected_gen &&
-              opt_u32(ack, "client", 99, 0, 3, &client) && client == expected_client &&
-              ITEM(ack, "through") && opt_u64(ack, "through", 0, &through) && through > 0 &&
-              through <= max_through && opt_str(ack, "confirm", "", &confirm) &&
-              !strcmp(confirm, "DURABLE PREFIX");
+void report_prepare(void) {
+    prepared=targets_load();
+    if (prepared) return;
+    sync_primary_target();
+    memcpy(work,target_rt,sizeof work);
+    uint8_t mac[6];
+    prepared=esp_efuse_mac_get_default(mac);
+    if (!prepared)
+        for (unsigned i=0;i<6;i++) sprintf(device+2*i,"%02x",mac[i]);
+}
+void report_complete(void) {
+    if (!prepared) memcpy(target_rt,work,sizeof work);
+}
+
+static bool parse_ack_json(const char *body,uint64_t generation,unsigned client,uint64_t id) {
+    if (!body || !*body || strstr(body,"\\u0000")) return false;
+    cJSON *root=cJSON_ParseWithOpts(body,NULL,true);
+    cJSON *ack=ITEM(root,"ack");
+    uint64_t g=0,n=0;
+    bool ok=cJSON_IsObject(ack) && !strcmp(str(ack,"device"),device) &&
+            !strcmp(str(ack,"tx"),transaction) && number(ack,"client",99)==client &&
+            decimal(str(ack,"generation"),&g) && g==generation &&
+            decimal(str(ack,"through"),&n) && n==id &&
+            !strcmp(str(ack,"confirm"),"DURABLE PREFIX");
+    cJSON *v;
+    cJSON_ArrayForEach(v,root) if (v!=ITEM(root,v->string)) ok=false;
+    cJSON_ArrayForEach(v,ack) if (v!=ITEM(ack,v->string)) ok=false;
     cJSON_Delete(root);
-    if (ok)
-        *out_through = through;
     return ok;
 }
 
-static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
-    if (id == MQTT_EVENT_CONNECTED)
-        mqtt_state = 1;
-    else if (id == MQTT_EVENT_PUBLISHED)
-        mqtt_state = 2;
-    else if (id == MQTT_EVENT_DATA) {
-        esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t)data;
-        if (ev && ev->data && ev->data_len > 0 && ev->data_len < (int)sizeof(mqtt_ack_buf)) {
-            memcpy(mqtt_ack_buf, ev->data, ev->data_len);
-            mqtt_ack_buf[ev->data_len] = 0;
-            mqtt_ack_ready = true;
-        }
-    } else if (id == MQTT_EVENT_ERROR)
-        mqtt_state = -1;
+typedef struct {
+    const char *topic;
+    atomic_int connected, sub, pub;
+    QueueHandle_t replies;
+    int used,total;
+    char data[384];
+} mqtt_rx_t;
+static void mqtt_event(void *arg,esp_event_base_t base,int32_t id,void *data) {
+    mqtt_rx_t *r=arg;
+    esp_mqtt_event_handle_t ev=data;
+    if (id==MQTT_EVENT_CONNECTED) r->connected=1;
+    if (id==MQTT_EVENT_ERROR || id==MQTT_EVENT_DISCONNECTED) r->connected=-1;
+    if (id==MQTT_EVENT_SUBSCRIBED) r->sub=ev->data_len && (uint8_t)ev->data[0]>=128 ? -1 : ev->msg_id;
+    if (id==MQTT_EVENT_PUBLISHED) r->pub=ev->msg_id;
+    if (id!=MQTT_EVENT_DATA || !r->replies) return;
+    if (!ev->current_data_offset) {
+        r->used=r->total=0;
+        if (!ev->topic || ev->topic_len!=(int)strlen(r->topic) ||
+            memcmp(ev->topic,r->topic,ev->topic_len) || ev->retain ||
+            ev->total_data_len<=0 || ev->total_data_len>=(int)sizeof r->data) return;
+        r->total=ev->total_data_len;
+    }
+    if (!r->total || ev->total_data_len!=r->total || ev->current_data_offset!=r->used ||
+        ev->data_len<=0 || ev->data_len>r->total-r->used || memchr(ev->data,0,ev->data_len)) {
+        r->total=0;
+        return;
+    }
+    memcpy(r->data+r->used,ev->data,ev->data_len);
+    r->used+=ev->data_len;
+    if (r->used==r->total) {
+        r->data[r->used]=0;
+        xQueueSend(r->replies,r->data,0);
+        r->total=0;
+    }
 }
 
 static const char *content_type_for_format(uint8_t fmt) {
@@ -164,7 +182,8 @@ static const char *content_type_for_format(uint8_t fmt) {
 }
 
 static esp_err_t deliver_target(const target_cfg_t *t, const char *data, int n, uint8_t fmt,
-                                uint64_t gen, char *resp_buf, size_t resp_cap) {
+                                uint64_t gen, uint64_t record, char *resp_buf, size_t resp_cap) {
+    nonce();
     if (resp_buf && resp_cap)
         resp_buf[0] = 0;
     if (!strncmp(t->url, "udp://", 6)) {
@@ -193,13 +212,14 @@ static esp_err_t deliver_target(const target_cfg_t *t, const char *data, int n, 
             return ESP_ERR_NO_MEM;
         esp_err_t e = esp_http_client_set_header(client, "Content-Type", content_type_for_format(fmt));
         if (!e && effective)
-            e = esp_http_client_set_header(client, "X-Probe-Device", effective->system.name);
+            e = esp_http_client_set_header(client, "X-Probe-Device", device);
         if (!e && gen) {
             char gbuf[24], cbuf[8];
             snprintf(gbuf, sizeof gbuf, "%llu", (unsigned long long)gen);
             snprintf(cbuf, sizeof cbuf, "%u", (unsigned)t->client);
-            esp_http_client_set_header(client, "X-Probe-Generation", gbuf);
-            esp_http_client_set_header(client, "X-Probe-Client", cbuf);
+            e=esp_http_client_set_header(client, "X-Probe-Generation", gbuf);
+            if (!e) e=esp_http_client_set_header(client, "X-Probe-Client", cbuf);
+            if (!e) e=esp_http_client_set_header(client,"X-Probe-Tx",transaction);
         }
         if (!e && t->token[0]) {
             char auth[80];
@@ -216,12 +236,16 @@ static esp_err_t deliver_target(const target_cfg_t *t, const char *data, int n, 
         if (!e) {
             int content_len = esp_http_client_fetch_headers(client);
             int status_code = esp_http_client_get_status_code(client);
-            if (resp_buf && resp_cap > 1) {
-                int to_read = (int)MIN((size_t)(resp_cap - 1),
-                                       content_len > 0 ? (size_t)content_len : resp_cap - 1);
-                int r = esp_http_client_read(client, resp_buf, to_read);
-                if (r > 0)
-                    resp_buf[r] = 0;
+            if (resp_buf && content_len>0 && content_len<(int)resp_cap) {
+                int got=0;
+                while (got<content_len) {
+                    int r=esp_http_client_read(client,resp_buf+got,content_len-got);
+                    if (r<=0) break;
+                    got+=r;
+                }
+                if (got!=content_len || memchr(resp_buf,0,got) ||
+                    !esp_http_client_is_complete_data_received(client)) got=0;
+                resp_buf[got]=0;
             }
             if (status_code / 100 != 2)
                 e = ESP_FAIL;
@@ -237,38 +261,49 @@ static esp_err_t deliver_target(const target_cfg_t *t, const char *data, int n, 
                                     .network.timeout_ms = (int)t->timeout_ms,
                                     .network.disable_auto_reconnect = true};
     if (t->token[0]) {
-        cfg.credentials.username = effective ? effective->system.name : "probe";
+        cfg.credentials.username = effective ? device : "probe";
         cfg.credentials.authentication.password = t->token;
     }
     esp_mqtt_client_handle_t client = esp_mqtt_client_init(&cfg);
     if (!client)
         return ESP_ERR_NO_MEM;
-    mqtt_state = 0;
-    mqtt_ack_ready = false;
-    mqtt_ack_buf[0] = 0;
-    esp_err_t e = esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, mqtt_event, NULL);
-    if (!e)
-        e = esp_mqtt_client_start(client);
-    int64_t deadline = NOW + t->timeout_ms;
-    while (!e && !mqtt_state && NOW < deadline)
-        vTaskDelay(1);
-    if (!e && mqtt_state == 1 && t->ack_mode && t->ack_topic[0])
-        esp_mqtt_client_subscribe(client, t->ack_topic, 1);
-    if (!e && (mqtt_state != 1 || esp_mqtt_client_publish(client, t->topic, data, n, 1, 0) < 0))
-        e = ESP_FAIL;
-    while (!e && mqtt_state == 1 && NOW < deadline)
-        vTaskDelay(1);
-    if (!e && mqtt_state != 2)
-        e = ESP_ERR_TIMEOUT;
-    // Brief window to catch an immediate MQTT durable ACK reply if configured.
-    if (!e && t->ack_mode && t->ack_topic[0] && resp_buf && resp_cap) {
-        int64_t ack_end = MIN(deadline, NOW + 400);
-        while (!mqtt_ack_ready && NOW < ack_end)
-            vTaskDelay(1);
-        if (mqtt_ack_ready)
-            strlcpy(resp_buf, mqtt_ack_buf, resp_cap);
+    bool reliable=gen && t->ack_mode;
+    mqtt_rx_t r={.topic=t->ack_topic};
+    char *wire=NULL;
+    esp_err_t e=ESP_OK;
+    if (reliable) {
+        r.replies=xQueueCreate(2,sizeof r.data);
+        wire=EXT(n+128);
+        if (!wire || !r.replies) e=ESP_ERR_NO_MEM;
+        else {
+            int len=snprintf(wire,128,"RP1 %s %llu %u %s\n",device,(unsigned long long)gen,t->client,transaction);
+            memcpy(wire+len,data,n);
+            data=wire;
+            n+=len;
+        }
+    }
+    if (!e) e=esp_mqtt_client_register_event(client,ESP_EVENT_ANY_ID,mqtt_event,&r);
+    if (!e) e=esp_mqtt_client_start(client);
+    int64_t deadline=NOW+t->timeout_ms;
+    while (!e && !r.connected && NOW<deadline) vTaskDelay(1);
+    if (!e && r.connected!=1) e=ESP_ERR_TIMEOUT;
+    if (!e && reliable) {
+        int sub=esp_mqtt_client_subscribe(client,t->ack_topic,1);
+        while (sub>0 && !r.sub && r.connected==1 && NOW<deadline) vTaskDelay(1);
+        if (sub<=0 || r.sub!=sub) e=ESP_ERR_TIMEOUT;
+    }
+    if (!e) {
+        int pub=esp_mqtt_client_publish(client,t->topic,data,n,1,0);
+        while (pub>0 && !r.pub && r.connected==1 && NOW<deadline) vTaskDelay(1);
+        if (pub<=0 || r.pub!=pub) e=ESP_ERR_TIMEOUT;
+    }
+    while (!e && reliable && r.connected==1 && NOW<deadline) {
+        if (xQueueReceive(r.replies,resp_buf,1) && parse_ack_json(resp_buf,gen,t->client,record))
+            break;
     }
     esp_mqtt_client_destroy(client);
+    if (r.replies) vQueueDelete(r.replies);
+    free(wire);
     return e;
 }
 
@@ -286,19 +321,56 @@ static bool collect(void *ctx, const void *data, size_t n) {
     return true;
 }
 
+// A PR3 cumulative client cannot be silently reassigned to another receiver.
+static esp_err_t bind_archive(const target_cfg_t *t,const history_status_t *h) {
+    if (t->client>=4 || t->types || t->protocol || t->band || t->channel ||
+        (strncmp(t->url,"https://",8) && strncmp(t->url,"mqtts://",8)) ||
+        (!strncmp(t->url,"mqtts:",6) && (!*t->ack_topic || strpbrk(t->ack_topic,"#+"))))
+        return ESP_ERR_NOT_SUPPORTED;
+    for (unsigned i=0;i<MAX_TARGETS;i++)
+        if (targets+i!=t && targets[i].used && targets[i].source==2 &&
+            targets[i].ack_mode && targets[i].client==t->client && targets[i].url[0])
+            return ESP_ERR_INVALID_STATE;
+    char key[12],identity[384];
+    snprintf(key,sizeof key,"dest%u",t->client);
+    int n=snprintf(identity,sizeof identity,"%s|%llu|%u|%u:%s%u:%s",device,
+        (unsigned long long)h->generation,(unsigned)(t-targets),(unsigned)strlen(t->url),t->url,
+        (unsigned)strlen(t->topic),t->topic);
+    uint8_t hash[32],saved[32];
+    if (n<0 || n>=sizeof identity || mbedtls_sha256((uint8_t *)identity,n,hash,0)) return ESP_FAIL;
+    nvs_handle_t handle;
+    CHECK_RPC(nvs_open(PLAN_NS,NVS_READWRITE,&handle));
+    size_t size=sizeof saved;
+    esp_err_t e=nvs_get_blob(handle,key,saved,&size);
+    if (!e && size!=sizeof saved) e=ESP_ERR_INVALID_SIZE;
+    if (e==ESP_ERR_NVS_NOT_FOUND || (!e && memcmp(saved,hash,size))) {
+        e=h->ack[t->client] ? ESP_ERR_INVALID_STATE : nvs_set_blob(handle,key,hash,sizeof hash);
+        if (!e) e=nvs_commit(handle);
+    }
+    nvs_close(handle);
+    return e;
+}
+
 static esp_err_t sync_batch(const target_cfg_t *t, target_rt_t *rt, history_status_t *h) {
     if (h->index_state != H_INDEX_COMPLETE)
         return ESP_ERR_INVALID_STATE;
     if (!strncmp(t->url, "udp://", 6))
         return ESP_ERR_NOT_SUPPORTED;
-    bool filtered = t->types || t->protocol || t->band || t->channel;
+    if (t->client>=4) return ESP_ERR_INVALID_ARG;
+    if (rt->generation!=h->generation) {
+        *rt=(target_rt_t){.generation=h->generation};
+    }
+    if (t->ack_mode) {
+        CHECK_RPC(bind_archive(t,h));
+        rt->acked_through=h->ack[t->client];
+    }
+    rt->ack_error=0;
+    rt->gap=0;
     history_filter_t f = {.types = t->types,
                           .protocol = t->protocol,
                           .band = t->band,
                           .channel = t->channel};
-    uint64_t start_after = MAX(h->ack[t->client], rt->sent_through);
-    if (rt->sent_through > h->high_id)
-        start_after = h->ack[t->client];
+    uint64_t start_after=t->ack_mode ? h->ack[t->client] : rt->query;
     history_cursor_t cursor = {.generation = h->generation, .after = start_after};
     payload_t *p = EXT(sizeof(*p));
     if (!p)
@@ -314,49 +386,52 @@ static esp_err_t sync_batch(const target_cfg_t *t, target_rt_t *rt, history_stat
         history_result_t rc = history_export(&f, &cursor, fmt, 512, collect, p);
         if (rc == H_END)
             break;
-        if (rc == H_MORE)
+        if (rc == H_MORE) {
+            if (!t->ack_mode) rt->query=cursor.after;
             continue;
+        }
         if (rc != H_RECORD && rc != H_GAP) {
             result = ESP_ERR_INVALID_STATE;
             break;
         }
+        if (rc==H_GAP) {
+            rt->gap=cursor.after;
+            result=ESP_ERR_NOT_FOUND;
+            break;
+        }
+        if (t->ack_mode && cursor.after!=start_after+1) { result=ESP_ERR_INVALID_RESPONSE; break; }
         p->data[p->used] = 0;
-        result = deliver_target(t, p->data, (int)p->used, fmt, h->generation, resp, sizeof resp);
+        result = deliver_target(t, p->data, (int)p->used, fmt, h->generation, cursor.after, resp, sizeof resp);
         if (result)
             break;
         rt->reachable = true;
-        if (rc == H_GAP) {
-            result = ESP_ERR_NOT_FOUND;
-            break;
-        }
-        rt->sent_through = cursor.after;
+        rt->sent_through=rt->query=cursor.after;
         rt->delivered++;
-        // Only explicit receiver durable-prefix confirmation advances cumulative ACK,
-        // and never for filtered queries.
-        if (t->ack_mode && !filtered) {
-            uint64_t acked = 0;
-            if (parse_ack_json(resp, h->generation, t->client, rt->sent_through, &acked) &&
-                acked > pending_ack)
-                pending_ack = acked;
+        if (t->ack_mode) {
+            if (!parse_ack_json(resp,h->generation,t->client,cursor.after)) {
+                result=rt->ack_error=ESP_ERR_INVALID_RESPONSE;
+                break;
+            }
+            rt->confirmed=pending_ack=cursor.after;
+            start_after=cursor.after;
         }
     }
     free(p);
-    if (pending_ack > h->ack[t->client]) {
-        if (history_ack(h->generation, t->client, pending_ack) == ESP_OK)
-            rt->acked_through = pending_ack;
+    if (pending_ack>h->ack[t->client]) {
+        esp_err_t e=history_ack(h->generation,t->client,pending_ack);
+        if (e) return rt->ack_error=e;
+        rt->acked_through=pending_ack;
     }
     return result;
 }
 
 static esp_err_t run_one_target(int idx) {
-    targets_load();
-    sync_primary_target();
     if (idx < 0 || idx >= MAX_TARGETS || !targets[idx].used || !targets[idx].url[0])
         return ESP_ERR_INVALID_ARG;
     if (!online || updating)
         return ESP_ERR_INVALID_STATE;
     const target_cfg_t *t = &targets[idx];
-    target_rt_t *rt = &target_rt[idx];
+    target_rt_t *rt = &work[idx];
     monitor_status_t m;
     monitor_status(&m);
     history_status_t h;
@@ -376,7 +451,7 @@ static esp_err_t run_one_target(int idx) {
                          "\"mask\":%u,\"ch\":%u,\"rx\":[%lu,%lu,%lu,%lu],\"used\":%lu,"
                          "\"writable\":%lu,\"pending\":%lu,\"index\":%u,\"lost\":%lu,"
                          "\"internal\":%u}",
-                         effective ? effective->system.name : "probe", esp_timer_get_time(),
+                         effective ? device : "probe", esp_timer_get_time(),
                          (unsigned long)m.session, m.phase, m.mask, m.channel,
                          (unsigned long)m.counts[1].received, (unsigned long)m.counts[2].received,
                          (unsigned long)m.counts[3].received, (unsigned long)m.counts[4].received,
@@ -388,13 +463,13 @@ static esp_err_t run_one_target(int idx) {
             n = snprintf(data, sizeof data,
                          "{\"v\":1,\"device\":\"%s\",\"us\":\"%lld\",\"session\":%lu,\"phase\":%u,"
                          "\"rx\":[%lu,%lu,%lu],\"pending\":%lu,\"index\":%u,\"lost\":%lu}",
-                         effective ? effective->system.name : "probe", esp_timer_get_time(),
+                         effective ? device : "probe", esp_timer_get_time(),
                          (unsigned long)m.session, m.phase, (unsigned long)m.counts[1].received,
                          (unsigned long)m.counts[2].received, (unsigned long)m.counts[3].received,
                          he ? 0UL : (unsigned long)h.pending, he ? 0U : h.index_state,
                          (unsigned long)m.subscriber_drops);
         }
-        e = deliver_target(t, data, n, 2, 0, NULL, 0);
+        e = deliver_target(t, data, n, 2, 0, 0, NULL, 0);
         if (!e) {
             rt->delivered++;
             rt->reachable = true;
@@ -416,15 +491,15 @@ static esp_err_t run_one_target(int idx) {
 }
 
 esp_err_t report_execute(int target_index, cJSON *out) {
-    targets_load();
-    sync_primary_target();
+    if (prepared) return prepared;
+    if (target_index>=MAX_TARGETS) return ESP_ERR_INVALID_ARG;
     if (target_index >= 0) {
         esp_err_t e = run_one_target(target_index);
         if (out) {
             NUM(out, "target", target_index);
-            BIG(out, "sentThrough", target_rt[target_index].sent_through);
-            BIG(out, "ackedThrough", target_rt[target_index].acked_through);
-            NUM(out, "delivered", target_rt[target_index].delivered);
+            BIG(out, "sentThrough", work[target_index].sent_through);
+            BIG(out, "ackedThrough", work[target_index].acked_through);
+            NUM(out, "delivered", work[target_index].delivered);
         }
         return e;
     }
@@ -449,7 +524,7 @@ esp_err_t report_execute(int target_index, cJSON *out) {
 void report_tick(void) {
     if (!config_operational() || ota_mutating_blocked() || !online || restart_at || io_busy())
         return;
-    targets_load();
+    if (targets_load()) return;
     sync_primary_target();
     for (int i = 0; i < MAX_TARGETS; i++) {
         if (targets[i].used && targets[i].enabled && targets[i].url[0] &&
@@ -464,8 +539,7 @@ void report_tick(void) {
 }
 
 void delivery_info(cJSON *o) {
-    targets_load();
-    sync_primary_target();
+    NUM(o,"targetsError",load_error);
     BIG(o, "sentThrough", target_rt[0].sent_through);
     BIG(o, "ackedThrough", target_rt[0].acked_through);
     NUM(o, "delivered", target_rt[0].delivered);
@@ -486,8 +560,15 @@ static bool valid_target_url(const char *url) {
 }
 
 esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
-    targets_load();
-    sync_primary_target();
+    if (IS("report")) {
+        uint32_t id;
+        if (!opt_u32(p,"target",UINT32_MAX,0,3,&id)) return ESP_ERR_INVALID_ARG;
+        return report_execute(id==UINT32_MAX ? -1 : (int)id,out);
+    }
+    if (!io_busy()) {
+        CHECK_RPC(targets_load());
+        sync_primary_target();
+    } else if (!targets_loaded) return ESP_ERR_INVALID_STATE;
     if (IS("targets.list")) {
         cJSON *arr = cJSON_AddArrayToObject(out, "targets");
         if (!arr)
@@ -522,6 +603,12 @@ esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
             NUM(r, "protocol", t->protocol);
             NUM(r, "band", t->band);
             NUM(r, "channel", t->channel);
+            BIG(r,"generation",rt->generation);
+            BIG(r,"confirmedThrough",rt->confirmed);
+            BIG(r,"gap",rt->gap);
+            BIG(r,"nextAt",rt->next_at);
+            NUM(r,"ackError",rt->ack_error);
+            NUM(r,"retries",rt->retries);
             BIG(r, "sentThrough", rt->sent_through);
             BIG(r, "ackedThrough", rt->acked_through);
             NUM(r, "delivered", rt->delivered);
@@ -537,9 +624,7 @@ esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
         uint32_t id = 0;
         if (!ITEM(p, "id") || !opt_u32(p, "id", 0, 1, MAX_TARGETS - 1, &id))
             return ESP_ERR_INVALID_ARG;
-        memset(&targets[id], 0, sizeof targets[id]);
-        memset(&target_rt[id], 0, sizeof target_rt[id]);
-        return targets_save();
+        return publish_target(id,&(target_cfg_t){0});
     }
     if (IS("targets.set")) {
         uint32_t id = 0;
@@ -556,7 +641,7 @@ esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
                                   .format = 2,
                                   .source = 0,
                                   .client = (uint8_t)(id % 4),
-                                  .ack_mode = 1};
+                                  .ack_mode = 0};
             snprintf(next.name, sizeof next.name, "target-%u", (unsigned)id);
             strcpy(next.topic, "probe/status");
         }
@@ -593,10 +678,10 @@ esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
             return ESP_ERR_INVALID_SIZE;
         next.used = true;
         next.enabled = en;
-        strcpy(next.name, name);
-        strcpy(next.url, url);
-        strcpy(next.topic, topic);
-        strcpy(next.ack_topic, ack_topic);
+        if (next.name!=name) strcpy(next.name, name);
+        if (next.url!=url) strcpy(next.url, url);
+        if (next.topic!=topic) strcpy(next.topic, topic);
+        if (next.ack_topic!=ack_topic) strcpy(next.ack_topic, ack_topic);
         if (token) {
             if (strlen(token) >= sizeof next.token)
                 return ESP_ERR_INVALID_SIZE;
@@ -615,9 +700,12 @@ esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
         next.protocol = (uint8_t)proto;
         next.band = (uint8_t)band;
         next.channel = (uint8_t)ch;
-        targets[id] = next;
-        target_rt[id].next_at = 0;
-        return targets_save();
+        if (source==2 && ack_mode && (types || proto || band || ch ||
+            (strncmp(url,"https://",8) && strncmp(url,"mqtts://",8)) ||
+            (!strncmp(url,"mqtts:",6) && (!*ack_topic || strpbrk(ack_topic,"+#")))))
+            return ESP_ERR_NOT_SUPPORTED;
+        if (strpbrk(next.token,"\r\n") || strpbrk(url,"\r\n")) return ESP_ERR_INVALID_ARG;
+        return publish_target(id,&next);
     }
     return ESP_ERR_NOT_SUPPORTED;
 }

@@ -5,33 +5,21 @@
 #include <sys/time.h>
 
 void live_reset(void);
-uint32_t submitted_ticket(void);
+static uint32_t pending;
+static bool applying;
 
+void bump_revision(void) {
+    if (!++revision) ++revision;
+}
+uint32_t pending_command(void) { return pending; }
 esp_err_t finish_command(esp_err_t err, bool apply, uint32_t *out_ticket) {
-    if (out_ticket)
-        *out_ticket = 0;
     if (err != ESP_ERR_NOT_FINISHED)
         return err;
-    uint32_t ticket = apply ? probe_apply_ticket() : submitted_ticket();
-    if (!ticket)
-        return ESP_ERR_INVALID_STATE;
-    if (out_ticket)
-        *out_ticket = ticket;
-    uint32_t budget = effective ? effective->scheduler.command_ms : 4000;
-    if (budget < 1000)
-        budget = 1000;
-    if (budget > 8000)
-        budget = 8000;
-    int64_t deadline = NOW + budget;
-    for (;;) {
-        monitor_command_t c;
-        CHECK_RPC(monitor_command(ticket, &c));
-        if (c.state == CMD_FINISHED || c.state == CMD_CANCELLED)
-            return c.result;
-        if (NOW >= deadline)
-            return ESP_ERR_NOT_FINISHED;
-        vTaskDelay(1);
-    }
+    pending = apply ? probe_apply_ticket() : management_ticket();
+    if (!pending) return ESP_ERR_INVALID_STATE;
+    applying = apply;
+    if (out_ticket) *out_ticket = pending;
+    return err;
 }
 
 static bool needs_restart(const probe_config_t *c) {
@@ -45,30 +33,45 @@ static bool needs_restart(const probe_config_t *c) {
            memcmp(&c->system, &startup->system, sizeof c->system) != 0;
 }
 
-static void sync_effective_from_manager(void) {
-    if (!effective || probe_config_state() != CONFIG_READY)
-        return;
-    probe_save_phase_t ph = probe_save_phase();
-    if (ph == SAVE_APPLYING || ph == SAVE_WRITING)
-        return;
+static esp_err_t adopt(esp_err_t result) {
+    if (probe_config_state() != CONFIG_READY || probe_save_phase() == SAVE_DIVERGED) {
+        degraded_config = true;
+        live_reset();
+        link_purge();
+        return result ?: ESP_ERR_INVALID_STATE;
+    }
+    if (result) return result;
     probe_config_t *cur = EXT(sizeof(*cur));
-    if (!cur)
-        return;
-    if (probe_get(cur) == ESP_OK) {
+    esp_err_t e = cur ? probe_get(cur) : ESP_ERR_NO_MEM;
+    if (!e) {
         if (memcmp(&cur->privacy, &effective->privacy, sizeof cur->privacy)) {
             live_reset();
             link_purge();
         }
-        if (memcmp(&cur->job, &effective->job, sizeof cur->job))
-            jobs_changed();
+        if (memcmp(&cur->job, &effective->job, sizeof cur->job)) jobs_changed();
         *effective = *cur;
-        degraded_config = false;
+        bump_revision();
     }
+    degraded_config = e != ESP_OK;
     free(cur);
+    return e;
+}
+
+esp_err_t command_tick(void) {
+    monitor_command_t c = {0};
+    if (!pending) return ESP_OK;
+    esp_err_t e = monitor_command(pending, &c);
+    if (!e && c.state != CMD_FINISHED && c.state != CMD_CANCELLED)
+        return ESP_ERR_NOT_FINISHED;
+    pending = 0;
+    if (!e) e = c.result;
+    if (applying) return adopt(e);
+    jobs_complete(e, c.finished_us / 1000);
+    return e;
 }
 
 static esp_err_t status(cJSON *o) {
-    sync_effective_from_manager();
+
     probe_info_t i;
     CHECK_RPC(probe_info(&i));
     NUM(o, "reset", i.reset);
@@ -79,6 +82,7 @@ static esp_err_t status(cJSON *o) {
     NUM(o, "state", i.state);
     NUM(o, "configState", i.config_state);
     NUM(o, "configError", i.config_error);
+    NUM(o, "pendingTicket", pending_command());
     NUM(o, "degradedConfig", degraded_config);
     NUM(o, "credentialReady", credential_ready);
     NUM(o, "pendingRestart", needs_restart(effective));
@@ -205,7 +209,7 @@ static esp_err_t schema(cJSON *p, cJSON *o) {
 }
 
 static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, char *buf) {
-    sync_effective_from_manager();
+
     *c = *effective;
     if (IS("config")) {
         if (probe_config_state() == CONFIG_READY) {
@@ -290,23 +294,7 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
     NUM(o, "ticket", ticket ? ticket : probe_apply_ticket());
     if (save_err == ESP_ERR_NOT_FINISHED)
         return ESP_ERR_NOT_FINISHED;
-    if (save_err) {
-        if (probe_config_state() == CONFIG_READY && probe_get(c) == ESP_OK)
-            *effective = *c;
-        return save_err;
-    }
-    CHECK_RPC(probe_get(c));
-    if (memcmp(&c->privacy, &effective->privacy, sizeof c->privacy)) {
-        live_reset();
-        link_purge();
-    }
-    if (memcmp(&c->job, &effective->job, sizeof c->job))
-        jobs_changed();
-    *effective = *c;
-    degraded_config = false;
-    revision++;
-    if (!revision)
-        revision++;
+    CHECK_RPC(adopt(save_err));
     NUM(o, "restart", needs_restart(c));
     return ESP_OK;
 }
@@ -317,6 +305,24 @@ bool rpc_is_io_cmd(const char *cmd) {
 }
 
 static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
+    bool read = IS("status") || IS("cap") || IS("task") || IS("schema") || IS("key") ||
+                IS("config") || IS("jobs.list") || IS("targets.list") || IS("preset");
+    bool repair = IS("reload") || IS("defaults") || IS("import") || IS("patch") ||
+                  IS("validate") || IS("validateImport");
+    bool emergency = IS("cancel") || IS("stop") || IS("ota.cancel");
+    if (rpc_is_io_cmd(cmd) != io_owner()) return ESP_ERR_INVALID_STATE;
+    if (io_survey() && IS("stop")) return ESP_ERR_INVALID_STATE;
+    if (!read && !IS("cancel") && pending_command()) return ESP_ERR_INVALID_STATE;
+    if (!read && io_busy() && !io_owner() && !emergency && !IS("history") && !IS("live"))
+        return ESP_ERR_INVALID_STATE;
+    if (!read && !emergency && !config_operational() && !(usb && repair) && !IS("reboot"))
+        return ESP_ERR_INVALID_STATE;
+    if (!read && ota_mutating_blocked() && !IS("ota.cancel") && !IS("ota.write") &&
+        !IS("ota.end") && !IS("history") && !(IS("reboot") && upgrade_selected()))
+        return ESP_ERR_INVALID_STATE;
+    if ((IS("jobs.set") || IS("jobs.delete") || IS("targets.set") || IS("targets.delete")) &&
+        number(p, "rev", 0) != revision) return ESP_ERR_INVALID_VERSION;
+    if (IS("tls.install") && usb) return identity_install(p,o);
     if (IS("key.rotate") && usb) {
         if (ota_mutating_blocked())
             return ESP_ERR_INVALID_STATE;
@@ -367,7 +373,7 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
             "defaults preset plan start pause resume stop cancel survey net.test table live "
             "history flush format ack protect unprotect preview clear time report "
             "targets.list targets.set targets.delete jobs.list jobs.set jobs.delete jobs.run "
-            "ota.begin ota.write ota.end ota.cancel ota.url reboot");
+            "ota.begin ota.write ota.end ota.cancel ota.url reboot tls.install");
         NUM(o, "input", INPUT);
         NUM(o, "output", OUTPUT);
 #ifdef CONFIG_ESP_HTTPS_SERVER_ENABLE
@@ -437,7 +443,7 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
     if (IS("start") || IS("pause") || IS("resume") || IS("report")) {
         if (!config_operational())
             return ESP_ERR_INVALID_STATE;
-        return jobs_command(cmd, p, o);
+        return IS("report") ? report_command(cmd, p, o) : jobs_command(cmd, p, o);
     }
     if (IS("history") && !usb && effective && !effective->reporting.pull)
         return ESP_ERR_NOT_SUPPORTED;

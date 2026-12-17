@@ -9,15 +9,19 @@
 #include "mbedtls/base64.h"
 #include "mbedtls/sha256.h"
 
-bool updating;
+atomic_bool updating;
+static atomic_bool downloading, verify_failed;
+enum { CLOSED, WRITING, CANCEL_REQUESTED, COMMITTING };
+static atomic_int stage;
 atomic_bool ota_cancel_req;
 static const esp_partition_t *target;
 static esp_ota_handle_t handle;
-static size_t expected, offset, last_chunk_offset, last_chunk_len;
-static uint32_t last_chunk_crc, ota_session;
+static atomic_uint expected, offset, ota_session;
+static size_t last_chunk_offset, last_chunk_len;
+static uint8_t last_digest[32];
 static int64_t deadline;
-static esp_err_t result;
-static bool selected, verified, last_cancelled;
+static atomic_int result;
+static atomic_bool selected, verified, last_cancelled;
 
 bool upgrade_selected(void) { return selected; }
 bool pending_verification(void) {
@@ -51,6 +55,8 @@ static esp_err_t abort_write(esp_err_t e) {
     if (handle)
         esp_ota_abort(handle);
     handle = 0;
+    last_cancelled=atomic_exchange(&stage,CLOSED)==CANCEL_REQUESTED;
+    downloading=false;
     updating = false;
     ota_cancel_req = false;
     last_chunk_len = 0;
@@ -76,21 +82,23 @@ static esp_err_t begin(cJSON *p, cJSON *o) {
     monitor_status(&m);
     if (m.phase != MON_IDLE)
         return ESP_ERR_INVALID_STATE;
-    CHECK_RPC(history_flush());
     if (!memory_available(8192))
         return ESP_ERR_NO_MEM;
-    CHECK_RPC(esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &handle));
+    CHECK_RPC(radio_grant(RF_UPGRADE));
+    esp_err_t e=history_flush();
+    if (!e) e=esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &handle);
+    if (e) { radio_grant(RF_MANAGEMENT); result=e; return e; }
     expected = n;
     offset = 0;
     last_chunk_offset = 0;
     last_chunk_len = 0;
-    last_chunk_crc = 0;
+    result=0;
     ota_session = esp_random() ?: 1;
     ota_cancel_req = false;
     last_cancelled = false;
+    downloading=io_owner();
+    stage=WRITING;
     updating = true;
-    if (radio_grant(RF_UPGRADE))
-        return abort_write(ESP_ERR_INVALID_STATE);
     deadline = NOW + 90000;
     strcpy(expected_hash, sha_str);
     mbedtls_sha256_init(&sha);
@@ -126,7 +134,7 @@ static esp_err_t append(const uint8_t *data, size_t n) {
         return abort_write(ESP_FAIL);
     last_chunk_offset = offset;
     last_chunk_len = n;
-    last_chunk_crc = esp_rom_crc32_le(0, data, n);
+    if (mbedtls_sha256(data,n,last_digest,0)) return abort_write(ESP_FAIL);
     offset += n;
     deadline = NOW + 90000;
     return ESP_OK;
@@ -137,6 +145,9 @@ static esp_err_t finish(void) {
     char actual[65];
     if (offset != expected)
         return ESP_ERR_INVALID_SIZE;
+    int writing=WRITING;
+    if (!atomic_compare_exchange_strong(&stage,&writing,COMMITTING))
+        return abort_write(ESP_ERR_INVALID_STATE);
     if (mbedtls_sha256_finish(&sha, hash))
         return abort_write(ESP_FAIL);
     for (int i = 0; i < 32; i++)
@@ -158,6 +169,7 @@ static esp_err_t fetch(cJSON *p, cJSON *o) {
     if (!opt_str(p, "url", "", &url) ||
         (strncmp(url, "https://", 8) && strncmp(url, "http://", 7)) || strpbrk(url, "@?# "))
         return ESP_ERR_INVALID_ARG;
+    if (!online || !io_owner()) return ESP_ERR_INVALID_STATE;
     CHECK_RPC(begin(p, o));
     esp_http_client_config_t cfg = {.url = url,
                                     .crt_bundle_attach = esp_crt_bundle_attach,
@@ -174,16 +186,17 @@ static esp_err_t fetch(cJSON *p, cJSON *o) {
     if (!buf)
         e = ESP_ERR_NO_MEM;
     while (!e && offset < expected) {
-        if (ota_cancel_req) {
+        if (stage==CANCEL_REQUESTED) {
             e = ESP_ERR_INVALID_STATE;
             break;
         }
         int n = esp_http_client_read(client, buf, 4096);
+        if (stage==CANCEL_REQUESTED || NOW>deadline) { e=ESP_ERR_TIMEOUT; break; }
         e = n > 0 ? append((uint8_t *)buf, (size_t)n) : ESP_ERR_INVALID_SIZE;
     }
     free(buf);
     esp_http_client_cleanup(client);
-    return e ? abort_write(e) : finish();
+    return e ? (updating ? abort_write(e) : e) : finish();
 }
 
 esp_err_t ota_command(const char *cmd, cJSON *p, cJSON *o) {
@@ -191,30 +204,24 @@ esp_err_t ota_command(const char *cmd, cJSON *p, cJSON *o) {
         return begin(p, o);
     if (IS("ota.url"))
         return fetch(p, o);
+    uint32_t req_sess=0;
+    if (!updating || !opt_u32(p,"otaSession",0,1,UINT32_MAX,&req_sess) ||
+        !req_sess || req_sess!=ota_session) return ESP_ERR_INVALID_STATE;
     if (IS("ota.cancel")) {
-        if (!updating)
+        bool url=downloading;
+        int writing=WRITING;
+        if (!atomic_compare_exchange_strong(&stage,&writing,CANCEL_REQUESTED))
             return ESP_ERR_INVALID_STATE;
-        ota_cancel_req = true;
-        last_cancelled = true;
-        if (!io_busy())
-            return abort_write(ESP_OK);
-        return ESP_OK;
+        return url ? ESP_ERR_NOT_FINISHED : abort_write(ESP_OK);
     }
-    if (!updating)
-        return ESP_ERR_INVALID_STATE;
-    if (IS("ota.end"))
-        return finish();
-    if (!IS("ota.write"))
-        return ESP_ERR_NOT_SUPPORTED;
-    uint32_t req_off = 0, req_sess = 0;
+    if (downloading || stage!=WRITING) return ESP_ERR_INVALID_STATE;
+    if (IS("ota.end")) return finish();
+    if (!IS("ota.write")) return ESP_ERR_NOT_SUPPORTED;
+    uint32_t req_off=0;
     const char *src = NULL;
     if (!ITEM(p, "offset") || !opt_u32(p, "offset", 0, 0, UINT32_MAX, &req_off) ||
         !opt_str(p, "data", "", &src) || !*src)
         return ESP_ERR_INVALID_ARG;
-    if (ITEM(p, "otaSession") &&
-        (!opt_u32(p, "otaSession", 0, 1, UINT32_MAX, &req_sess) || req_sess != ota_session))
-        return ESP_ERR_INVALID_STATE;
-
     uint8_t *data = EXT(6144);
     if (!data)
         return ESP_ERR_NO_MEM;
@@ -224,8 +231,9 @@ esp_err_t ota_command(const char *cmd, cJSON *p, cJSON *o) {
         return ESP_ERR_INVALID_ARG;
     }
     // Idempotent duplicate chunk handling: exact retry of previous chunk returns current offset.
+    uint8_t digest[32];
     if (last_chunk_len && req_off == last_chunk_offset && n == last_chunk_len &&
-        esp_rom_crc32_le(0, data, n) == last_chunk_crc) {
+        !mbedtls_sha256(data,n,digest,0) && !memcmp(digest,last_digest,sizeof digest)) {
         free(data);
         NUM(o, "offset", offset);
         NUM(o, "duplicate", 1);
@@ -243,32 +251,44 @@ esp_err_t ota_command(const char *cmd, cJSON *p, cJSON *o) {
 }
 
 void ota_tick(void) {
-    if (updating && NOW > deadline)
+    if (!io_busy() && updating && !downloading && NOW>deadline)
         abort_write(ESP_ERR_TIMEOUT);
-    if (!verified && management_ready && NOW > 10000) {
-        esp_ota_img_states_t state;
+}
+
+extern bool control_alive(void);
+static atomic_bool core_ready;
+void validation_ready(bool ok) { core_ready=ok; }
+static void reject_image(void) {
+    verify_failed=true;
+    result=esp_ota_mark_app_invalid_rollback_and_reboot();
+    ESP_LOGE(PROBE_TAG,"rollback unavailable: %s",esp_err_to_name(result));
+}
+static void supervise(void *unused) {
+    while (NOW<60000) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+        if (NOW<10000 || !core_ready || !control_alive()) continue;
         history_status_t h;
-        if (!esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) &&
-            state == ESP_OTA_IMG_PENDING_VERIFY) {
-            bool healthy =
-                probe_config_state() == CONFIG_READY && history_status(&h) == ESP_OK &&
-                h.index_state != H_INDEX_SCANNING &&
-                heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= 16384 &&
-                heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= 8192;
-            if (!healthy) {
-                if (NOW > 60000)
-                    result = esp_ota_mark_app_invalid_rollback_and_reboot();
-                return;
-            }
+        if (probe_config_state()!=CONFIG_READY || !probe_persistence_status().synchronized ||
+            history_status(&h) || h.index_state==H_INDEX_SCANNING ||
+            heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<16384 ||
+            heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<8192) continue;
 #ifdef PROBE_FORCE_ROLLBACK
-            result = esp_ota_mark_app_invalid_rollback_and_reboot();
-            return;
+        break;
+#else
+        result=esp_ota_mark_app_valid_cancel_rollback();
+        if (!result) verified=true;
+        break;
 #endif
-            result = esp_ota_mark_app_valid_cancel_rollback();
-            if (result)
-                return;
-        }
-        verified = true;
+    }
+    if (!verified) reject_image();
+    vTaskDelete(NULL);
+}
+void validation_start(void) {
+    if (pending_verification()) {
+        if (xTaskCreate(supervise,"ota-verify",4096,NULL,4,NULL)!=pdPASS) reject_image();
+    } else {
+        esp_ota_img_states_t s;
+        verified=!esp_ota_get_state_partition(esp_ota_get_running_partition(),&s) && s==ESP_OTA_IMG_VALID;
     }
 }
 
@@ -276,6 +296,9 @@ void ota_info(cJSON *o) {
     const esp_partition_t *part = esp_ota_get_running_partition();
     STR(o, "slot", part->label);
     NUM(o, "size", part->size);
+    NUM(o,"otaUrl",downloading);
+    NUM(o,"otaStage",stage);
+    NUM(o,"verifyFailed",verify_failed);
     NUM(o, "uploading", updating);
     NUM(o, "otaSession", ota_session);
     NUM(o, "offset", offset);
@@ -289,7 +312,7 @@ void ota_info(cJSON *o) {
         NUM(o, "otaState", state);
     // The SDK verifies the other image. Avoid rescanning a multi-MiB slot on every poll.
     static int candidate = -1;
-    if (!updating && candidate < 0)
+    if (!io_busy() && !updating && candidate < 0)
         candidate = esp_ota_check_rollback_is_possible();
     if (!updating && !selected)
         NUM(o, "rollbackCandidate", candidate);

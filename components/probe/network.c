@@ -291,6 +291,7 @@ void network_tick(void) {
 void network_info(cJSON *o) {
     NUM(o, "grant", radio_current());
     NUM(o, "trusted", clock_trusted());
+    if (io_survey()) return;
     NUM(o, "wifiStarted", shared_wifi_is_started());
     NUM(o, "apReady", ap_ready);
     NUM(o, "staConnecting", connect_deadline != 0);
