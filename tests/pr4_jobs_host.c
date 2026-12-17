@@ -159,7 +159,9 @@ static void reset_env(void) {
     memset(&queued_job, 0, sizeof queued_job);
     memset(&replace_job, 0, sizeof replace_job);
     memset(&change, 0, sizeof change);
-    plan_size = 0;
+    plan_size = primary_epoch = retry_load = 0;
+    delivery_job = -1;
+    memset(&cfg_eff, 0, sizeof cfg_eff);
     jobs_state = PLAN_LOADED;
     jobs_crc = esp_rom_crc32_le(0, (const uint8_t *)jobs, sizeof jobs);
     active_job_id = -1;
@@ -260,12 +262,56 @@ static void test_calendar_and_max_retries_zero(void) {
     jobs_tick();
     assert(queued_job.valid && queued_job.id == 2 && queued_job.cal_day == today);
     assert(!mock_day_present[2]);
+    pending_job_t saved = queued_job;
+    for (int n = 0; n < 200; n++) {
+        mock_now += 25;
+        jobs_tick();
+        assert(queued_job.valid && queued_job.instance_id == saved.instance_id &&
+               queued_job.plan_gen == saved.plan_gen && queued_job.expire_at == saved.expire_at);
+        assert(!job_rt[2].skipped && !job_rt[2].failures && !job_rt[2].retry_count &&
+               job_rt[2].queued == 1 && !mock_day_present[2]);
+    }
+    job_cfg_t calendar = jobs[2];
     // Now job 1 stops, but start() fails -> max_retries=0 means NO retry, reserves day immediately.
     mock_start_err = ESP_ERR_NO_MEM;
     mock_mon.phase = MON_IDLE; active_job_id = -1;
     jobs_tick();
     assert(job_rt[2].failures == 1 && job_rt[2].retry_count == 0);
     assert(mock_day_present[2]); // Exhausted 0 retries -> marked done for today.
+    for (int fail = 0; fail <= 2; fail++) {
+        reset_env();
+        jobs[2] = calendar;
+        jobs[2].max_retries = 1;
+        mock_mon.phase = MON_ACTIVE;
+        jobs_tick();
+        uint32_t instance = queued_job.instance_id;
+        for (int n = 0; n < 50; n++) { mock_now += 40; jobs_tick(); }
+        assert(!job_rt[2].retry_count && !mock_day_present[2]);
+        if (fail == 2) {
+            jobs[3] = calendar;
+            jobs[3].priority++;
+            jobs_tick();
+            assert(queued_job.id == 3 && job_rt[2].queue_state == QSTATE_REPLACED &&
+                   job_rt[2].retry_count == 1 && job_rt[2].skipped == 1);
+            continue;
+        }
+        mock_mon.phase = MON_IDLE;
+        mock_start_err = fail ? ESP_ERR_NO_MEM : 0;
+        jobs_tick();
+        if (fail) {
+            assert(job_rt[2].retry_count == 1 && !mock_day_present[2]);
+            mock_start_err = 0;
+            mock_now += 9999;
+            jobs_tick();
+            assert(mock_start_calls == 1);
+            mock_now++;
+            jobs_tick();
+        } else {
+            assert(active_from_queue == instance);
+        }
+        jobs_tick();
+        assert(mock_start_calls == 1 + fail && mock_day_present[2] && job_rt[2].runs == 1);
+    }
     // Test NVS reserve_day failure reporting on miss_policy=0.
     reset_env();
     jobs[3] = (job_cfg_t){.used = true, .enabled = true, .plan_gen = 1, .mask = 1, .duration_s = 10,
@@ -289,12 +335,12 @@ static void test_wireless_activity_trigger(void) {
     mock_mon.counts[RF_WIFI].received = 100; mock_mon.radio[RF_WIFI].actual_us = 100000;
     // First tick in session 1 establishes baseline -> MUST NOT trigger on old cumulative rx=100!
     jobs_tick();
-    assert(delivery_job == -1 && job_rt[2].act_rx_base == 100 && job_rt[3].act_rx_base == 100);
+    assert(delivery_job == -1 && job_rt[2].rx_base[RF_WIFI] == 100 && job_rt[3].rx_base[RF_WIFI] == 100);
     // Session resets to 2 with rx=2 (< 100): MUST NOT underflow/false-trigger!
     mock_mon.session = 2; mock_mon.counts[RF_WIFI].received = 2; mock_mon.radio[RF_WIFI].actual_us = 50000;
     mock_now += 1000;
     jobs_tick();
-    assert(delivery_job == -1 && job_rt[2].act_session == 2 && job_rt[2].act_rx_base == 2);
+    assert(delivery_job == -1 && job_rt[2].act_session == 2 && job_rt[2].rx_base[RF_WIFI] == 2);
     // Paused: MUST NOT accumulate hold_s.
     mock_mon.phase = MON_PAUSED; mock_mon.counts[RF_WIFI].received = 50; mock_mon.radio[RF_WIFI].actual_us = 150000;
     mock_now += 1000;
@@ -304,8 +350,8 @@ static void test_wireless_activity_trigger(void) {
     mock_mon.phase = MON_ACTIVE;
     mock_mon.counts[RF_WIFI].received = 10; mock_mon.radio[RF_WIFI].actual_us = 200000;
     mock_now += 1000;
-    jobs_tick(); // t0: threshold_at set
-    assert(delivery_job == -1 && job_rt[2].threshold_at == mock_now && job_rt[3].threshold_at == mock_now);
+    jobs_tick(); // resume establishes a fresh baseline
+    assert(delivery_job == -1 && !job_rt[2].act_windows && !job_rt[3].act_windows);
     mock_mon.counts[RF_WIFI].received = 20; mock_mon.radio[RF_WIFI].actual_us = 300000;
     mock_now += 1000;
     jobs_tick(); // t+1s: still < 2s holdS
@@ -314,9 +360,8 @@ static void test_wireless_activity_trigger(void) {
     mock_now += 1000;
     jobs_tick(); // t+2s: BOTH due! Higher-priority Job 3 wins!
     assert(delivery_job == 3);
-    assert(job_rt[3].act_rx_base == 30);
-    // Job 2 lost priority contest: its baseline MUST NOT have been prematurely consumed to 30!
-    assert(job_rt[2].act_rx_base == 20);
+    assert(job_rt[3].rx_base[RF_WIFI] == 30);
+    assert(job_rt[2].act_windows == 2 && !job_rt[3].act_windows);
     // Next tick after delivery completes: Job 2 still fires!
     job_delivery_done(ESP_OK);
     jobs_tick();
@@ -324,7 +369,82 @@ static void test_wireless_activity_trigger(void) {
     puts("PASS wireless activity trigger session reset, pause, holdS and priority preservation");
 }
 
+static void test_primary(void) {
+    reset_env();
+    cfg_eff.job.trigger = cfg_eff.job.mask = 1;
+    cfg_eff.job.period_s = 1;
+    jobs[0].conflict = 2;
+    mock_mon.phase = MON_ACTIVE;
+    jobs_tick();
+    pending_job_t old = queued_job;
+    assert(old.valid && !old.id && !old.plan_gen);
+    for (int i = 0; i < 6; i++) {
+        mock_now += 1000;
+        sync_primary_job();
+        jobs_tick();
+        assert(queued_job.instance_id == old.instance_id && !job_rt[0].skipped);
+    }
+    pause_reason = PAUSE_AUTO_WINDOW;
+    paused_session = session = 9;
+    active_run_id = 7;
+    stop_at = mock_now + 20000;
+    replace_job = old;
+    cfg_eff.job.duration_s = 12;
+    jobs_changed();
+    sync_primary_job();
+    assert(!queued_job.valid && !replace_job.valid && !validate_pending(&old));
+    assert(pause_reason == PAUSE_AUTO_WINDOW && paused_session == 9 &&
+           active_run_id == 7 && stop_at == mock_now + 20000);
+    jobs_tick();
+    old = queued_job;
+    assert(old.valid && old.plan_gen == 1);
+    job_cfg_t candidate = jobs[0];
+    candidate.plan_gen++;
+    mock_nvs_day_err = ESP_FAIL;
+    assert(publish_job(0, &candidate) != ESP_OK);
+    assert(queued_job.valid && plan_id(0) == old.plan_gen);
+    mock_nvs_day_err = 0;
+    assert(jobs_ensure_loaded() == ESP_OK && !queued_job.valid);
+    assert(plan_id(0) == 2 && !validate_pending(&old));
+    assert(jobs_ensure_loaded() == ESP_OK && plan_id(0) == 2);
+    puts("PASS primary epoch, queue cancellation, pause preservation and uncertain commit reload");
+}
+
+static void test_windows(void) {
+    reset_env();
+    jobs[2] = (job_cfg_t){.used=true,.enabled=true,.trigger=5,.action=1,.mask=1,
+                          .threshold=5,.hold_s=2,.cooldown_s=3};
+    mock_mon.phase = MON_ACTIVE;
+    mock_mon.session = 1;
+    jobs_tick();
+    for (int n = 1; n <= 80; n++) {
+        mock_now += 25;
+        mock_mon.radio[RF_WIFI].actual_us += 1000;
+        if (!(n % 8)) mock_mon.counts[RF_WIFI].received++;
+        jobs_tick();
+        if (n < 80) assert(delivery_job == -1 && job_rt[2].act_windows == n / 40);
+    }
+    assert(delivery_job == 2 && mock_now == 102000);
+    job_delivery_done(ESP_OK);
+    mock_now += 3000;
+    jobs_tick();
+    int delays[] = {1010, 1000, 1110, 2000, 1000, 1000, 1000, 999, 43, 1020};
+    unsigned rx[] = {100,100,105,205,210,UINT32_MAX,5,9,10,15};
+    int windows[] = {1,0,1,0,0,1,0,0,1,0};
+    for (int i = 0; i < 10; i++) {
+        mock_now += delays[i];
+        if (i != 4) mock_mon.radio[RF_WIFI].actual_us += 100;
+        mock_mon.counts[RF_WIFI].received = rx[i];
+        jobs_tick();
+        assert(job_rt[2].act_windows == windows[i]);
+        assert(delivery_job == (i == 9 ? 2 : -1));
+    }
+    puts("PASS 25ms polls, burst, silence, cooldown, missed windows, no listen, wrap, irregular cadence");
+}
+
 int main(void) {
+    test_primary();
+    test_windows();
     test_queue_respects_io_lease();
     test_queue_identity_and_lifecycle();
     test_calendar_and_max_retries_zero();

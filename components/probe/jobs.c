@@ -58,8 +58,9 @@ typedef struct {
     uint32_t last_day_gen;
     int64_t next_at, threshold_at, last_run_at, act_sample_at;
     uint32_t runs, failures, skipped, queued, completed, retry_count;
-    uint32_t act_session, act_rx_base;
-    uint64_t act_listen_base;
+    uint32_t act_session, act_windows, act_mask;
+    uint32_t rx_base[RF_COUNT];
+    uint64_t listen_base[RF_COUNT];
     esp_err_t last_error;
     uint8_t queue_state;
     bool cancelled;
@@ -69,6 +70,12 @@ esp_err_t shared_wifi_resume(void);
 
 static job_cfg_t jobs[MAX_JOBS];
 static job_rt_t job_rt[MAX_JOBS];
+// The blob owns extension generations. Global job.* adoption adds a boot-local
+// offset without changing the durable calendar CRC or the persisted blob.
+static uint32_t primary_epoch;
+static uint32_t plan_id(int id) {
+    return jobs[id].plan_gen + (id == 0 ? primary_epoch : 0);
+}
 static plan_state_t jobs_state;
 static uint32_t jobs_crc;
 
@@ -76,6 +83,8 @@ static int64_t stop_at, slice_at, paused_at, paused_ms, auto_next_at;
 static uint32_t session, paused_session, run_seq, active_run_id, auto_attempts, pending_seq;
 static int active_job_id = -1;
 static pending_job_t queued_job, replace_job;
+static uint32_t active_from_queue;
+static int64_t last_stopped_at;
 static esp_err_t job_result;
 static bool scheduled, user_stopped;
 static pause_reason_t pause_reason;
@@ -143,21 +152,21 @@ static esp_err_t load_jobs(void) {
     }
     if (load_error)
         return load_error;
+    sync_primary_job();
     if (changed) {
         memset(job_rt, 0, sizeof job_rt);
         // Re-validate any pending queued/replacement job against newly adopted plans.
         if (queued_job.valid &&
             (queued_job.id < 0 || queued_job.id >= MAX_JOBS || !jobs[queued_job.id].used ||
-             jobs[queued_job.id].plan_gen != queued_job.plan_gen ||
+             plan_id(queued_job.id) != queued_job.plan_gen ||
              (!queued_job.manual && !jobs[queued_job.id].enabled)))
             invalidate_pending(&queued_job, -1, QSTATE_CANCELLED);
         if (replace_job.valid &&
             (replace_job.id < 0 || replace_job.id >= MAX_JOBS || !jobs[replace_job.id].used ||
-             jobs[replace_job.id].plan_gen != replace_job.plan_gen ||
+             plan_id(replace_job.id) != replace_job.plan_gen ||
              (!replace_job.manual && !jobs[replace_job.id].enabled)))
             invalidate_pending(&replace_job, -1, QSTATE_CANCELLED);
     }
-    sync_primary_job();
     return ESP_OK;
 }
 
@@ -229,7 +238,7 @@ static esp_err_t reserve_day(int id, int32_t day) {
     nvs_close(h);
     if (!e || e == ESP_ERR_INVALID_STATE) {
         job_rt[id].last_day = day;
-        job_rt[id].last_day_gen = jobs[id].plan_gen;
+        job_rt[id].last_day_gen = plan_id(id);
     }
     return e;
 }
@@ -261,8 +270,11 @@ static bool reached(const monitor_status_t *m) {
 }
 
 void jobs_changed(void) {
-    jobs[0].plan_gen = 0;
+    primary_epoch++;
+    invalidate_pending(&queued_job, 0, QSTATE_CANCELLED);
+    invalidate_pending(&replace_job, 0, QSTATE_CANCELLED);
     job_rt[0].next_at = job_rt[0].threshold_at = 0;
+    job_rt[0].act_session = job_rt[0].retry_count = 0;
     // Do NOT clear pause_reason / paused_session here: modifying future job plans
     // must not strand an active auto-management or network-recovery paused scan!
 }
@@ -293,7 +305,7 @@ static unsigned auto_protocol_mask(void) {
 static struct transition {
     enum { NONE, STARTING, PAUSING, RESUMING, STOPPING } op;
     int id;
-    uint32_t plan_gen;
+    uint32_t plan_gen, from_queue;
     unsigned duration;
     pause_reason_t why;
     bool automatic, calendar;
@@ -328,7 +340,7 @@ static void record_calendar_reservation(int id, int32_t day) {
         job_rt[id].failures++;
         // Keep in-memory guard so this boot does not double-fire on NVS write error.
         job_rt[id].last_day = day;
-        job_rt[id].last_day_gen = jobs[id].plan_gen;
+        job_rt[id].last_day_gen = plan_id(id);
     }
 }
 static void schedule_calendar_retry(int id, int32_t day) {
@@ -360,7 +372,7 @@ static void invalidate_pending(pending_job_t *pj, int match_id, queue_state_t wh
         if (why == QSTATE_REPLACED || why == QSTATE_EXPIRED)
             rt->skipped++;
         if ((why == QSTATE_REPLACED || why == QSTATE_FAILED) && old.trigger == 2 && old.cal_day &&
-            jobs[old.id].used && jobs[old.id].plan_gen == old.plan_gen &&
+            jobs[old.id].used && plan_id(old.id) == old.plan_gen &&
             jobs[old.id].miss_policy == 1 && !rt->cancelled) {
             schedule_calendar_retry(old.id, old.cal_day);
         }
@@ -370,7 +382,7 @@ static bool validate_pending(pending_job_t *pj) {
     if (!pj->valid)
         return false;
     if (pj->id < 0 || pj->id >= MAX_JOBS || !jobs[pj->id].used ||
-        (!pj->manual && !jobs[pj->id].enabled) || jobs[pj->id].plan_gen != pj->plan_gen ||
+        (!pj->manual && !jobs[pj->id].enabled) || plan_id(pj->id) != pj->plan_gen ||
         job_rt[pj->id].cancelled) {
         invalidate_pending(pj, -1, QSTATE_CANCELLED);
         return false;
@@ -407,8 +419,10 @@ static bool try_launch_pending(pending_job_t *pj) {
         change.calendar = !item.manual;
         change.cal_day = item.cal_day;
         change.plan_gen = item.plan_gen;
+        change.from_queue = item.instance_id;
         job_rt[item.id].queue_state = QSTATE_WAITING_EXEC;
     } else if (!e) {
+        active_from_queue = item.instance_id;
         job_rt[item.id].queue_state = QSTATE_STARTED;
         if (item.trigger == 2 && item.cal_day && j->miss_policy == 1)
             record_calendar_reservation(item.id, item.cal_day);
@@ -432,17 +446,20 @@ void job_delivery_done(esp_err_t e) {
     if (!e && id >= 0) {
         job_rt[id].completed++;
         job_rt[id].queue_state = QSTATE_COMPLETED;
-        if (day && jobs[id].used && jobs[id].plan_gen == gen && jobs[id].trigger == 2 &&
+        if (day && jobs[id].used && plan_id(id) == gen && jobs[id].trigger == 2 &&
             jobs[id].miss_policy == 1)
             record_calendar_reservation(id, day);
     } else if (e && id >= 0) {
         job_rt[id].queue_state = QSTATE_FAILED;
-        if (day && jobs[id].used && jobs[id].plan_gen == gen && jobs[id].trigger == 2 &&
+        if (day && jobs[id].used && plan_id(id) == gen && jobs[id].trigger == 2 &&
             jobs[id].miss_policy == 1)
             schedule_calendar_retry(id, day);
     }
 }
 static void stopped(int64_t at) {
+    active_from_queue = 0;
+    if (active_run_id)
+        last_stopped_at = at;
     if (active_job_id >= 0) {
         job_rt[active_job_id].completed++;
         job_rt[active_job_id].queue_state = QSTATE_COMPLETED;
@@ -461,6 +478,9 @@ void jobs_complete(esp_err_t e, int64_t at) {
     struct transition t = change;
     change = (struct transition){0};
     job_result = e;
+    if (t.op == PAUSING || t.op == RESUMING)
+        for (int i = 0; i < MAX_JOBS; i++)
+            job_rt[i].act_session = 0;
     if (t.op == STARTING) {
         account(t.id, e);
         if (t.automatic) {
@@ -477,7 +497,7 @@ void jobs_complete(esp_err_t e, int64_t at) {
         }
         if (t.id >= 0 && t.id < MAX_JOBS) {
             job_rt[t.id].queue_state = e ? QSTATE_FAILED : QSTATE_STARTED;
-            if (t.cal_day && jobs[t.id].used && jobs[t.id].plan_gen == t.plan_gen &&
+            if (t.cal_day && jobs[t.id].used && plan_id(t.id) == t.plan_gen &&
                 jobs[t.id].trigger == 2 && jobs[t.id].miss_policy == 1) {
                 if (!e)
                     record_calendar_reservation(t.id, t.cal_day);
@@ -525,6 +545,7 @@ void jobs_complete(esp_err_t e, int64_t at) {
         pause_reason = PAUSE_NONE;
         active_job_id = t.id;
         active_run_id = ++run_seq;
+        active_from_queue = t.from_queue;
         scheduled = t.calendar;
         user_stopped = false;
     } else if (m.session == session && t.op == PAUSING) {
@@ -617,7 +638,7 @@ static esp_err_t execute_job(int id, bool manual, int32_t cal_day, uint32_t *out
             return ESP_ERR_INVALID_STATE;
         }
         delivery_job = id;
-        delivery_plan_gen = j->plan_gen;
+        delivery_plan_gen = plan_id(id);
         delivery_cal_day = cal_day;
         rt->queued++;
         rt->queue_state = QSTATE_WAITING_EXEC;
@@ -633,7 +654,7 @@ static esp_err_t execute_job(int id, bool manual, int32_t cal_day, uint32_t *out
                     invalidate_pending(&queued_job, -1, QSTATE_REPLACED);
                 queued_job = (pending_job_t){.valid = true,
                                              .id = id,
-                                             .plan_gen = j->plan_gen,
+                                             .plan_gen = plan_id(id),
                                              .instance_id = ++pending_seq,
                                              .trigger = j->trigger,
                                              .manual = false,
@@ -657,13 +678,17 @@ static esp_err_t execute_job(int id, bool manual, int32_t cal_day, uint32_t *out
             invalidate_pending(&replace_job, -1, QSTATE_REPLACED);
         replace_job = (pending_job_t){.valid = true,
                                       .id = id,
-                                      .plan_gen = j->plan_gen,
+                                      .plan_gen = plan_id(id),
                                       .instance_id = ++pending_seq,
                                       .trigger = manual ? 0 : j->trigger,
                                       .manual = manual,
                                       .cal_day = cal_day,
                                       .expire_at = pending_expiry(j, manual)};
         rt->queue_state = QSTATE_WAITING_EXEC;
+        // Replacement now owns the calendar outcome, including a synchronous
+        // stop failure or a nested start from jobs_complete().
+        if (queued_out)
+            *queued_out = true;
         return stop_job(out_ticket);
     }
     if (io_busy()) {
@@ -674,7 +699,7 @@ static esp_err_t execute_job(int id, bool manual, int32_t cal_day, uint32_t *out
                     invalidate_pending(&queued_job, -1, QSTATE_REPLACED);
                 queued_job = (pending_job_t){.valid = true,
                                              .id = id,
-                                             .plan_gen = j->plan_gen,
+                                             .plan_gen = plan_id(id),
                                              .instance_id = ++pending_seq,
                                              .trigger = j->trigger,
                                              .manual = false,
@@ -694,7 +719,7 @@ static esp_err_t execute_job(int id, bool manual, int32_t cal_day, uint32_t *out
     if (e == ESP_ERR_NOT_FINISHED) {
         change.calendar = !manual;
         change.cal_day = cal_day;
-        change.plan_gen = j->plan_gen;
+        change.plan_gen = plan_id(id);
         rt->queued++;
         rt->queue_state = QSTATE_WAITING_EXEC;
     } else if (!e) {
@@ -782,7 +807,7 @@ esp_err_t jobs_command(const char *cmd, cJSON *p, cJSON *out) {
             NUM(r, "queued", rt->queued);
             NUM(r, "skipped", rt->skipped);
             NUM(r, "completed", rt->completed);
-            NUM(r, "planGen", j->plan_gen);
+            NUM(r, "planGen", plan_id(i));
             NUM(r, "mask", j->mask);
             NUM(r, "durationS", j->duration_s);
             NUM(r, "periodS", j->period_s);
@@ -819,6 +844,8 @@ esp_err_t jobs_command(const char *cmd, cJSON *p, cJSON *out) {
         if (!ITEM(p, "id") || !opt_u32(p, "id", 0, 0, MAX_JOBS - 1, &id))
             return ESP_ERR_INVALID_ARG;
         job_rt[id].cancelled = true;
+        job_rt[id].act_session = 0;
+        job_rt[id].threshold_at = 0;
         job_rt[id].retry_count = 0;
         invalidate_pending(&queued_job, (int)id, QSTATE_CANCELLED);
         invalidate_pending(&replace_job, (int)id, QSTATE_CANCELLED);
@@ -980,14 +1007,13 @@ static bool calendar_due(int id, int32_t *out_day) {
     time_t now = time(NULL);
     if (!clock_trusted() || now < 1704067200)
         return false;
-    const job_cfg_t *j = &jobs[id];
     const job_rt_t *rt = &job_rt[id];
     if (rt->cancelled)
         return false;
     struct tm tm;
     localtime_r(&now, &tm);
     int32_t day = tm.tm_year * 400 + tm.tm_yday;
-    if (rt->last_day_gen == j->plan_gen && day <= rt->last_day)
+    if (rt->last_day_gen == plan_id(id) && day <= rt->last_day)
         return false;
     if (!calendar_window_open(id, day))
         return false;
@@ -1106,6 +1132,58 @@ void jobs_urgent_tick(void) {
     }
 }
 
+// One outstanding occurrence per automatic plan. validate_pending checks
+// expiry/day; the pending instance, not another scheduler pass, owns retries.
+static bool outstanding(int id) {
+    uint32_t gen = plan_id(id);
+    return (queued_job.valid && queued_job.id == id && queued_job.plan_gen == gen) ||
+           (replace_job.valid && replace_job.id == id && replace_job.plan_gen == gen) ||
+           (change.op == STARTING && change.id == id && change.plan_gen == gen) ||
+           (delivery_job == id && delivery_plan_gen == gen);
+}
+
+// PR2 exposes cumulative counters, not timestamped one-second buckets.
+// Close once on the first poll after 1s. Never extrapolate across missed windows.
+static bool activity_due(const job_cfg_t *j, job_rt_t *rt, const monitor_status_t *m) {
+    int64_t now = NOW, elapsed = now - rt->act_sample_at;
+    if (m->phase != MON_ACTIVE || !m->session) {
+        rt->act_session = rt->act_windows = 0;
+        return false;
+    }
+    bool reset = rt->act_session != m->session || rt->act_mask != j->mask ||
+                 elapsed < 0 || elapsed >= 2000;
+    uint64_t received = 0;
+    bool sampled = false;
+    for (int r = RF_WIFI; r < RF_COUNT; r++) {
+        unsigned mask = r == RF_WIFI ? MON_WIFI : r == RF_BLE ? MON_BLE : MON_154;
+        if (!(j->mask & mask))
+            continue;
+        uint32_t rx = m->counts[r].received;
+        uint64_t listen = m->radio[r].actual_us;
+        if (rx < rt->rx_base[r] || listen < rt->listen_base[r])
+            reset = true;
+        else if (listen > rt->listen_base[r]) {
+            sampled = true;
+            received += rx - rt->rx_base[r];
+        }
+    }
+    if (reset || elapsed >= 1000) {
+        rt->act_session = m->session;
+        rt->act_mask = j->mask;
+        rt->act_sample_at = now;
+        for (int r = RF_WIFI; r < RF_COUNT; r++) {
+            rt->rx_base[r] = m->counts[r].received;
+            rt->listen_base[r] = m->radio[r].actual_us;
+        }
+        if (reset || !sampled || received < j->threshold)
+            rt->act_windows = 0;
+        else if (rt->act_windows < j->hold_s)
+            rt->act_windows++;
+    }
+    // An unselected winner remains eligible until the next window boundary.
+    return rt->act_windows && rt->act_windows >= j->hold_s;
+}
+
 void jobs_tick(void) {
     if (!config_operational() || ota_mutating_blocked() || restart_at)
         return;
@@ -1157,17 +1235,14 @@ void jobs_tick(void) {
     // Select the highest-priority due job (ties broken by lowest ID).
     int best = -1;
     int32_t best_day = 0;
-    uint32_t best_rx = 0;
-    uint64_t best_listen = 0;
     for (int i = 0; i < MAX_JOBS; i++) {
         const job_cfg_t *j = &jobs[i];
         job_rt_t *rt = &job_rt[i];
-        if (!j->used || !j->enabled || !j->trigger || rt->cancelled || NOW < rt->next_at)
+        if (!j->used || !j->enabled || !j->trigger || rt->cancelled || NOW < rt->next_at ||
+            outstanding(i))
             continue;
         bool due = false;
         int32_t cal_day = 0;
-        uint32_t cur_rx = 0;
-        uint64_t cur_listen = 0;
         if (j->trigger == 1) {
             due = true;
         } else if (j->trigger == 2) {
@@ -1183,73 +1258,13 @@ void jobs_tick(void) {
                 rt->threshold_at = NOW;
             due = NOW - rt->threshold_at >= (int64_t)j->hold_s * 1000LL;
         } else if (j->trigger == 5) {
-            // Protocol-scoped valid observation activity trigger:
-            // threshold = minimum new valid received events per 1s active window,
-            // sustained continuously for holdS seconds in the same monitor session.
-            if (j->mask & MON_WIFI) {
-                cur_listen += m.radio[RF_WIFI].actual_us;
-                cur_rx += m.counts[RF_WIFI].received;
-            }
-            if (j->mask & MON_BLE) {
-                cur_listen += m.radio[RF_BLE].actual_us;
-                cur_rx += m.counts[RF_BLE].received;
-            }
-            if (j->mask & MON_154) {
-                cur_listen += m.radio[RF_154].actual_us + m.radio[RF_ED].actual_us;
-                cur_rx += m.counts[RF_154].received + m.counts[RF_ED].received;
-            }
-            if (m.phase != MON_ACTIVE || !m.session) {
-                rt->threshold_at = 0;
-                if (m.session != rt->act_session) {
-                    rt->act_session = m.session;
-                    rt->act_rx_base = cur_rx;
-                    rt->act_listen_base = cur_listen;
-                    rt->act_sample_at = 0;
-                }
-                continue;
-            }
-            if (m.session != rt->act_session || cur_rx < rt->act_rx_base ||
-                cur_listen < rt->act_listen_base) {
-                rt->act_session = m.session;
-                rt->act_rx_base = cur_rx;
-                rt->act_listen_base = cur_listen;
-                rt->threshold_at = 0;
-                rt->act_sample_at = NOW;
-                continue;
-            }
-            uint64_t dlisten = cur_listen - rt->act_listen_base;
-            if (!dlisten) {
-                if (rt->threshold_at && NOW - rt->act_sample_at >= 2000)
-                    rt->threshold_at = 0;
-                continue;
-            }
-            uint32_t delta = cur_rx - rt->act_rx_base;
-            if (delta < j->threshold) {
-                rt->threshold_at = 0;
-                if (NOW - rt->act_sample_at >= 1000) {
-                    rt->act_rx_base = cur_rx;
-                    rt->act_listen_base = cur_listen;
-                    rt->act_sample_at = NOW;
-                }
-                continue;
-            }
-            if (!rt->threshold_at)
-                rt->threshold_at = NOW;
-            due = NOW - rt->threshold_at >= (int64_t)j->hold_s * 1000LL;
-            if (!due && NOW - rt->act_sample_at >= 1000) {
-                // Require continued new observations in subsequent 1s windows during holdS.
-                rt->act_rx_base = cur_rx;
-                rt->act_listen_base = cur_listen;
-                rt->act_sample_at = NOW;
-            }
+            due = activity_due(j, rt, &m);
         }
         if (!due)
             continue;
         if (best < 0 || j->priority > jobs[best].priority) {
             best = i;
             best_day = cal_day;
-            best_rx = cur_rx;
-            best_listen = cur_listen;
         }
     }
     if (best < 0)
@@ -1257,17 +1272,12 @@ void jobs_tick(void) {
     const job_cfg_t *j = &jobs[best];
     job_rt_t *rt = &job_rt[best];
     rt->threshold_at = 0;
-    if (j->trigger == 5) {
-        rt->act_rx_base = best_rx;
-        rt->act_listen_base = best_listen;
-        rt->act_sample_at = NOW;
-    }
     esp_err_t e = ESP_OK;
     if (j->trigger == 2) {
         if (j->miss_policy == 1) {
             if (day_already_reserved(best, best_day)) {
                 rt->last_day = best_day;
-                rt->last_day_gen = j->plan_gen;
+                rt->last_day_gen = plan_id(best);
                 return;
             }
         } else if (j->miss_policy == 2 && m.phase != MON_IDLE && j->conflict == 0) {
@@ -1287,6 +1297,9 @@ void jobs_tick(void) {
     bool queued = false;
     if (!e) {
         e = execute_job(best, false, best_day, NULL, &queued);
+        if (j->trigger == 5) {
+            rt->act_session = rt->act_windows = 0;
+        }
         if (j->trigger == 2 && j->miss_policy == 1) {
             if (queued || e == ESP_ERR_NOT_FINISHED) {
                 // Do NOT reserve_day yet: calendar occurrence is only reserved once actually started/delivered.
@@ -1318,6 +1331,8 @@ void jobs_info(cJSON *o) {
     NUM(o, "queuedState", queued_job.valid ? job_rt[queued_job.id].queue_state : 0);
     NUM(o, "replaceJob", replace_job.valid ? replace_job.id : -1);
     NUM(o, "activeRun", active_run_id);
+    NUM(o, "activeFromQueue", active_from_queue);
+    BIG(o, "lastStoppedAt", last_stopped_at);
     NUM(o, "autoState", auto_state);
     NUM(o, "autoAttempts", auto_attempts);
     NUM(o, "pauseReason", pause_reason);
