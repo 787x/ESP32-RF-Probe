@@ -1,0 +1,5 @@
+device C5-Probe　/　v0.4.0
+Schema fields 216 missing []
+invalid rejected, valid saved and read back
+history rows 12
+12 mobile pages PASS
