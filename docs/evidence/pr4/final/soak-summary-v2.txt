@@ -1,0 +1,89 @@
+﻿{
+  "deviceSeconds": 1816.862841,
+  "samples": 344,
+  "windows": 22,
+  "pausedMs": 448751,
+  "radio": [
+    {
+      "mode": "WiFi",
+      "listen": 145309257,
+      "wait": 412911956,
+      "rx": 9074,
+      "lost": 0,
+      "rounds": 274,
+      "errors": [
+        0
+      ]
+    },
+    {
+      "mode": "BLE",
+      "listen": 276156881,
+      "wait": 4154032,
+      "rx": 28153,
+      "lost": 0,
+      "rounds": 274,
+      "errors": [
+        0
+      ]
+    },
+    {
+      "mode": "154",
+      "listen": 118144499,
+      "wait": 382006522,
+      "rx": 0,
+      "lost": 0,
+      "rounds": 274,
+      "errors": [
+        0
+      ]
+    },
+    {
+      "mode": "ED",
+      "listen": 1235100,
+      "wait": 492877741,
+      "rx": 1096,
+      "lost": 0,
+      "rounds": 274,
+      "errors": [
+        0
+      ]
+    }
+  ],
+  "observedChannels": [
+    1,
+    6,
+    11,
+    15,
+    20,
+    25,
+    36,
+    44
+  ],
+  "highDelta": 5225,
+  "written": 862626,
+  "erased": 0,
+  "writeErrors": 0,
+  "patches": 9,
+  "reads": 301,
+  "missed": 30468,
+  "subscriberDrops": 24,
+  "ackUnchanged": true,
+  "stackAndMemoryMin": {
+    "minInternal": 12348,
+    "internalLargest": 10240,
+    "psram": 4278716,
+    "minPsram": 4247848,
+    "rpcStack": 2448,
+    "radioStack": 2164,
+    "parserStack": 4436,
+    "historyStack": 4108,
+    "usbStack": 1072,
+    "ioStack": 5832
+  },
+  "transportLoss": {
+    "usbDrops": 0,
+    "usbRxErrors": 0,
+    "usbTxErrors": 0,
+    "gattDrops": 0
+  }
+}

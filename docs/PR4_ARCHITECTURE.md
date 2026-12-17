@@ -72,14 +72,17 @@ PR4 在 PR1–PR3（配置、无线监测调度、HR3/HM3 离线存储）之上�
 
 ## 5. 多目标上报、端到端归档确认与实时流
 
-- `report.c` 支持 4 个有界网络目标（槽位 0 与 `target.*`/`reporting.*` 同步并支持通过 `targets.set(id=0)` 配置独立 `ackTopic`/`token`/过滤，槽位 1–3 经 `targets.list/set/delete` 持久化至 NVS `pr4/targets` + CRC32）。主目标配置保存前经 `report_validate_primary()` 提前拦截不支持的可靠归档组合（例如未配置 `ackTopic` 的可靠 MQTTS 或非加密端点）。
+- `report.c` 支持 4 个有界网络目标：槽位 0 的基础发送字段（`enabled/url/topic/port/timeoutMs/periodS/retryS/batch/format/source/client/ackMode`）由全局 `target.*`/`reporting.*` 独占管理，`targets.set(id=0)` 仅允许修改扩展字段（`name/ackTopic/token/types/protocol/band/channel`），对全局字段返回 `ESP_ERR_NOT_SUPPORTED` 以防静默覆盖；槽位 1–3 经 `targets.list/set/delete` 持久化至 NVS `pr4/targets` + CRC32。主目标可靠归档配置保存前经 `report_validate_primary()` 严格加载扩展表并传播加载错误，若重载隔离配置导致 Revision 变化则拒绝过期修订号。
 - 所有慢速 HTTP/HTTPS/MQTT/MQTTS/UDP 上报及归档迁移核验均在 `io-rpc` 任务异步执行，不阻塞 `rpc` 控制面；管理窗口到期时可通过原子取消标志协作中止在途批量同步。
 - 可靠历史以设备端已持久化 ACK 为唯一重试起点，支持通过 `targets.migrate` 在验证新接收端持久完整前缀（`MIGRATE PREFIX`）后安全迁移绑定，或切换至未使用逻辑客户端建立独立新归档，不伪造确认、不自动擦除历史。
 - `streams.c` 实时管线按 `limits.live` 在 PSRAM 分配主环形缓冲，并单独维护 32 条高优先级统计环（`OBS_STATS`/`OBS_CHANNEL`/`OBS_ED`，通过 `live` 参数 `priority: true` 读取），防止高频帧/CSI 挤掉信道统计；隐私配置变更时自动清空实时缓存与已完成 RPC 应答缓存。
 
 ## 6. 多任务调度与 OTA 兼容语义
 
-- `jobs.c` 支持 8 个有界持久化任务（槽位 0 与 `job.*` 同步，槽位 1–7 经 `jobs.list/set/delete/run/cancel` 持久化至 NVS `pr4/jobs` + CRC32，`JOB1 -> JOB2` 自动迁移），支持周期、日历（含每日时间窗、`missPolicy` 至多一次/窗口内重试/超时跳过、`graceMin`、`maxRetries`、`retryS`）、低空间、写错误及有效无线活跃度阈值触发（`trigger=5`），按优先级择优调度，支持 `skip`/`preempt`/`queue` 冲突策略及 `jobs.cancel` 取消等待/重试。
+- `jobs.c` 支持 8 个有界持久化任务（槽位 0 基础计划字段由 `job.*` 独占，`jobs.set(id=0)` 仅修改扩展重试/冲突/优先级字段；槽位 1–7 经 `jobs.list/set/delete/run/cancel` 持久化至 NVS `pr4/jobs` + CRC32，`JOB1 -> JOB2` 自动迁移）。
+- 排队任务（`queued_job`）与抢占替换任务（`replace_job`）绑定槽位 ID、`plan_gen`、实例序号、触发源、日历日期及过期期限；`jobs_urgent_tick()` 在 I/O 租约期间仍可执行限时停止，但停止完成后绝不绕过活动 I/O 租约启动下一任务，而是保持 `QSTATE_WAITING_RES` 待租约释放后由 `jobs_tick()` 重新验准入再启动；槽位修改/删除/重用、配置重采、`STOP_MONITOR` 与用户取消均立即使旧排队请求失效。
+- 日历任务 `missPolicy=1`（窗口内重试）在排队或异步提交期间不提前持久化预留日期，仅在实际启动或上报成功后调用 `reserve_day()` 并传播 NVS 写入错误；`maxRetries=0` 明确表示首次尝试后 0 次重试（不回退为默认值）；`jobs.cancel` 为运行期取消（返回 `persistent: 0`，重启不保留），持久禁用使用 `enabled=false`。
+- 无线活跃度触发（`trigger=5`）按任务 `mask` 限定对应协议，绑定监测 `session` 与连续 1 秒有效监听窗口（要求 `dlisten > 0` 且计数器重置/回绕/暂停均重置基线），仅在优先级竞争胜出并实际执行时消费基线。
 - `update.c` 支持上传会话 ID（`otaSession`）、重复分块幂等重试、流式镜像头收集（`OTA_HDR_NEED = 288 B`，允许合法镜像头跨任意短网络读取块传输，校验通过后才写入 Flash）、异步 `ota.url` + 实时 `ota.cancel` 信号。
 - 客户端上传由控制任务独占，URL 升级由后台独占。句柄、SHA-256 上下文、写入偏移和清理属于同一个执行者。取消与校验提交通过原子阶段转换竞争。URL 取消仅发出请求，阻塞读返回后由下载任务检查取消和期限，提交后拒绝取消。分块上传在 90 秒无进展后由控制任务主动释放。
 - 待验证启动在 probe_start 之前创建临时 ota-verify 任务（4096 B）。观察初始化结果、控制心跳、配置持久化同步、历史索引不再扫描、内部堆至少 16 KiB、连续块至少 8 KiB。10 秒后允许确认，60 秒仍不健康则调用一次回滚 API。路由器与远端服务不参与判断。回滚调用失败时记录 verifyFailed 和 otaError。缺少可用管理任务时需使用本地串口日志及刷写恢复。

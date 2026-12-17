@@ -1,10 +1,47 @@
 # ESP32-C5 RF Probe · PR4 验证报告
 
-本报告严格按源码提交与镜像哈希区分各阶段编译、主机测试及实机验证结果，保留历史旧提交（`910cc2b`、`8de5fdb`、`c27b7dd`、`439eac2`）与最终合并验收提交（`18185f0`）的独立证据，不混淆不同提交的验证结论。
+本报告严格按源码提交与镜像哈希区分各阶段编译、主机测试及实机验证结果，保留历史旧提交（`910cc2b`、`8de5fdb`、`c27b7dd`、`439eac2`、`18185f0`）与最终合并前收敛提交（`759c690`）的独立证据，不混淆不同提交的验证结论。
 
 ---
 
-## 0. 最终合并验收验证（提交 `18185f0b09e8d061f8d864af66d863b7ba71e6c1`）
+## 0. 最终合并前收敛验收（提交 `759c690`）
+
+本轮修复并实机验证以下收敛缺陷：
+1. **排队任务遵守 I/O 租约与身份绑定**：`jobs.c` 将单整数 `queued_job_id`/`replacement` 替换为携带 `id`/`plan_gen`/`instance_id`/`trigger`/`manual`/`cal_day`/`expire_at` 的 `pending_job_t` 与 `queueState`；`jobs_complete(STOPPING)` 在活动 I/O 租约期间不再绕过租约启动下一任务，而是保持 `QSTATE_WAITING_RES` 待租约释放后由 `jobs_tick()` 重新验准入再启动；槽位修改/删除/重用、配置重采、`STOP_MONITOR`、用户取消与超时均立即使旧排队请求失效。
+2. **日历任务排队与 `reserve_day()` 语义**：`missPolicy=1`（窗口内重试）在任务仅进入队列时不再提前调用 `reserve_day()`，仅在实际启动或上报完成后持久化预留并传播 NVS 错误；明确区分至多一次（`missPolicy=0`）、窗口内重试（`1`）与超时跳过（`2`）。
+3. **主目标（槽位 0）与主任务（槽位 0）所有权统一**：`targets.set(id=0)` 仅允许修改扩展字段（`name/ackTopic/token/types/protocol/band/channel`），对全局 `target.*`/`reporting.*` 管理的字段显式返回 `ESP_ERR_NOT_SUPPORTED`（262），消除保存后被 `sync_primary_target()` 静默覆盖的问题；`jobs.set(id=0)` 开放自动启动及主任务扩展重试配置，同时拒绝覆盖 `job.*` 字段；Web UI 同步收口。
+4. **主目标预检错误传播与 Revision 复检**：`report_validate_primary()` 传播 `targets_ensure_loaded()` 的实际错误且在 `io_busy()` 且未加载时拒绝放行；`rpc.c` `config()` 在预检后再次比对 `rev != revision`，防止隔离重载递增 Revision 后过期请求通过。
+5. **无线活跃度触发（`trigger=5`）统计语义**：按 `mask` 限定对应协议，绑定监测 `session` 与连续 1 秒有效监听窗口（`dlisten > 0`），计数器重置/回绕/暂停均重置基线且不产生虚假触发，仅由优先级胜出任务消费基线。
+6. **`maxRetries=0` 与运行期取消语义**：移除 `max_retries ?: 3` 隐式回退，`maxRetries=0` 明确表示首次尝试后 0 次重试；`jobs.cancel` 返回 `persistent: 0` 明确仅当前启动有效，持久禁用使用 `enabled=false`。
+7. **Flash 回收旧证据根因定位与完整实机补测**：原 `18185f0` 的 `reclaim.txt` 失败根因为 `history.c:183` 校验 `INTERNAL >= storage.internal_kib (32 KiB)`，在 SoftAP + BLE GATT 或 `mask=7` 全协议扫描后剩余内部堆低于 32 KiB 导致 `history_stage()` 正常返回 `ESP_ERR_NO_MEM`（`phase: 6`）；`reclaim-post.txt` 则是对已取消保护的范围重复 `unprotect` 导致 `ESP_FAIL`。保留两份旧失败日志，并在 `759c690` 上通过关闭非必要 BLE 管理传输（`transport.ble=0`，空闲内部堆 `67,832 B` / 连续块 `51,200 B`）完成从头到尾零错误的实机 Flash 回收与 `STOP_MONITOR` 验证（`reclaim-clean.txt`）。
+
+### 0.1 最终构建与分区检查（`759c690`）
+
+| 构建变体 | 固件体积 | 4 MiB OTA 槽余量 | 镜像 SHA-256 | 分区检查 |
+| --- | ---: | ---: | --- | --- |
+| `build-p4release`（正式固件，含 CSI/HTTPS） | 2,009,584 B | 2,184,720 B (52%) | `53C3C44232460BB3604325410299FEC1FDDF0AAE8360FE1BEC5FBF77E0E3E8E0` | **PASS** |
+| `build-p4nocsi`（无 CSI） | 2,007,648 B | 2,186,656 B (52%) | `86857DDA0BAC5EB208D5787A5A9103F8F9D1F0A8867F202D051FD1D028E01AA5` | **PASS** |
+| `build-mgmt`（隔离管理测试） | 2,009,920 B | 2,184,384 B (52%) | `2CBCBED5FFFF4CC53A185460A834B96D3ADE7CCA37F6F43FC9596BDBFC36C7D2` | **PASS** |
+
+### 0.2 主机回归测试（`759c690`，ASan）
+
+- 证据：`docs/evidence/pr4/final/host-v2.txt`
+- `python -B tests/check_pr4.py`（`pr4_host.c` + 新增 `pr4_jobs_host.c`）：**PASS** — 覆盖排队任务在活动 I/O 租约期间等待并在租约释放后启动、槽位删除/重用/修改/`plan_gen` 失效、高优先级替换、过期淘汰、日历重试排队不提前预留、`reserve_day` NVS 写错报告、`maxRetries=0`、`trigger=5` 会话重置/暂停/优先级保留、`report_validate_primary` 加载错误传播与隔离重载递增 Revision、URL OTA 跨短块镜像头流式校验、MQTT 分片与归档确认。
+- `python -B tests/check_history.py` & `python -B tests/pr4_archive.py`：**PASS** — 10,020 条参考账本、SQLite 回滚、4 种 C 导出格式、`verify-prefix` 迁移与 9 项反向测试全部通过。
+
+### 0.3 实机验证（`759c690`，ESP32-C5-N16R8 on `COM6`）
+
+| 测试项 | 证据文件 | 结果与实测数据 |
+| --- | --- | --- |
+| 针对性最终收敛验证 (`pr4_final_checks.py`) | `docs/evidence/pr4/final/targeted-fixes-v2.txt` | **PASS**：(1) AP 在线区域切换 `00→US→00` 与 `driverCountry` 同步；(2) 主目标未设 `ackTopic` 拒保存、`targets.set(id=0)` 拒绝全局字段（`262`）并放行扩展字段与脱敏；(3) 槽位 0 重试配置与 `maxRetries=0` 保留、`jobs.cancel` 返回 `persistent=0`；(4) **4 秒定时任务 A 在 12 秒慢速 HTTP I/O 租约期间于 2.34 秒准时停止（`ioBusy=1`），排队任务 B 保持等待未绕过租约（`queuedJob=4, phase=0`），租约释放后任务 B 自动启动** |
+| 延迟终态、故障恢复、Web UI 与 I/O 租约 | `transactions-v2.txt`、`recovery-v2.txt`、`web-v2.txt`、`lease-v2.txt` | **PASS**：延迟 `start/pause/resume/APPLY`、`SAVE_DIVERGED` 与两任务抢占、223/223 Schema 字段与 12 移动端页面、在途修改拒绝/URL OTA 取消/TLS 密钥替换全部通过 |
+| **端到端真实 Flash 回收与 `STOP_MONITOR` (`pr4_reclaim.py`)** | `docs/evidence/pr4/final/reclaim-clean.txt` | **PASS（全程零错误）**：初始 `used=2,591,756 B, high=12,936, protected=808 B, internal=67,832 B`；保护 `12933..12936`（`1,032 B`）后紧缩配额+`order=5` 触发真实物理擦除 **`erased=28,672 B`**（7 个 4 KiB 扇区，`used 2,591,756 → 2,569,956 B`，`high 12,936 → 12,964`，`writeErrors=0`）；受保护记录 `id=12933` 回收后**逐字节内容一致**；精确返回 `H_GAP`（`code=1`，缺失区间 `498..716`）；`storage.overflow=2` 触发 `STOP_MONITOR` 干净停采（`phase=0`）；重启后 `index=3, oldest=717, high=12,969` 且受保护记录内容一致；恢复原配置并 `unprotect` 清理回 `protected=808 B, writeErrors=0` |
+| **最终版本 1815 秒综合实机长测 (`pr4_soak.py`)** | `docs/evidence/pr4/final/soak-v2.jsonl`、`soak-summary-v2.txt` | **PASS**：实际设备运行 **1816.86 s**、344 次采样、0 重启、22 次管理窗口（`pausedMs=448,751`）、双频 Wi-Fi（1/6/11/36/44，274 轮 / 9,074 帧 / **0 丢**）+ BLE（274 轮 / 28,153 帧 / **0 丢**）+ 802.15.4 RX（15/20/25，274 轮）+ ED（274 轮 / 1,096 样本 / **0 丢**），历史新增 **5,225 条**（写入 862,626 B，0 写错，`ackUnchanged=true`），最低内部堆 **12,348 B**、最小连续块 **10,240 B**、最低 PSRAM **4,247,848 B**，`rpcStack=2448 / radioStack=2164 / parserStack=4436 / historyStack=4108 / usbStack=1072 / ioStack=5832`，`subscriberDrops=24`，USB/GATT 传输丢包均为 0 |
+| 最终正式固件 USB OTA 恢复与首启确认 (`build-p4release`) | `docs/evidence/pr4/final/release-status-v2.txt` | **PASS**：`759c690` `build-p4release` 安装至 `ota_0` 并完成首启确认（`verified=1, otaPhase=4, otaState=2, bootMode=0, internal=122,072 B, minInternal=121,920 B, internalLargest=102,400 B, index=3, high=19,201, writeErrors=0`） |
+
+---
+
+## 0-prev. 上一轮合并验收归档（提交 `18185f0b09e8d061f8d864af66d863b7ba71e6c1`）
 
 本轮最终收尾修复并验证：
 1. **I/O 租约与任务期限解耦**：新增 `jobs_urgent_tick()` 在 `ioBusy` 期间（非 `survey`）继续执行限时/轮数停止、PR3 `STOP_MONITOR` 同步、`RF_HOME` 断网暂停、管理窗口到期协作取消（`io_request_cancel()`）及 USB/BLE 本地周期推送；新增 `deadlineOverruns`/`lastOverrunMs`/`windowDefers`/`lastDeferReason` 诊断。
@@ -46,7 +83,7 @@
 | 针对性收尾修复实机验证 (`pr4_final_checks.py`) | `docs/evidence/pr4/final/targeted-fixes.txt` | **PASS**：(1) AP 在线切换部署区域 `00→US→00`，`driverCountry` 同步 `01→US→01` 且 `regionPending=0`；(2) 主目标未设 `ackTopic` 启用可靠 MQTTS 保存前即拒（`262`），`targets.set(id=0)` 配置后放行且令牌脱敏；(3) `missPolicy`/`graceMin`/`maxRetries`/`retryS`/`priority`/`conflict=2` 与 `jobs.cancel` 持久化生效；(4) **4 秒限时 `RF_HOME` 扫描在 12 秒慢速 HTTP I/O 租约期间于 4.35 秒准时停止（`ioBusy=1`）** |
 | HTTP/WS 与 HTTPS 实机回环 (`build-reviewloop`) | `docs/evidence/pr4/final/ota-loopback.txt`、`https-loopback.txt` | **PASS**：HTTP/WS `loopback=15, loopFailure=0`；禁用非必要 BLE 后 HTTPS 回环 **`loopback=112, loopFailure=0`**（`httpsRunning=1, minInternal=49,324 B, internalLargest=34,816 B`） |
 | USB OTA 正常升级与强制回滚 (`pr4_ota.py`) | `docs/evidence/pr4/final/ota-loopback.txt`、`ota-rollback.txt` | **PASS**：非法头/芯片/会话拒绝、重复分块幂等、正常升级与强制回滚保持配置/历史/`tlsSHA256` |
-| **实际 Flash 空间回收与 `STOP_MONITOR` (`pr4_reclaim.py`)** | `docs/evidence/pr4/final/reclaim.txt`、`reclaim-post.txt` | **PASS**：紧缩配额触发真实物理 4 KiB 扇区擦除 **`erased=40,960 B`**（10 个物理扇区，`used` `1,863,384 → 1,839,820 B`，`high` `7957 → 7985`，`writeErrors=0`）；受保护记录 `7954..7957`（`2,876 B`）完好可读；`storage.overflow=2` 触发 `STOP_MONITOR` 干净停采（`phase=0`）；重启后 `index=3`、受保护记录 `id=7954` 完整保留 |
+| **实际 Flash 空间回收与 `STOP_MONITOR`（旧中断日志，保留供溯源）** | `docs/evidence/pr4/final/reclaim.txt`、`reclaim-post.txt` | **INCOMPLETE / FAILED**（见上方 `759c690` 根因分析：高堆占用下触发 `storage.internal_kib=32 KiB` 正常准入拒绝 `ESP_ERR_NO_MEM`，随后脚本重复 `unprotect` 报错；已由 `759c690` 的完整零错误日志 `reclaim-clean.txt` 替代验收） |
 | **最终版本 1815 秒综合实机长测 (`pr4_soak.py`)** | `docs/evidence/pr4/final/soak.jsonl`、`soak-summary.txt` | **PASS**：实际设备运行 **1816.34 s**、346 次采样、0 重启、22 次管理窗口（`pausedMs=448,775`）、双频 Wi-Fi（1/6/11/36/44，228 轮 / 7,860 帧 / 19 丢）+ BLE（229 轮 / 25,352 帧 / 0 丢）+ 802.15.4 RX（15/20/25，228 轮）+ ED（228 轮 / 913 样本），历史新增 **4,708 条**（写入 788,394 B，0 写入错误，`ackUnchanged=true`），最低内部堆 **13,136 B**（较 `c27b7dd` 提升 1.3 KiB）、最小连续块 **10,240 B**、最低 PSRAM **4,234,500 B**，`rpcStack=2456 B / radioStack=2176 B / parserStack=4432 B / historyStack=4104 B / usbStack=1080 B / ioStack=5824 B`，`subscriberDrops=5`（较 `c27b7dd` 的 55 显著下降），USB/GATT 传输丢包均为 0 |
 | 最终正式固件 USB OTA 恢复与首启确认 (`build-p4release`) | `docs/evidence/pr4/final/release-status.txt` | **PASS**：`18185f0` `build-p4release` 安装至 `ota_0` 并完成首启确认（`verified=1, otaPhase=4, otaState=2, bootMode=0, internal=126,156 B, minInternal=121,636 B, internalLargest=102,400 B, index=3, high=12699, writeErrors=0`） |
 

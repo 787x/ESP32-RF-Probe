@@ -1,0 +1,2 @@
+﻿PASS SAVE_DIVERGED blocks execution, explicit reload, revision and restoration
+PASS two-job preemption, active plan exclusion, stale ticket rejection

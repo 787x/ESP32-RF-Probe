@@ -1,0 +1,6 @@
+﻿PASS 1: Live region change while AP online updated driverCountry 01 -> US
+PASS 2: Primary MQTTS rejected without ackTopic, slot 0 ownership enforced, extended fields saved and redacted
+PASS 3: Slot 0 retry config, maxRetries=0 preserved, runtime-only jobs.cancel verified
+PASS 4a: 4s timed Job A stopped in 2.34s while slow HTTP I/O lease active (ioBusy=1), queued Job B waited (queuedJob=4, phase=0)
+PASS 4b: Queued Job B launched cleanly after I/O lease released
+ALL TARGETED PR4 FINAL CHECKS PASSED

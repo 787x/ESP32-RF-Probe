@@ -93,3 +93,10 @@ sentThrough 是传输位置，confirmedThrough 是接收端确认位置，ackedT
 ota.begin 返回非零 otaSession。ota.write 允许重放紧邻的上一块，必须具有相同会话、offset、长度和 SHA-256。其他旧块、缺失会话、越界或错误偏移不能推进写入。ota.end 仅允许当前上传会话。ota.url 自行管理下载，可从 status 读取会话并调用 ota.cancel。取消返回 ESP_ERR_NOT_FINISHED 时仅表示已发信号，继续轮询原 URL 请求，最终以 otaPhase 和 selected 为准。otaStage 0–3 为关闭、写入、取消中和提交中，otaPhase 0–6 为普通、上传、已选槽、待验证、已确认、失败、已取消。rollbackCandidate 仅为 SDK 的镜像候选判断，不证明 bootloader 支持回滚或数据兼容。
 
 tls.install 只接受 USB 管理域，参数为 cert、key 两个 PEM 字符串及 confirm=REPLACE TLS。证书最多 3071 字节，未加密私钥最多 2047 字节。成功返回 nextSHA256，重启后由 status.tlsSHA256 给出实际证书 DER 的 SHA-256。tlsIdentityError 表示加载结果，httpsRunning 才表明服务正在运行。
+
+## 主槽位所有权与任务排队状态字段
+
+- `targets.set(id=0)` 仅接受扩展字段（`name`、`ackTopic`、`token`、`types`、`protocol`、`band`、`channel`）；传入由全局 `target.*`/`reporting.*` 管理的字段时返回 `ESP_ERR_NOT_SUPPORTED`（262）。`targets.list` 返回 `primaryManaged: 1` 标识槽位 0。
+- `jobs.set(id=0)` 仅接受主任务/自动启动扩展字段（`name`、`endMinute`、`cooldownS`、`conflict`、`priority`、`missPolicy`、`graceMin`、`maxRetries`、`retryS`）；传入 `job.*` 管理的字段时返回 `ESP_ERR_NOT_SUPPORTED`（262）。`maxRetries` 范围 `0..12`，`0` 表示首次尝试后不重试。
+- `jobs.cancel` 返回 `{"cancelled": 1, "persistent": 0}`，明确仅取消当前启动内的排队与重试状态；持久禁用任务须通过 `jobs.set` 设置 `enabled: false`。
+- `status` 新增 `queuedGen`、`queuedInstance`、`queuedState`、`replaceJob`；`jobs.list` 新增 `queueState`（0=无、1=等待执行、2=等待资源/I/O租约、3=已启动、4=被更高优先级替换、5=已取消、6=已过期、7=启动失败、8=已完成）与 `primaryManaged`。

@@ -1,0 +1,4 @@
+﻿strict destructive parameter scope PASS
+manual disabled target, in-flight exclusion, progress reset on reuse PASS
+URL ownership, cooperative abort during TCP open, resource release PASS
+TLS pair rejection, replacement and redaction PASS bc8811b66c5a71059562a44f8efc97fc53f8573fe951d7153550ee3d997e7042
