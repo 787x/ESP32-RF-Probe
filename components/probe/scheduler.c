@@ -316,6 +316,7 @@ static void advance(rf_id_t id, int64_t now, bool failed)
     }
     if (!j->remaining) j->attempts = 0;
     if (!j->remaining && ++j->index == j->count) {
+        worker.radio.status.radio[id].rounds++;
         j->index = 0;
         if (id == RF_WIFI && c->wifi_monitor.order == 2) {
             j->due = now;

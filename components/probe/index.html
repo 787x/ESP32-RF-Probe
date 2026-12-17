@@ -1,0 +1,2471 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>Probe · 无线监测台</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f3f6f8;
+      color: #182c3d;
+      font:
+        14px/1.6 system-ui,
+        "Microsoft YaHei",
+        sans-serif;
+    }
+    button,
+    select,
+    input,
+    textarea {
+      font: inherit;
+      color: inherit;
+      background: white;
+      border: 1px solid #ced9df;
+      border-radius: 8px;
+      padding: 8px 12px;
+      min-width: 0;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: #138476;
+      color: #087968;
+    }
+    button:disabled {
+      opacity: 0.55;
+    }
+    button.primary {
+      background: #087d6c;
+      color: white;
+      border-color: #087d6c;
+    }
+    button.danger {
+      color: #ac352f;
+    }
+    aside {
+      width: 220px;
+      background: #102637;
+      color: #cbd9e3;
+      position: fixed;
+      inset: 0 auto 0 0;
+      overflow: auto;
+      padding: 24px 15px;
+    }
+    aside strong {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: white;
+      font-size: 22px;
+      padding: 0 12px 27px;
+      letter-spacing: 1px;
+    }
+    aside small {
+      color: #8faab9;
+      display: block;
+      margin: 18px 12px 6px;
+      font-size: 11px;
+      letter-spacing: 2px;
+    }
+    nav button {
+      background: none;
+      color: inherit;
+      text-align: left;
+      width: 100%;
+      border: 0;
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      padding: 10px 14px;
+    }
+    nav button:hover,
+    nav .on {
+      background: #20505b;
+      color: #9cf4d8;
+    }
+    nav svg {
+      width: 19px;
+      height: 19px;
+    }
+    main {
+      margin-left: 220px;
+      padding: 0 clamp(16px, 3.7vw, 68px) 110px;
+      max-width: 1650px;
+    }
+    header,
+    .row,
+    .title {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .title,
+    header {
+      justify-content: space-between;
+    }
+    header {
+      min-height: 72px;
+      border-bottom: 1px solid #dce4e8;
+      padding: 12px 0;
+    }
+    h1 {
+      font-size: 26px;
+      margin: 24px 0 16px;
+      letter-spacing: -0.5px;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 0 0 14px;
+    }
+    p {
+      margin: 7px 0 15px;
+      color: #576e7e;
+    }
+    small,
+    .muted {
+      color: #617584;
+    }
+    small {
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+    section,
+    .card,
+    details {
+      background: white;
+      border: 1px solid #dae4e9;
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    section > section {
+      padding: 14px;
+    }
+    details {
+      padding: 14px 18px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 650;
+    }
+    details[open] summary {
+      margin-bottom: 16px;
+    }
+    .grid,
+    .cards,
+    .split {
+      display: grid;
+      gap: 14px;
+      grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+    }
+    .cards {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .split {
+      grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
+    }
+    .card b {
+      font-size: 24px;
+      display: block;
+      margin: 7px 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .pill {
+      background: #e4f4ef;
+      color: #087365;
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 20px;
+    }
+    .warn {
+      color: #8c5114;
+      background: #fff2d9;
+      padding: 10px 14px;
+      border-radius: 9px;
+      margin: 12px 0;
+    }
+    .off {
+      background: #e5eaee;
+      color: #576e7e;
+    }
+    .hero {
+      background: #122f42;
+      color: white;
+      position: relative;
+      overflow: hidden;
+      padding: 30px;
+    }
+    .hero p,
+    .hero small {
+      color: #bcdae1;
+    }
+    .hero h2 {
+      font-size: 25px;
+      margin: 12px 0;
+    }
+    .hero svg {
+      position: absolute;
+      right: -24px;
+      top: -10px;
+      width: 230px;
+      opacity: 0.55;
+    }
+    .hero > div {
+      position: relative;
+      max-width: 77%;
+    }
+    .hero button {
+      background: #76e2bd;
+      color: #123c39;
+      border: 0;
+      font-weight: 650;
+    }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .row label {
+      min-width: 130px;
+      flex: 1;
+    }
+    label input,
+    label select {
+      width: 100%;
+    }
+    input[type="checkbox"] {
+      width: auto;
+      accent-color: #098673;
+    }
+    label.check {
+      display: inline-flex;
+      flex-direction: row;
+      align-items: center;
+      margin-right: 12px;
+      min-width: 0;
+    }
+    input:focus,
+    select:focus {
+      outline: 2px solid #65c6b4;
+    }
+    textarea,
+    pre {
+      font:
+        13px/1.6 Consolas,
+        monospace;
+      width: 100%;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      max-height: 410px;
+      overflow: auto;
+      background: #f2f6f8;
+      padding: 14px;
+      border-radius: 8px;
+    }
+    textarea {
+      height: 300px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    td,
+    th {
+      border-bottom: 1px solid #e6edef;
+      padding: 10px 12px;
+    }
+    th {
+      color: #5e7584;
+      font-size: 12px;
+      background: #f6f9fb;
+    }
+    .scroll {
+      overflow: auto;
+      max-height: 440px;
+    }
+    progress {
+      width: 100%;
+      height: 10px;
+      accent-color: #098673;
+    }
+    #notice {
+      position: fixed;
+      right: 20px;
+      bottom: 18px;
+      max-width: min(490px, 90vw);
+      background: #17394b;
+      color: white;
+      padding: 12px 17px;
+      border-radius: 10px;
+      z-index: 8;
+      box-shadow: 0 4px 18px #122f4220;
+    }
+    #notice:empty,
+    #draft:empty {
+      display: none;
+    }
+    #draft {
+      position: sticky;
+      bottom: 12px;
+      box-shadow: 0 4px 24px #1233;
+      background: white;
+      padding: 12px;
+      border-radius: 12px;
+    }
+    .channel {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .channel div {
+      border: 1px solid #dce4ea;
+      border-radius: 7px;
+      text-align: center;
+      font-size: 12px;
+      padding: 8px 0;
+      background: repeating-linear-gradient(
+        135deg,
+        #f6f8fa,
+        #f6f8fa 4px,
+        #ecf1f4 4px,
+        #ecf1f4 5px
+      );
+    }
+    .channel b {
+      display: block;
+      font-size: 14px;
+    }
+    .chart {
+      display: flex;
+      align-items: end;
+      gap: 3px;
+      height: 135px;
+      border-bottom: 1px solid #c4d1d8;
+    }
+    .chart i {
+      flex: 1;
+      background: #18a68a;
+      min-width: 1px;
+    }
+    .tags {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .tags button {
+      padding: 3px 8px;
+      font-size: 12px;
+    }
+    .tags .on {
+      background: #daf4ec;
+      border-color: #52b79d;
+    }
+    .wide {
+      grid-column: 1/-1;
+    }
+    dialog {
+      border: 0;
+      border-radius: 16px;
+      padding: 24px;
+      width: min(580px, 95vw);
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: #09203188;
+    }
+    dialog input,
+    dialog select {
+      margin-bottom: 12px;
+    }
+    #menu {
+      display: none;
+    }
+    #conn {
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    @media (max-width: 1050px) {
+      .cards {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .split {
+        display: block;
+      }
+    }
+    @media (max-width: 780px) {
+      aside {
+        display: none;
+        z-index: 10;
+        box-shadow: 0 0 0 100vw #0e243975;
+      }
+      aside.open {
+        display: block;
+      }
+      main {
+        margin: 0;
+        padding: 0 14px 80px;
+      }
+      #menu {
+        display: inline-block;
+      }
+      header .muted {
+        display: none;
+      }
+      header {
+        min-height: 60px;
+      }
+      .card,
+      section {
+        padding: 14px;
+      }
+      .card b {
+        font-size: 20px;
+      }
+      .cards {
+        gap: 8px;
+      }
+      .hero > div {
+        max-width: 100%;
+      }
+      .hero svg {
+        opacity: 0.17;
+      }
+      .hero h2 {
+        font-size: 22px;
+      }
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      h1 {
+        font-size: 22px;
+      }
+      button,
+      input,
+      select {
+        padding: 8px 10px;
+      }
+      #notice {
+        bottom: 6px;
+      }
+      #draft {
+        bottom: 60px;
+      }
+    }
+  </style>
+  <aside id="side">
+    <strong
+      ><svg
+        viewBox="0 0 38 38"
+        width="35"
+        fill="none"
+        stroke="#74e1bd"
+        stroke-width="3"
+        stroke-linecap="round"
+      >
+        <path d="M3 18v4m8-13v20m8-25v30m8-23v16m8-11v6" /></svg
+      >PROBE</strong
+    >
+    <nav id="nav"></nav>
+  </aside>
+  <main>
+    <header>
+      <button id="menu">☰</button
+      ><span class="muted" id="unit">ESP32-C5　 /　无线监测台</span>
+      <div class="row">
+        <span id="conn" class="pill off">未连接</span
+        ><button id="connect">连接设备</button>
+      </div>
+    </header>
+    <div class="title">
+      <h1 id="heading"></h1>
+      <div id="commands" class="row"></div>
+    </div>
+    <div id="alert"></div>
+    <div id="view"></div>
+    <div id="draft" class="row"></div>
+  </main>
+  <div id="notice" role="status"></div>
+  <dialog id="dialog">
+    <h2>连接到监测设备</h2>
+    <label
+      >管理接口<select id="method">
+        <option value="http">Wi-Fi · 当前设备</option>
+        <option value="bridge">USB · 本机桥接</option>
+        <option value="usb">USB · Web Serial</option>
+        <option value="ble">蓝牙 · Web Bluetooth</option>
+      </select></label
+    >
+    <label id="auth"
+      >管理密钥<input
+        type="password"
+        id="key"
+        autocomplete="off"
+        maxlength="32"
+        placeholder="通过 USB 获取的设备密钥"
+    /></label>
+    <p id="hint"></p>
+    <div class="row">
+      <button id="open" class="primary">连接</button
+      ><button id="close">取消</button>
+    </div>
+  </dialog>
+  <dialog id="review">
+    <h2>确认修改</h2>
+    <p>涉及网络、系统或广播的修改需重启。保存不会自动重启。</p>
+    <pre id="diff"></pre>
+    <div class="row">
+      <button class="primary" id="save">验证并保存</button
+      ><button id="back">返回编辑</button>
+    </div>
+  </dialog>
+  <script>
+    "use strict";
+    const $ = (id) => document.getElementById(id),
+      enc = new TextEncoder(),
+      dec = new TextDecoder();
+    const esc = (v) =>
+      String(v ?? "—").replace(
+        /[&<>"']/g,
+        (c) =>
+          ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;",
+          })[c],
+      );
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    function crc(data) {
+      let n = -1;
+      for (let v of data) {
+        n ^= v;
+        for (let k = 0; k < 8; k++)
+          n = n & 1 ? (n >>> 1) ^ 0xedb88320 : n >>> 1;
+      }
+      return (n ^ -1) >>> 0;
+    }
+    const hex = (v) => v.toString(16).padStart(8, "0");
+    const bytes = (b64) => Uint8Array.from(atob(b64), (x) => x.charCodeAt(0));
+    const service = "50520001-42e2-4002-9f2b-769180e155aa";
+    const timeout = (p, ms) =>
+      new Promise((ok, no) => {
+        let t = setTimeout(() => no(Error("链路超时")), ms);
+        p.then(
+          (x) => {
+            clearTimeout(t);
+            ok(x);
+          },
+          (e) => {
+            clearTimeout(t);
+            no(e);
+          },
+        );
+      });
+    class HttpTransport {
+      async open() {}
+      async send(s) {
+        let r = await fetch("/rpc", {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: s,
+          signal: AbortSignal.timeout(7000),
+        });
+        if (!r.ok) throw Error("HTTP " + r.status);
+        return r.json();
+      }
+      async stream(s) {
+        if (this.ws?.readyState !== 1) {
+          this.ws = new WebSocket(
+            (location.protocol === "https:" ? "wss://" : "ws://") +
+              location.host +
+              "/ws",
+          );
+          await timeout(
+            new Promise((ok, no) => {
+              this.ws.onopen = ok;
+              this.ws.onerror = no;
+            }),
+            4000,
+          );
+        }
+        let reply = new Promise((ok, no) => {
+          this.ws.onmessage = (e) => ok(e.data);
+          this.ws.onclose = () => no(Error("实时连接已断开"));
+        });
+        this.ws.send(s);
+        return JSON.parse(await timeout(reply, 6000));
+      }
+      async close() {
+        this.ws?.close();
+      }
+    }
+    class LocalBridge extends HttpTransport {
+      stream = null;
+    }
+    class LineTransport {
+      buffer = "";
+      decoder = new TextDecoder();
+      receive(data) {
+        this.buffer += this.decoder.decode(data, { stream: true });
+        if (this.buffer.length > 50000) this.buffer = "";
+        while (this.buffer.includes("\n")) {
+          let i = this.buffer.indexOf("\n"),
+            line = this.buffer.slice(0, i);
+          this.buffer = this.buffer.slice(i + 1);
+          try {
+            let obj = this.parse(line);
+            if (obj.id === this.id || obj.error) this.resolve?.(obj);
+          } catch {}
+        }
+      }
+      async send(s) {
+        this.id = s.split(" ")[1];
+        let p = new Promise((ok) => (this.resolve = ok));
+        await this.write(s);
+        return timeout(p, 60000);
+      }
+    }
+    class SerialTransport extends LineTransport {
+      async open() {
+        if (!navigator.serial)
+          throw Error(
+            "浏览器不支持 Web Serial，请从 localhost 使用桌面 Chromium 或 Python 客户端",
+          );
+        this.port = await navigator.serial.requestPort({
+          filters: [{ usbVendorId: 0x303a }],
+        });
+        await this.port.open({ baudRate: 115200, bufferSize: 32768 });
+        this.reader = this.port.readable.getReader();
+        this.writer = this.port.writable.getWriter();
+        this.listen();
+      }
+      async listen() {
+        try {
+          for (;;) {
+            let { value, done } = await this.reader.read();
+            if (done) break;
+            this.receive(value);
+          }
+        } catch {
+          offline();
+        }
+      }
+      async write(s) {
+        let d = enc.encode(s);
+        await this.writer.write(
+          enc.encode("!" + hex(d.length) + ":" + hex(crc(d)) + ":" + s + "\n"),
+        );
+      }
+      parse(line) {
+        let s = line.slice(19),
+          b = enc.encode(s);
+        if (line.slice(0, 19) !== "!" + hex(b.length) + ":" + hex(crc(b)) + ":")
+          throw Error("CRC");
+        return JSON.parse(s);
+      }
+      async close() {
+        await this.reader.cancel();
+        this.reader.releaseLock();
+        this.writer.releaseLock();
+        await this.port.close();
+      }
+    }
+    class BluetoothTransport extends LineTransport {
+      async open() {
+        if (!navigator.bluetooth)
+          throw Error("此环境不支持 Web Bluetooth，请使用本机 Python 客户端");
+        this.device = await navigator.bluetooth.requestDevice({
+          filters: [{ services: [service] }],
+        });
+        let g = await this.device.gatt.connect(),
+          svc = await g.getPrimaryService(service);
+        this.pipe = await svc.getCharacteristic(
+          service.replace("0001-", "0002-"),
+        );
+        this.pipe.addEventListener("characteristicvaluechanged", (e) =>
+          this.receive(e.target.value),
+        );
+        await this.pipe.startNotifications();
+      }
+      async write(s) {
+        let d = enc.encode(s + "\n");
+        for (let i = 0; i < d.length; i += 20)
+          await this.pipe.writeValueWithResponse(d.slice(i, i + 20));
+      }
+      parse(line) {
+        return JSON.parse(line);
+      }
+      async close() {
+        this.device.gatt.disconnect();
+      }
+    }
+    let link,
+      secret = "",
+      queue = Promise.resolve(),
+      pending,
+      noticeTimer,
+      working = false;
+    function toast(s) {
+      $("notice").textContent = s;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => ($("notice").textContent = ""), 6500);
+    }
+    function offline() {
+      $("conn").textContent = "已断开 · 等待恢复";
+      $("conn").className = "pill off";
+    }
+    const err = (e) => toast(e?.message || String(e));
+    function rpc(cmd, p = {}, resume) {
+      let run = async () => {
+        if (!link) throw Error("请先连接设备");
+        let id =
+            resume ||
+            Array.from(crypto.getRandomValues(new Uint32Array(3)), hex).join(
+              "",
+            ),
+          body = resume ? "?" : JSON.stringify({ cmd, ...p });
+        let prefix = "RP1 " + id + " " + (secret || "-") + " ";
+        if (enc.encode(prefix + body).length > 12288)
+          throw Error("消息超过 12 KiB");
+        let read = [
+          "live",
+          "schema",
+          "status",
+          "config",
+          "history",
+          "cap",
+          "plan",
+          "preset",
+        ].includes(cmd);
+        if (!read) pending = { id, cmd };
+        let until = Date.now() + 180000;
+        do {
+          let a = await (cmd === "live" && link.stream
+            ? link.stream(prefix + body)
+            : link.send(prefix + body));
+          if (a.error)
+            throw Error(
+              a.error === "unauthorized" ? "密钥无效" : "请求格式错误",
+            );
+          if (a.id !== id) throw Error("响应标识不一致");
+          if (a.state === "done") {
+            if (!read) pending = null;
+            let r = a.result;
+            if (r.error)
+              throw Error(
+                cmd +
+                  " · " +
+                  r.message +
+                  (r.error === 266 ? "，请重新读取配置并检查版本" : ""),
+              );
+            return r;
+          }
+          if (!["accepted", "running"].includes(a.state)) {
+            if (!read) pending = null;
+            throw Error(
+              "操作 " + id + " · " + a.state + "，请核对状态后再操作",
+            );
+          }
+          body = "?";
+          await sleep(45);
+        } while (Date.now() < until);
+        throw Error("结果未知 · " + id);
+      };
+      let r = queue.then(run);
+      queue = r.catch(() => {});
+      return r;
+    }
+    let state = {},
+      schema = [],
+      base = {},
+      draft = {},
+      rev,
+      page = 0,
+      events = [],
+      liveAfter,
+      missing = 0,
+      aps = [],
+      rows = [],
+      cursor = {},
+      filter = {},
+      busy = false,
+      download,
+      importText = "";
+    let pages = [
+      "概览",
+      "Wi-Fi",
+      "蓝牙 BLE",
+      "IEEE 802.15.4",
+      "CSI",
+      "历史与分析",
+      "存储管理",
+      "扫描任务",
+      "网络与上报",
+      "系统与诊断",
+      "固件升级",
+      "首次设置",
+    ];
+    const icons = [
+      "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+      "M2 8Q12 -1 22 8M5 12Q12 5 19 12M8 16Q12 12 16 16M12 20h.1",
+      "M5 6l13 12-6 4V2l6 4L5 18",
+      "M3 12h5l4-9 4 18 3-9h3",
+      "M3 18V8m5 12V4m5 12V8m5 12V3",
+      "M3 3v18h18M7 16l4-6 4 2 6-8",
+      "M3 7q9-8 18 0v10q-9 8-18 0zM3 7q9 8 18 0M3 12q9 8 18 0",
+      "M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 15h4",
+      "M4 5h6v6H4zM14 14h6v6h-6zM7 11v6h7M10 8h7v6",
+      "M3 7h18M3 17h18M8 4v6m8 4v6",
+      "M12 16V3m-6 6 6-6 6 6M4 15v6h16v-6",
+      "M4 13l5 5L21 5",
+    ];
+    const phases = [
+        "待命",
+        "等待采样",
+        "正在启动",
+        "监测中",
+        "正在停止",
+        "已暂停",
+        "故障",
+      ],
+      radios = ["无", "Wi-Fi", "BLE", "802.15.4 RX", "ED"];
+    const names = [
+      "Wi-Fi 帧",
+      "AP",
+      "CSI",
+      "BLE",
+      "802.15.4",
+      "能量检测",
+      "统计",
+      "状态",
+      "信道",
+      "缺失",
+      "归档",
+      "诊断",
+    ];
+    const qualities = [
+      "未采样",
+      "已采样 · 零活动",
+      "有活动",
+      "采样失败",
+      "不可用",
+      "不完整",
+    ];
+    const groupNames = {
+      system: "系统",
+      region: "监管区域",
+      wifi_monitor: "Wi-Fi 监测",
+      ble_monitor: "BLE 监测",
+      ieee802154: "IEEE 802.15.4",
+      privacy: "隐私",
+      storage: "历史存储",
+      scheduler: "射频调度",
+      transport: "管理接口",
+      reporting: "主动上报",
+      net: "联网与射频",
+      job: "任务计划",
+      target: "上报目标",
+      limits: "资源预算",
+      clock: "时间同步",
+      beacon_test: "Beacon 预留配置",
+    };
+    const btn = (a, t, c = "") =>
+      '<button data-act="' + a + '" class="' + c + '">' + esc(t) + "</button>";
+    const card = (t, v, d) =>
+      '<div class="card"><small>' +
+      esc(t) +
+      "</small><b>" +
+      esc(v) +
+      "</b><small>" +
+      esc(d) +
+      "</small></div>";
+    const section = (t, s) =>
+      "<section><h2>" + esc(t) + "</h2>" + s + "</section>";
+    const table = (cols, data) =>
+      data.length
+        ? '<div class="scroll"><table><thead><tr>' +
+          cols.map((x) => "<th>" + esc(x) + "</th>").join("") +
+          "</tr></thead><tbody>" +
+          data
+            .map(
+              (r) =>
+                "<tr>" +
+                r.map((v) => "<td>" + esc(v) + "</td>").join("") +
+                "</tr>",
+            )
+            .join("") +
+          "</tbody></table></div>"
+        : "<p>暂无符合条件的记录</p>";
+    const details = (t, s) =>
+      "<details><summary>" + esc(t) + "</summary>" + s + "</details>";
+    const pre = (x) =>
+      "<pre>" +
+      esc(typeof x === "string" ? x : JSON.stringify(x, null, 2)) +
+      "</pre>";
+    const kib = (v) =>
+      Number.isFinite(v) ? (v / 1024).toFixed(1) + " KiB" : "—";
+    const secs = (v) => (v != null ? (Number(v) / 1e6).toFixed(1) + " s" : "—");
+    const opts = (list, sel) =>
+      list
+        .map(
+          (x, i) =>
+            '<option value="' +
+            i +
+            '" ' +
+            (i == sel ? "selected" : "") +
+            ">" +
+            esc(x) +
+            "</option>",
+        )
+        .join("");
+    const parse = (s) =>
+      Object.fromEntries(
+        s
+          .split("\n")
+          .filter(Boolean)
+          .map((x) => [
+            x.slice(0, x.indexOf("=")),
+            x.slice(x.indexOf("=") + 1),
+          ]),
+      );
+    const text = (o) =>
+      Object.entries(o)
+        .map(([k, v]) => k + "=" + v + "\n")
+        .join("");
+    const sensitive = (k) => ["net.key", "net.key2", "net.apkey"].includes(k);
+    function saveFile(name, data) {
+      let a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(data));
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }
+    const titles = {
+      name: "设备名",
+      timezone: "时区 · POSIX TZ",
+      country: "部署地区",
+      enabled: "启用",
+      band24: "2.4 GHz",
+      band5: "5 GHz",
+      management: "管理帧",
+      control: "控制帧",
+      data: "数据帧",
+      dwell_ms: "驻留时间",
+      channels: "信道集合",
+      dwell: "独立驻留时间",
+      exclude: "排除信道",
+      ssids: "SSID 筛选",
+      bssids: "BSSID 筛选",
+      csi: "CSI 采集",
+      rssi_floor: "信号阈值绝对值",
+      scan_s: "扫描周期",
+      stats_s: "统计周期",
+      interval_ms: "扫描间隔",
+      window_ms: "扫描窗口",
+      deduplicate: "去重",
+      energy: "能量检测",
+      receive_enabled: "接收 MAC 帧",
+      pans: "PAN 筛选",
+      channel: "信道",
+      quota_bytes: "空间配额",
+      retention_days: "保留天数",
+      batch_s: "批量提交周期",
+      ack_mask: "归档客户端",
+      mode: "模式",
+      policy: "调度策略",
+      order: "顺序",
+      period_s: "周期",
+      push: "主动上报",
+      wifi: "Wi-Fi 管理",
+      ble: "BLE 管理",
+      wifi_port: "Web 端口",
+      ssid: "首选网络",
+      backup: "备用网络",
+      key: "首选密码",
+      key2: "备用密码",
+      ap: "热点名称",
+      apkey: "热点密码",
+      host: "主机名",
+      active: "允许主动 AP 调查",
+      window_s: "管理窗口",
+      offline_s: "监测窗口",
+      adv_ms: "广播间隔",
+      attempts: "尝试次数",
+      retry_s: "重试间隔",
+      ip: "静态 IPv4 · 留空 DHCP",
+      gateway: "网关",
+      mask: "掩码",
+      dns: "DNS",
+      server: "SNTP 服务器",
+      sync_s: "同步周期",
+      duration_s: "执行时长 · 0 不限",
+      minute: "日历触发时间",
+      days: "星期",
+      trigger: "触发类型",
+      threshold: "阈值",
+      hold_s: "持续时间",
+      rounds: "采集轮数 · 0 不限",
+      action: "计划动作",
+      usb_s: "USB 推送周期 · 0 关闭",
+      ble_s: "GATT 推送周期 · 0 关闭",
+      summary: "广播状态摘要",
+      history: "上报未归档记录",
+      client: "归档客户端",
+      batch: "每批上限",
+      url: "接收地址",
+      port: "UDP 端口",
+      topic: "MQTT Topic",
+      timeout_ms: "发送超时",
+    };
+    function field(f) {
+      let k = f.key,
+        v = draft[k] ?? "",
+        name = k.split(".")[1],
+        title = titles[name] || name;
+      let attr = ' data-field="' + esc(k) + '" ',
+        input = "",
+        wide = false;
+      let choice = {
+        "system.mode": [
+          "联网待命",
+          "手动",
+          "自动监测",
+          "按计划",
+          "Beacon · 未实现",
+        ],
+        "net.mode": ["禁用", "STA", "SoftAP", "AP + STA"],
+        "net.policy": ["网络优先", "扫描优先", "分时轮换", "固定信道", "离线"],
+        "job.trigger": [
+          "关闭",
+          "周期",
+          "每日 / 每周",
+          "可写空间低于阈值（字节）",
+          "写入错误累计达到阈值",
+        ],
+        "storage.mode": ["混合", "仅 RAM", "仅 Flash"],
+      }[k];
+      if (k === "job.mask") title = "监测协议";
+      if (k === "job.minute")
+        input =
+          '<input type="time" ' +
+          attr +
+          ' value="' +
+          String(Math.floor(v / 60)).padStart(2, "0") +
+          ":" +
+          String(v % 60).padStart(2, "0") +
+          '">';
+      else if (["storage.ack_mask", "job.days", "job.mask"].includes(k)) {
+        let list =
+          k === "job.days"
+            ? ["日", "一", "二", "三", "四", "五", "六"]
+            : k === "job.mask"
+              ? radios.slice(1, 4)
+              : ["0", "1", "2", "3"];
+        input =
+          "<div>" +
+          list
+            .map(
+              (x, i) =>
+                '<label class="check"><input type="checkbox" ' +
+                attr +
+                ' data-bit="' +
+                i +
+                '" ' +
+                (v & (1 << i) ? "checked" : "") +
+                ">" +
+                x +
+                "</label>",
+            )
+            .join("") +
+          "</div>";
+      } else if (k.startsWith("storage.rule")) {
+        wide = true;
+        title = names[Number(k.match(/\d+/)[0])] + " · 保存规则";
+        input =
+          '<div class="row">' +
+          v
+            .split(",")
+            .map(
+              (n, i) =>
+                "<label><small>" +
+                [
+                  "目标",
+                  "详细度",
+                  "优先级",
+                  "Hz",
+                  "天数",
+                  "上限 KiB",
+                  "保底 KiB",
+                ][i] +
+                "</small>" +
+                (i < 2
+                  ? "<select " +
+                    attr +
+                    ' data-part="' +
+                    i +
+                    '">' +
+                    opts(
+                      i ? ["元数据", "解析", "IQ"] : ["关闭", "RAM", "Flash"],
+                      n,
+                    ) +
+                    "</select>"
+                  : '<input type="number" min="0" ' +
+                    attr +
+                    ' data-part="' +
+                    i +
+                    '" value="' +
+                    esc(n) +
+                    '">') +
+                "</label>",
+            )
+            .join("") +
+          "</div>";
+      } else if (f.type === 1 || choice || f.choices) {
+        let list =
+          choice || (f.type === 1 ? ["关闭", "开启"] : f.choices.split("|"));
+        input =
+          "<select " +
+          attr +
+          ">" +
+          list
+            .map(
+              (x, i) =>
+                '<option value="' +
+                esc(f.type === 3 ? x : i) +
+                '" ' +
+                ((f.type === 3 ? x : i) == v ? "selected" : "") +
+                ">" +
+                esc(x) +
+                "</option>",
+            )
+            .join("") +
+          "</select>";
+      } else {
+        input =
+          "<input " +
+          attr +
+          ' type="' +
+          (sensitive(k) ? "password" : f.type === 3 ? "text" : "number") +
+          '" autocomplete="off" ' +
+          (f.type === 3
+            ? 'maxlength="' + f.max + '"'
+            : 'min="' + f.min + '" max="' + f.max + '" step="' + f.step + '"') +
+          ' value="' +
+          esc(v) +
+          '" placeholder="' +
+          (sensitive(k) ? "留空保留原值" : "") +
+          '">';
+        if (f.format === "channel-csv" || k === "ieee802154.ed_channels") {
+          let list = k.startsWith("ieee")
+            ? Array.from({ length: 16 }, (_, i) => i + 11)
+            : [
+                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 36, 40, 44, 48,
+                52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132,
+                136, 140, 144, 149, 153, 157, 161, 165, 169, 173, 177,
+              ];
+          wide = true;
+          input +=
+            '<div class="tags">' +
+            list
+              .map((x) =>
+                btn(
+                  "toggle:" + k + ":" + x,
+                  x,
+                  v.split(",").includes(String(x)) ? "on" : "",
+                ),
+              )
+              .join("") +
+            "</div>";
+        }
+        if (k === "system.timezone")
+          input +=
+            '<select data-tz><option value="">常用时区</option><option value="CST-8">上海 / 台北</option><option value="JST-9">东京</option><option value="UTC0">UTC</option><option value="EST5EDT,M3.2.0,M11.1.0">纽约</option></select>';
+      }
+      return (
+        '<div class="' +
+        (wide ? "wide" : "") +
+        '"><label>' +
+        esc(title) +
+        (f.unit ? " · " + esc(f.unit) : "") +
+        '</label><div style="display:grid;gap:6px">' +
+        input +
+        '</div><small title="' +
+        esc([f.format, f.dependency, f.apply].join(" · ")) +
+        '">' +
+        esc(k) +
+        "　" +
+        f.min +
+        "–" +
+        f.max +
+        "　默认 " +
+        esc(f.initial === "" ? "空" : f.initial) +
+        (f.apply === "boot" ? " · 重启" : "") +
+        "</small></div>"
+      );
+    }
+    function fields(list) {
+      return (
+        '<div class="grid">' +
+        list
+          .filter((f) => f.write && f.implemented)
+          .map(field)
+          .join("") +
+        "</div>"
+      );
+    }
+    function groups(...gs) {
+      return gs
+        .map((g) =>
+          details(
+            groupNames[g] + "　·　" + g,
+            fields(schema.filter((f) => f.key.startsWith(g + "."))) +
+              "<br>" +
+              btn("reset:" + g, "此组恢复默认"),
+          ),
+        )
+        .join("");
+    }
+    function changes() {
+      return Object.fromEntries(
+        Object.entries(draft).filter(([k, v]) => v !== base[k]),
+      );
+    }
+    function dirty() {
+      let n = Object.keys(changes()).length;
+      $("draft").innerHTML =
+        n || importText
+          ? "<b>" +
+            (importText ? "替换整份配置" : n + " 项未保存") +
+            "</b>" +
+            btn("review", "预览修改", "primary") +
+            btn("discard", "放弃草稿")
+          : "";
+    }
+    function metrics() {
+      let s = state;
+      return (
+        '<div class="cards">' +
+        card(
+          "运行状态",
+          phases[s.phase],
+          s.managementWindow ? "当前为管理窗口" : "会话 " + s.session,
+        ) +
+        card(
+          "射频持有者",
+          radios[s.owner],
+          s.channel ? "信道 " + s.channel : "等待调度",
+        ) +
+        card(
+          "可写空间",
+          kib(s.writable),
+          s.recording ? "正在记录" : "历史记录关闭",
+        ) +
+        card("内部空闲内存", kib(s.internal), "最低 " + kib(s.minInternal)) +
+        "</div>"
+      );
+    }
+    function overview() {
+      let s = state;
+      return (
+        metrics() +
+        '<div class="split">' +
+        section(
+          "本次启动 · 采样质量",
+          table(
+            ["协议", "有效监听", "等待", "接收", "丢失", "错误"],
+            s.radio.map((r) => [
+              radios[r.protocol],
+              secs(r.listen),
+              secs(r.wait),
+              r.rx,
+              r.lost,
+              r.error,
+            ]),
+          ) +
+            "<p>管理暂停 " +
+            (Number(s.pausedMs) / 1000).toFixed(1) +
+            " s　·　订阅丢失 " +
+            s.drops +
+            "　·　切换及自身流量可能影响结果</p>",
+        ) +
+        section(
+          "管理与连接",
+          table(
+            ["接口", "实际状态"],
+            [
+              ["Wi-Fi", s.ip || s.apIP || (s.web ? "等待地址" : "未运行")],
+              [
+                "蓝牙",
+                s.bleConnected ? "已连接" : s.bleAdv ? "广播中" : "未广播",
+              ],
+              ["USB", "恢复接口已启动"],
+              [
+                "UTC",
+                s.trusted
+                  ? new Date(Number(s.utc) * 1000).toISOString()
+                  : "未校时",
+              ],
+            ],
+          ),
+        ) +
+        "</div>" +
+        section("历史与资源", storage() + buttonRow("flush", "提交待写记录")) +
+        section("最近观测", eventTable(events.slice(-12)))
+      );
+    }
+    function storage() {
+      let s = state;
+      return (
+        '<progress max="' +
+        (s.total || 1) +
+        '" value="' +
+        (s.used || 0) +
+        '"></progress><p>已占用 ' +
+        kib(s.used) +
+        " / " +
+        kib(s.total) +
+        "　·　受保护 " +
+        kib(s.protected) +
+        "　·　待回收 " +
+        kib(s.reclaimable) +
+        "　·　预计可用 " +
+        (+s.forecast ? Math.round(+s.forecast / 60) + " 分钟" : "未知") +
+        "</p>" +
+        table(
+          ["索引", "最新 ID", "待写", "写入错误", "PSRAM 可用", "PSRAM 最低"],
+          [
+            [
+              ["不可用", "扫描中", "部分 · 仅抢救", "完整"][s.index],
+              s.newest,
+              s.pending,
+              s.writeErrors,
+              kib(s.psram),
+              kib(s.minPsram),
+            ],
+          ],
+        )
+      );
+    }
+    function buttonRow(...a) {
+      let r = "";
+      for (let i = 0; i < a.length; i += 2) r += btn(a[i], a[i + 1]);
+      return '<div class="row">' + r + "</div>";
+    }
+    function eventTable(list) {
+      return table(
+        ["类型", "单调时间", "信道", "RSSI / ED", "质量", "窗口", "详情"],
+        list
+          .slice()
+          .reverse()
+          .map((e) => [
+            names[e.type],
+            secs(e.us),
+            e.ch || "—",
+            e.rssi ?? e.dbm,
+            e.partial
+              ? "不完整"
+              : e.uncertain
+                ? "归属未知"
+                : qualities[e.quality] || "已观测",
+            e.window,
+            JSON.stringify(e),
+          ]),
+      );
+    }
+    function chart(list) {
+      let ns = list.filter(Number.isFinite);
+      if (!ns.length) return "<p>尚无有效样本</p>";
+      let lo = Math.min(...ns),
+        hi = Math.max(...ns);
+      return (
+        '<div class="chart">' +
+        list
+          .map(
+            (n) =>
+              '<i title="' +
+              esc(n) +
+              '" style="height:' +
+              (Number.isFinite(n) ? 5 + (95 * (n - lo)) / (hi - lo || 1) : 0) +
+              '%"></i>',
+          )
+          .join("") +
+        "</div><small>范围 " +
+        lo +
+        " 至 " +
+        hi +
+        "　·　从左到右为读取顺序</small>"
+      );
+    }
+    function channels(ieee) {
+      let list = ieee
+        ? Array.from({ length: 16 }, (_, i) => i + 11)
+        : [
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 36, 40, 44, 48, 52,
+            56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140,
+            144, 149, 153, 157, 161, 165, 169, 173, 177,
+          ];
+      return (
+        '<div class="channel">' +
+        list
+          .map((ch) => {
+            let e = events.findLast(
+              (x) =>
+                x.ch === ch &&
+                (ieee ? x.type === 5 || x.protocol === 4 : x.protocol === 1) &&
+                [5, 8].includes(x.type),
+            );
+            let val = ieee ? e?.dbm : e?.frames,
+              valid =
+                e &&
+                (e.type === 5 || [1, 2].includes(e.quality)) &&
+                val != null;
+            return (
+              '<div title="' +
+              esc(e ? JSON.stringify(e) : "未采样") +
+              '" ' +
+              (valid
+                ? 'style="background:rgba(22,161,143,' +
+                  Math.max(
+                    0.08,
+                    Math.min(0.75, ieee ? (val + 110) / 90 : val / 100),
+                  ) +
+                  ')"'
+                : "") +
+              "><b>" +
+              ch +
+              "</b>" +
+              (valid
+                ? Number(val).toFixed(0)
+                : qualities[e?.quality] || "未采样") +
+              "</div>"
+            );
+          })
+          .join("") +
+        "</div><small>斜纹表示缺测或不可用。" +
+        (ieee ? "单位 dBm" : "按帧计数着色，不代表物理占用率") +
+        "</small>"
+      );
+    }
+    function monitorView() {
+      let list = events.filter((e) =>
+        [[0, 1, 8], [3], [4, 5], [2]][page - 1].includes(e.type),
+      );
+      return (
+        ([1, 2].includes(page)
+          ? section(
+              "当前窗口设备",
+              btn("table", "读取设备表") + '<div id="devices"></div>',
+            )
+          : "") +
+        (page === 1
+          ? section(
+              "AP 调查 · SDK 扫描",
+              buttonRow("survey", "被动扫描", "active", "主动扫描") +
+                "<p>主动调查需先启用许可。仅 SoftAP 模式无法执行。</p>" +
+                table(
+                  ["SSID", "信道", "RSSI", "认证", "11ax", "带宽编码"],
+                  aps.map((a) => [
+                    a.ssid,
+                    a.channel,
+                    a.rssi,
+                    a.auth,
+                    a.ax,
+                    a.bandwidth,
+                  ]),
+                ),
+            )
+          : "") +
+        '<div id="observations">' +
+        (page === 1 || page === 3
+          ? section(
+              page === 1 ? "双频信道 · 最近统计窗口" : "11–26 信道 · 最近能量",
+              channels(page === 3),
+            )
+          : "") +
+        section(
+          page === 4 ? "CSI · 平方和摘要，非校准幅度" : "最近观测 · 信号趋势",
+          chart(
+            list
+              .slice(-96)
+              .map((e) => (page === 4 ? e.power : (e.dbm ?? e.rssi))),
+          ) +
+            "<p>客户端错过 " +
+            missing +
+            " 条　·　" +
+            (page === 4
+              ? "有效 " + state.csi + " / 无效 " + state.csiInvalid
+              : "仅显示已送达的事件") +
+            "</p>" +
+            eventTable(list),
+        ) +
+        "</div>" +
+        groups(
+          ["", "wifi_monitor", "ble_monitor", "ieee802154", "wifi_monitor"][
+            page
+          ],
+        )
+      );
+    }
+    const presetList = [
+      "均衡监测",
+      "5 GHz",
+      "固定 6 信道",
+      "BLE 优先",
+      "802.15.4 优先",
+      "低数据量",
+      "长期记录",
+      "均衡存储",
+      "详细记录",
+      "仅 RAM",
+      "禁用存储",
+      "仅统计",
+    ];
+    function presets() {
+      return (
+        '<div class="row"><select id="preset">' +
+        opts(presetList, 0) +
+        "</select>" +
+        btn("applyPreset", "套用到草稿") +
+        "</div><p>监测预设只替换监测与调度组。存储预设只替换存储组。</p>"
+      );
+    }
+    function welcome() {
+      return (
+        '<section class="hero"><svg viewBox="0 0 240 240" fill="none" stroke="#70d4c2">' +
+        [30, 50, 70, 90, 110]
+          .map((r) => '<circle cx="120" cy="120" r="' + r + '"/>')
+          .join("") +
+        '<path d="M0 120h240M120 0v240M120 120l74-76" /><circle cx="165" cy="74" r="5" fill="#70d4c2"/></svg><div><small>ESP32-C5　 /　RF PROBE</small><h2>连接你的无线监测设备</h2><p>首次使用请通过 USB 连接开发板。配置网络后，也可以从设备网页管理。</p>' +
+        btn("connect", "选择连接方式") +
+        '</div></section><div class="grid">' +
+        section(
+          "01　USB 直连",
+          "<p>使用数据线连接原生 USB Serial/JTAG。关闭占用串口的终端。</p>",
+        ) +
+        section(
+          "02　Wi-Fi 管理",
+          "<p>选择 STA 或热点模式并保存。重启后在受信任网络访问设备 IP。</p>",
+        ) +
+        section(
+          "03　蓝牙管理",
+          "<p>启用 BLE 管理后重启，在广播窗口连接并配对。管理密钥由 USB 获取。</p>",
+        ) +
+        "</div>"
+      );
+    }
+    function historyPage() {
+      return (
+        section(
+          "历史筛选",
+          '<div class="grid">' +
+            [
+              ["from", "起始 ID"],
+              ["to", "截止 ID"],
+              ["since", "起始 µs"],
+              ["until", "结束 µs（不含）"],
+              ["boot", "Boot ID"],
+              ["session", "会话"],
+              ["revision", "监测版本"],
+              ["channel", "信道"],
+            ]
+              .map(
+                ([k, t]) =>
+                  "<label>" +
+                  t +
+                  '<input id="f_' +
+                  k +
+                  '" inputmode="numeric" value="' +
+                  esc(filter[k] ?? "") +
+                  '"></label>',
+              )
+              .join("") +
+            '<label>类型<select id="ft">' +
+            opts(
+              ["全部", ...names],
+              filter.types ? 1 + Math.log2(filter.types) : 0,
+            ) +
+            '</select></label><label>协议<select id="fp">' +
+            opts(["全部", ...radios.slice(1)], filter.protocol) +
+            '</select></label><label>频段<select id="fb">' +
+            opts(
+              ["全部", "2.4 GHz", "5 GHz"],
+              filter.band === 24 ? 1 : filter.band === 5 ? 2 : 0,
+            ) +
+            '</select></label><label>导出格式<select id="fmt">' +
+            opts(["Binary", "CBOR", "JSONL", "CSV"], 2) +
+            "</select></label></div><p>" +
+            ["cache", "reverse", "utc"]
+              .map(
+                (k, i) =>
+                  '<label class="check"><input type="checkbox" id="f_' +
+                  k +
+                  '" ' +
+                  (filter[k] ? "checked" : "") +
+                  ">" +
+                  ["临时 RAM", "最新在前", "按 UTC 筛选"][i] +
+                  "</label>",
+              )
+              .join("") +
+            "</p>" +
+            buttonRow(
+              "query",
+              "查询",
+              "more",
+              "下一页",
+              "download",
+              "导出",
+              "cancelDownload",
+              "暂停",
+              "continue",
+              "继续",
+              "file",
+              "保存已下载部分",
+            ) +
+            '<p id="progress"></p>',
+        ) +
+        '<div id="results">' +
+        results() +
+        "</div>" +
+        details(
+          "记录保护与清理",
+          "<p>保护操作使用上方 ID 范围。清理使用全部当前筛选条件。先预览，再确认。</p>" +
+            buttonRow(
+              "protect",
+              "保护",
+              "unprotect",
+              "解除保护",
+              "preview",
+              "预览清理",
+              "clear",
+              "执行清理",
+            ),
+        ) +
+        details(
+          "显式确认归档",
+          '<p>仅当指定客户端已持久化完整前缀且不存在未解决缺口时操作。筛选导出不满足此条件。</p><div class="row"><select id="client">' +
+            opts(["客户端 0", "客户端 1", "客户端 2", "客户端 3"], 0) +
+            '</select><input id="through" placeholder="已持久保存至 ID">' +
+            btn("ack", "确认归档") +
+            "</div>",
+        )
+      );
+    }
+    function results() {
+      return section(
+        "最近读取 · RSSI / ED",
+        chart(
+          rows.map((r) =>
+            r.rssi_valid ? r.rssi : r.type === 5 && r.detail ? r.a : null,
+          ),
+        ) +
+          table(
+            [
+              "ID / RAM token",
+              "类型",
+              "时间",
+              "信道",
+              "信号",
+              "完整性",
+              "保护",
+              "归档",
+            ],
+            rows.map((r) => [
+              r.gap ? r.b + "–" + r.c : r.id === "0" ? "RAM " + r.token : r.id,
+              names[r.type],
+              r.utc_valid
+                ? new Date(Number(BigInt(r.utc_us) / 1000n)).toISOString()
+                : secs(r.mono_us) + " · 未校时",
+              r.channel || "—",
+              r.rssi_valid ? r.rssi : r.type === 5 && r.detail ? r.a : "—",
+              r.gap
+                ? "缺口"
+                : r.partial || r.storage_missing || r.delivery_missing
+                  ? "不完整"
+                  : r.uncertain
+                    ? "归属未知"
+                    : "未标记缺失",
+              r.protected,
+              r.archived,
+            ]),
+          ),
+      );
+    }
+    function readFilter() {
+      let f = {};
+      for (let k of [
+        "from",
+        "to",
+        "since",
+        "until",
+        "boot",
+        "session",
+        "revision",
+        "channel",
+      ]) {
+        let v = $("f_" + k).value;
+        if (!v) continue;
+        if (!/^\d+$/.test(v)) throw Error("请输入十进制非负整数");
+        f[k] = ["session", "revision", "channel"].includes(k) ? Number(v) : v;
+      }
+      for (let k of ["cache", "reverse", "utc"]) f[k] = $("f_" + k).checked;
+      f.protocol = +$("fp").value;
+      f.band = [0, 24, 5][+$("fb").value];
+      f.types = +$("ft").value ? 1 << (+$("ft").value - 1) : 0;
+      return f;
+    }
+    async function readPage(job, limit) {
+      let count = 0;
+      for (let i = 0; i < limit && !job.stop && !job.done; i++) {
+        let r = await rpc("history", {
+          ...job.filter,
+          ...job.cursor,
+          format: job.fmt,
+        });
+        if (r.code === 3) throw Error("游标过期，请重新查询");
+        if (![0, 1, 2, 5].includes(r.code))
+          throw Error("读取失败，保留上次完整游标");
+        if (r.code === 0 || r.code === 1) {
+          let data = bytes(r.data);
+          if (job.parts) {
+            if (job.size + data.length > 16 * 1024 * 1024)
+              throw Error("达到浏览器 16 MiB 缓冲上限，请保存分段后继续");
+            job.parts.push(data);
+            job.size += data.length;
+          } else {
+            rows.push(JSON.parse(dec.decode(data)));
+            rows = rows.slice(-100);
+          }
+          if (r.code === 1) job.gaps++;
+          count++;
+        }
+        job.cursor = {
+          generation: r.generation,
+          after: r.after,
+          limit: r.limit,
+          hash: r.hash,
+          epoch: r.epoch,
+        };
+        job.done = r.done || r.code === 2;
+        if ($("progress"))
+          $("progress").textContent =
+            (job.done ? "快照结束" : "游标 " + r.after) +
+            " · 本次 " +
+            count +
+            " 项 · 缺口 " +
+            job.gaps +
+            (job.parts ? " · " + kib(job.size) : "");
+      }
+      if (!job.parts) {
+        cursor = job.cursor;
+        if ($("results")) $("results").innerHTML = results();
+      }
+    }
+    let query, preview;
+    const setupKeys = [
+      "region.country",
+      "system.timezone",
+      "system.mode",
+      "transport.wifi",
+      "transport.ble",
+      "net.mode",
+      "net.ssid",
+      "net.key",
+      "net.ap",
+      "net.apkey",
+      "net.policy",
+      "reporting.push",
+      "target.url",
+    ];
+    function content() {
+      if (!state.firmware) return welcome();
+      if (!page) return overview();
+      if (page <= 4) return monitorView();
+      if (page === 5) return historyPage();
+      if (page === 6)
+        return (
+          section(
+            "空间与写入",
+            storage() + buttonRow("flush", "手动提交", "go:5", "清理与保护"),
+          ) +
+          section("存储预设", presets()) +
+          groups("storage") +
+          details(
+            "危险操作",
+            "<p>格式化将清空整个 history 分区。先关闭记录并保存。</p>" +
+              btn("format", "格式化历史分区", "danger"),
+          )
+        );
+      if (page === 7)
+        return (
+          section(
+            "采集任务",
+            presets() +
+              fields(schema.filter((f) => f.key.startsWith("job."))) +
+              "<p>单个持久化计划。按计划启动模式下执行，冲突跳过。手动运行使用已保存参数。</p>" +
+              buttonRow("start", "立即执行", "plan", "估算计划") +
+              '<pre id="plan"></pre>',
+          ) + groups("scheduler")
+        );
+      if (page === 8)
+        return (
+          section(
+            "连接状态",
+            table(
+              ["网络", "信号", "信道", "尝试次数", "断开原因", "上报错误"],
+              [
+                [
+                  state.ip || state.apIP,
+                  state.signal,
+                  state.networkChannel,
+                  state.attempts,
+                  state.reason,
+                  state.reportError,
+                ],
+              ],
+            ) +
+              "<p>STA 支持双频。AP 和 APSTA 使用 2.4 GHz。HTTP 管理仅用于受信任的隔离网络。</p>" +
+              buttonRow("report", "立即上报", "key", "通过 USB 获取密钥"),
+          ) +
+          groups("net", "transport", "reporting", "target", "clock", "limits") +
+          btn("bonds.clear", "通过 USB 清除蓝牙绑定")
+        );
+      if (page === 9)
+        return (
+          section(
+            "系统维护",
+            buttonRow(
+              "time",
+              "使用本机时间",
+              "reload",
+              "重载配置",
+              "export",
+              "导出配置",
+              "diagnose",
+              "下载诊断",
+              "reboot",
+              "重启设备",
+            ),
+          ) +
+          section(
+            "全部设置",
+            '<p>点击组名展开。保存前先检查变更预览。保留字段不可修改。</p><input id="search" placeholder="按字段名查找"><div id="matches"></div><br>' +
+              groups(...Object.keys(groupNames)),
+          ) +
+          details(
+            "原始配置与整份替换",
+            '<p>导出不含密码。整份替换会重置遗漏字段并清空未提供的网络密码。</p><input type="file" id="import"><textarea id="raw">' +
+              esc(text(base)) +
+              "</textarea>" +
+              buttonRow("import", "预览整份导入", "defaults", "恢复默认设置"),
+          ) +
+          details("真实运行状态", pre(state))
+        );
+      if (page === 10)
+        return (
+          section(
+            "当前固件",
+            table(
+              ["版本", "运行槽", "容量", "镜像状态", "候选回滚槽", "上次错误"],
+              [
+                [
+                  state.firmware,
+                  state.slot,
+                  kib(state.size),
+                  ["新镜像", "待验证", "有效", "无效", "已放弃"][
+                    state.otaState
+                  ] || "未知",
+                  state.rollbackCandidate ? "存在 · 兼容性未验证" : "无",
+                  state.otaError,
+                ],
+              ],
+            ),
+          ) +
+          section(
+            "本地升级",
+            '<p>先停止监测。仅安装可信的 ESP32-C5 rf_probe 应用镜像。成功后手动重启。</p><input id="image" type="file" accept=".bin"><p><progress id="upload" max="100" value="0"></progress></p>' +
+              buttonRow(
+                "install",
+                "上传并校验",
+                "abort",
+                "取消升级",
+                "reboot",
+                "重启",
+              ) +
+              '<p id="otaInfo"></p>',
+          ) +
+          details(
+            "从 URL 安装",
+            '<label>镜像地址<input id="url"></label><label>精确字节数<input id="size" type="number"></label><label>SHA-256<input id="sha"></label>' +
+              btn("fetch", "下载并安装"),
+          )
+        );
+      return (
+        section(
+          "1　连接与部署",
+          "<p>首次配置建议使用 USB。先获取管理密钥并妥善保管。热点密码留空时使用设备密钥。</p>" +
+            buttonRow("key", "读取管理密钥", "time", "使用本机时间") +
+            "<br>" +
+            fields(schema.filter((f) => setupKeys.includes(f.key))),
+        ) +
+        section("2　选择采集与记录预设", presets()) +
+        section(
+          "3　保存并重启",
+          "<p>联网待命不会启动监测。完整跳频可能断开网页，请选择分时轮换或使用 USB。</p>" +
+            buttonRow("review", "查看变更", "reboot", "重启设备"),
+        )
+      );
+    }
+    function render() {
+      $("heading").textContent = pages[page];
+      $("nav").innerHTML = pages
+        .map(
+          (x, i) =>
+            (({
+              0: "<small>工作台</small>",
+              1: "<small>无线监测</small>",
+              5: "<small>数据与任务</small>",
+              8: "<small>设备管理</small>",
+            })[i] || "") +
+            '<button data-act="go:' +
+            i +
+            '" class="' +
+            (i === page ? "on" : "") +
+            '"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="' +
+            icons[i] +
+            '"/></svg>' +
+            x +
+            "</button>",
+        )
+        .join("");
+      $("view").innerHTML = content();
+      $("commands").innerHTML = state.firmware
+        ? (state.phase === 0
+            ? btn("start", "开始监测", "primary")
+            : btn(
+                state.phase === 5 ? "resume" : "pause",
+                state.phase === 5 ? "恢复" : "暂停",
+              ) + btn("stop", "停止", "danger")) + btn("refresh", "刷新")
+        : "";
+      $("unit").textContent = state.firmware
+        ? (base["system.name"] || "Probe") + "　/　v" + state.firmware
+        : "ESP32-C5　 /　无线监测台";
+      dirty();
+    }
+    async function loadConfig() {
+      let r = await rpc("config");
+      rev = r.rev;
+      base = parse(r.text);
+      draft = { ...base };
+      importText = "";
+    }
+    async function refresh() {
+      state = await rpc("status");
+      $("conn").textContent = $("method").selectedOptions[0].text + " · 已连接";
+      $("conn").className = "pill";
+      $("alert").innerHTML =
+        state.rev !== rev
+          ? '<div class="warn">配置已在其他接口修改。请保留草稿后重新读取。 ' +
+            btn("read", "重新读取") +
+            "</div>"
+          : state.managementWindow
+            ? '<div class="warn">管理窗口 · 约 ' +
+              Math.max(
+                0,
+                Math.round(
+                  (Number(state.sliceAt) - Number(state.uptime) / 1000) / 1000,
+                ),
+              ) +
+              " 秒后恢复监测，网页可能断开</div>"
+            : "";
+    }
+    function hint() {
+      let type = $("method").value;
+      $("auth").style.display = type === "usb" ? "none" : "";
+      $("hint").textContent =
+        type === "bridge"
+          ? "仅用于 tools/local_ui.py --usb 启动的本机服务。请输入终端显示的一次性桥接令牌。"
+          : type === "http"
+            ? "仅在设备内置网页使用。HTTP 不加密，请使用隔离网络。"
+            : !isSecureContext
+              ? "请通过 http://localhost:8765 打开本地管理页。"
+              : "首次授权请选择目标设备。若浏览器不支持，请使用 tools/probe.py。";
+    }
+    $("method").value = ["localhost", "127.0.0.1", ""].includes(
+      location.hostname,
+    )
+      ? "usb"
+      : "http";
+    $("method").onchange = hint;
+    $("connect").onclick = () => {
+      hint();
+      $("dialog").showModal();
+    };
+    $("close").onclick = () => $("dialog").close();
+    $("back").onclick = () => $("review").close();
+    $("menu").onclick = () => $("side").classList.toggle("open");
+    $("open").onclick = async () => {
+      let t = $("method").value;
+      if (t !== "usb" && !/^[0-9a-f]{32}$/.test($("key").value))
+        return ($("hint").textContent = "请输入 32 位十六进制密钥");
+      $("open").disabled = true;
+      try {
+        if (link) await link.close().catch(() => {});
+        link = new {
+          bridge: LocalBridge,
+          http: HttpTransport,
+          usb: SerialTransport,
+          ble: BluetoothTransport,
+        }[t]();
+        secret = t === "usb" ? "" : $("key").value;
+        $("key").value = "";
+        await link.open();
+        $("hint").textContent = "正在加载设备配置…";
+        await loadConfig();
+        await refresh();
+        events = [];
+        rows = [];
+        aps = [];
+        liveAfter = undefined;
+        missing = 0;
+        query = download = pending = null;
+        schema = [];
+        do {
+          let r = await rpc("schema", { offset: schema.length });
+          schema.push(...r.fields);
+          $("hint").textContent = "加载参数 " + schema.length + " / " + r.count;
+          if (schema.length >= r.count) break;
+        } while (schema.length < 512);
+        page = 0;
+        $("dialog").close();
+        render();
+      } catch (e) {
+        $("hint").textContent = e.message;
+        offline();
+        if (link) await link.close().catch(() => {});
+        link = null;
+      } finally {
+        $("open").disabled = false;
+      }
+    };
+    document.addEventListener("input", (e) => {
+      let el = e.target,
+        k = el.dataset.field;
+      if (el.id === "search")
+        $("matches").innerHTML = el.value
+          ? fields(schema.filter((f) => f.key.includes(el.value)).slice(0, 20))
+          : "";
+      if (el.hasAttribute("data-tz") && el.value) {
+        draft["system.timezone"] = el.value;
+        el.previousElementSibling.value = el.value;
+        dirty();
+        return;
+      }
+      if (!k) return;
+      let v = el.value;
+      if (el.dataset.bit !== undefined)
+        v = String(Number(draft[k]) ^ (1 << Number(el.dataset.bit)));
+      if (el.dataset.part !== undefined) {
+        let parts = draft[k].split(",");
+        parts[el.dataset.part] = v;
+        v = parts.join(",");
+      }
+      if (el.type === "time")
+        v = String(Number(v.slice(0, 2)) * 60 + Number(v.slice(3)));
+      draft[k] = v;
+      dirty();
+    });
+    document.addEventListener("change", async (e) => {
+      if (e.target.id === "import" && e.target.files[0])
+        $("raw").value = await e.target.files[0].text();
+    });
+    let abort = false;
+    async function install() {
+      let file = $("image").files[0];
+      if (!file || file.size > state.size)
+        throw Error("请选择大小合适的应用镜像");
+      if (!confirm("写入非运行应用槽并选为下次启动镜像？")) return;
+      let data = new Uint8Array(await file.arrayBuffer());
+      let sha256 = await digest(data);
+      await rpc("ota.begin", { size: file.size, sha256, confirm: "INSTALL" });
+      abort = false;
+      for (let offset = 0; offset < data.length; offset += 4096) {
+        if (abort) return;
+        let r = await rpc("ota.write", {
+          offset,
+          data: btoa(String.fromCharCode(...data.slice(offset, offset + 4096))),
+        });
+        $("upload").value = (100 * r.offset) / file.size;
+        $("otaInfo").textContent = r.offset + " / " + file.size + " B";
+      }
+      if (!abort) {
+        await rpc("ota.end");
+        $("otaInfo").textContent = "已校验并选择启动槽，请手动重启。";
+      }
+    }
+    function review() {
+      let data = importText ? parse(importText) : changes();
+      if (!Object.keys(data).length) throw Error("尚无修改");
+      $("diff").textContent =
+        (importText
+          ? "整份替换，未提供的字段恢复默认，未提供的密码将清空。\n"
+          : "") +
+        Object.entries(data)
+          .map(
+            ([k, v]) =>
+              k +
+              "　" +
+              (sensitive(k) ? "••••••" : (base[k] ?? "—") + " → " + v),
+          )
+          .join("\n");
+      $("review").showModal();
+    }
+    $("save").onclick = async () => {
+      $("save").disabled = true;
+      try {
+        let data = { text: importText || text(changes()), rev };
+        await rpc(importText ? "validateImport" : "validate", data);
+        let r = await rpc(importText ? "import" : "patch", data);
+        $("review").close();
+        await loadConfig();
+        await refresh();
+        events = [];
+        liveAfter = undefined;
+        render();
+        toast(
+          r.restart ? "已保存，请重启应用启动参数" : "已保存 · 阶段 " + r.phase,
+        );
+      } catch (e) {
+        $("diff").textContent += "\n" + e.message;
+      } finally {
+        $("save").disabled = false;
+      }
+    };
+    async function act(action) {
+      const [a, k, x] = action.split(":");
+      if (a === "table") {
+        let offset = 0,
+          items = [];
+        do {
+          let r = await rpc("table", { type: page === 1 ? 1 : 3, offset });
+          items.push(...r.rows);
+          offset = r.next;
+        } while (offset && items.length < 128);
+        $("devices").innerHTML = eventTable(items);
+        return;
+      }
+      if (a === "bonds.clear" && !confirm("清除已绑定的 BLE 设备？")) return;
+      if (a === "connect") return $("connect").click();
+      if (a === "go") {
+        page = +k;
+        $("side").classList.remove("open");
+        render();
+        scrollTo(0, 0);
+        return;
+      }
+      if (a === "toggle") {
+        let set = new Set(draft[k].split(",").filter(Boolean));
+        set.has(x) ? set.delete(x) : set.add(x);
+        draft[k] = [...set].join(",");
+        document.querySelectorAll("[data-field]").forEach((el) => {
+          if (el.dataset.field === k) el.value = draft[k];
+        });
+        dirty();
+        return;
+      }
+      if (a === "review") return review();
+      if (a === "discard") {
+        draft = { ...base };
+        importText = "";
+        render();
+        return;
+      }
+      if (a === "reset") {
+        for (let f of schema)
+          if (f.write && f.key.startsWith(k + ".") && !sensitive(f.key))
+            draft[f.key] = String(f.initial);
+        render();
+        return;
+      }
+      if (a === "applyPreset") {
+        let preset = +$("preset").value,
+          r = parse((await rpc("preset", { preset })).text);
+        let keys =
+          preset >= 6
+            ? ["storage"]
+            : ["wifi_monitor", "ble_monitor", "ieee802154", "scheduler"];
+        for (let [k, v] of Object.entries(r))
+          if (keys.includes(k.split(".")[0])) draft[k] = v;
+        render();
+        toast("已更新草稿");
+        return;
+      }
+      if (a === "export") return saveFile("probe.conf", [text(base)]);
+      if (a === "diagnose")
+        return saveFile("diagnostics.json", [JSON.stringify(state, null, 2)]);
+      if (a === "import") {
+        importText = $("raw").value;
+        return review();
+      }
+      if (a === "key") {
+        if (!(link instanceof SerialTransport || link instanceof LocalBridge))
+          throw Error("请通过 USB 获取密钥");
+        return prompt("请复制密钥并妥善保管", (await rpc("key")).key);
+      }
+      if (a === "plan") {
+        $("plan").textContent = JSON.stringify(await rpc("plan"), null, 2);
+        return;
+      }
+      if (a === "survey" || a === "active") {
+        aps = (await rpc("survey", { active: a === "active" })).aps;
+        render();
+        return;
+      }
+      if (a === "query" || a === "more") {
+        if (a === "query") {
+          rows = [];
+          filter = readFilter();
+          query = { filter, cursor: {}, fmt: 2, gaps: 0 };
+        }
+        if (!query) throw Error("请先查询");
+        await readPage(query, 12);
+        return;
+      }
+      if (a === "download" || a === "continue") {
+        if (a === "download")
+          download = {
+            filter: readFilter(),
+            cursor: {},
+            fmt: +$("fmt").value,
+            parts: [],
+            size: 0,
+            gaps: 0,
+          };
+        if (!download) throw Error("暂无下载");
+        download.stop = false;
+        await readPage(download, 500);
+        if (download.done && download.parts.length) await act("file");
+        return;
+      }
+      if (a === "file" && download?.parts.length) {
+        saveFile(
+          "probe-" +
+            download.cursor.after +
+            "." +
+            ["bin", "cbor", "jsonl", "csv"][download.fmt],
+          download.parts,
+        );
+        download.parts = [];
+        download.size = 0;
+        return;
+      }
+      if (a === "install") return install();
+      let p = {};
+      if (a === "fetch") {
+        if (!confirm("下载并选择下一次启动镜像？")) return;
+        await rpc("ota.url", {
+          size: +$("size").value,
+          url: $("url").value,
+          sha256: $("sha").value,
+          confirm: "INSTALL",
+        });
+        toast("已写入，等待重启");
+        return;
+      }
+      if (a === "time") p.utc = String(Math.floor(Date.now() / 1000));
+      if (a === "start" || a === "resume") {
+        if (
+          !(link instanceof SerialTransport || link instanceof LocalBridge) &&
+          !confirm(
+            "监测可能断开管理连接。请确保已配置分时窗口、限时任务或具备 USB 恢复途径。继续？",
+          )
+        )
+          return;
+      }
+      if (["protect", "unprotect", "preview", "clear"].includes(a)) {
+        p = { ...readFilter(), generation: state.generation };
+        if (p.cache) throw Error("该操作只适用于 Flash");
+        if (a === "preview") {
+          let r = await rpc(a, p);
+          preview = JSON.stringify(p);
+          alert("将清理 " + r.count + " 条记录");
+          return;
+        }
+        if (a === "clear") {
+          if (preview !== JSON.stringify(p))
+            throw Error("先按相同条件预览清理");
+          if (!confirm("删除预览范围内的记录？")) return;
+          p.confirm = "DELETE RANGE";
+          preview = null;
+        }
+      }
+      if (a === "ack") {
+        if (!confirm("已持久化全部前缀且无未解决缺口？")) return;
+        p = {
+          client: +$("client").value,
+          through: $("through").value,
+          generation: state.generation,
+          confirm: "DURABLE PREFIX",
+        };
+      }
+      if (a === "format") {
+        if (prompt("输入 ERASE HISTORY 将永久清空历史分区") !== "ERASE HISTORY")
+          return;
+        p.confirm = "ERASE HISTORY";
+      }
+      if (
+        ["reload", "defaults", "reboot", "read"].includes(a) &&
+        !confirm("确认执行？请先保留未保存的草稿。")
+      )
+        return;
+      if (["reload", "defaults"].includes(a)) p.rev = rev;
+      if (!["read", "refresh"].includes(a)) await rpc(a, p);
+      if (["read", "reload", "defaults"].includes(a)) await loadConfig();
+      await refresh();
+      render();
+      toast(a === "reboot" ? "等待设备重新启动" : "操作完成");
+    }
+    document.addEventListener("click", async (e) => {
+      let b = e.target.closest("[data-act]");
+      if (!b) return;
+      let a = b.dataset.act;
+      if (a === "cancelDownload") {
+        if (download) download.stop = true;
+        return;
+      }
+      if (a === "abort") {
+        abort = true;
+        rpc("ota.cancel")
+          .then(() => toast("已取消"))
+          .catch(err);
+        return;
+      }
+      if (busy) return;
+      busy = true;
+      b.disabled = true;
+      try {
+        await act(a);
+        if (a.startsWith("toggle:")) b.classList.toggle("on");
+      } catch (e) {
+        err(e);
+      } finally {
+        busy = false;
+        b.disabled = false;
+      }
+    });
+    setInterval(async () => {
+      if (
+        !link ||
+        working ||
+        busy ||
+        $("dialog").open ||
+        $("review").open ||
+        document.hidden
+      )
+        return;
+      working = true;
+      try {
+        if (pending) {
+          let r = await rpc(pending.cmd, {}, pending.id);
+          toast("已恢复操作结果 · " + r.message);
+        }
+        await refresh();
+        if (page <= 4 && state.mask) {
+          let r = await rpc("live", {
+            ...(liveAfter ? { after: liveAfter } : {}),
+            types: [482, 259, 8, 304, 4][page],
+          });
+          liveAfter = r.after;
+          missing += Number(r.missing);
+          events = events.concat(r.events).slice(-160);
+        }
+        if (!page) render();
+        else if (page <= 4) {
+          let t = document.createElement("div");
+          t.innerHTML = monitorView();
+          $("observations").replaceWith(t.querySelector("#observations"));
+        }
+      } catch (e) {
+        offline();
+        liveAfter = undefined;
+      } finally {
+        working = false;
+      }
+    }, 2500);
+    render();
+    // SubtleCrypto is unavailable on ordinary HTTP. SHA-256 for local image verification.
+    async function digest(data) {
+      if (crypto.subtle)
+        return [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))]
+          .map((x) => x.toString(16).padStart(2, "0"))
+          .join("");
+      const rot = (v, n) => (v >>> n) | (v << (32 - n)),
+        K = [],
+        h = [];
+      for (let i = 2; K.length < 64; i++) {
+        let prime = true;
+        for (let j = 2; j * j <= i; j++) if (i % j === 0) prime = false;
+        if (!prime) continue;
+        if (h.length < 8) h.push(Math.floor(Math.sqrt(i) * 2 ** 32) | 0);
+        K.push(Math.floor(Math.cbrt(i) * 2 ** 32) | 0);
+      }
+      let buf = new Uint8Array(Math.ceil((data.length + 9) / 64) * 64),
+        view = new DataView(buf.buffer);
+      buf.set(data);
+      buf[data.length] = 128;
+      view.setUint32(buf.length - 4, data.length * 8);
+      let w = new Uint32Array(64);
+      for (let pos = 0; pos < buf.length; pos += 64) {
+        let [a, b, c, d, e, f, g, z] = h;
+        for (let j = 0; j < 64; j++) {
+          let x = w[j - 15],
+            y = w[j - 2];
+          w[j] =
+            j < 16
+              ? view.getUint32(pos + 4 * j)
+              : w[j - 16] +
+                w[j - 7] +
+                (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) +
+                (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10));
+          let t1 =
+            z +
+            (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) +
+            ((e & f) ^ (~e & g)) +
+            K[j] +
+            w[j];
+          let t2 =
+            (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) +
+            ((a & b) ^ (a & c) ^ (b & c));
+          z = g;
+          g = f;
+          f = e;
+          e = (d + t1) | 0;
+          d = c;
+          c = b;
+          b = a;
+          a = (t1 + t2) | 0;
+        }
+        [a, b, c, d, e, f, g, z].forEach((v, i) => (h[i] = (v + h[i]) | 0));
+      }
+      return h.map((x) => hex(x >>> 0)).join("");
+    }
+  </script>
+</html>

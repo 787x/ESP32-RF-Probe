@@ -189,7 +189,9 @@ esp_err_t probe_start(void)
     boot.state = err ? DEGRADED : probe_select(boot.mode);
     history_start(boot.mode_valid ? &cfg : NULL);
     if (!err && boot.mode==MANUAL) err=monitor_init();
+#if defined(PROBE_TEST) || defined(PROBE_HISTORY_TEST)
     if (!err && boot.mode==MONITOR_AUTO) err=monitor_start(MON_ALL);
+#endif
     if (err) boot.state=DEGRADED;
     ESP_LOGI(PROBE_TAG,"mode=%u state=%u; beacon=off",
              (unsigned)boot.mode,(unsigned)boot.state);

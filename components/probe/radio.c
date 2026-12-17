@@ -1,4 +1,16 @@
 #include "radio.h"
+#include <stdatomic.h>
+static atomic_int grant;
+radio_grant_t radio_current(void){return atomic_load(&grant);}
+esp_err_t radio_grant(radio_grant_t next)
+{
+    monitor_status_t s;
+    if(monitor_status(&s)!=ESP_OK||s.owner||s.command.state==CMD_EXECUTING||
+       s.command.state==CMD_PENDING||s.command.state==CMD_CANCEL_REQUESTED||
+       (s.phase!=MON_IDLE&&s.phase!=MON_PAUSED))return ESP_ERR_INVALID_STATE;
+    atomic_store(&grant,next);
+    return ESP_OK;
+}
 // Single writer: the scheduler worker. Never hold the status lock across SDK calls.
 rf_id_t radio_pick(radio_t *r, const bool ready[], const unsigned weights[])
 {
@@ -49,6 +61,8 @@ esp_err_t radio_release(radio_t *r, int64_t completion)
 esp_err_t radio_request(radio_t *r, rf_id_t id, uint8_t ch, const probe_config_t *c, unsigned us)
 {
     monitor_status_t *s = &r->status;
+    radio_grant_t g=radio_current();
+    if(g!=RF_MONITOR && !(g==RF_HOME && id==RF_WIFI))return ESP_ERR_INVALID_STATE;
     if (s->owner || id <= RF_NONE || id >= RF_COUNT || s->phase != MON_READY)
         return ESP_ERR_INVALID_STATE;
     radio_metrics_t *m = &s->radio[id];

@@ -18,247 +18,289 @@ static int64_t next_try, next_init;
 static bool running, registered, sntp;
 static esp_err_t last;
 static atomic_bool synced;
-static void sync_time(struct timeval *tv) { synced = true; }
+static portMUX_TYPE time_lock = portMUX_INITIALIZER_UNLOCKED;
+static int64_t anchor, offset;
+void clock_mark(bool automatic) {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    int64_t stamp = esp_timer_get_time();
+    portENTER_CRITICAL(&time_lock);
+    anchor = stamp;
+    offset = tv.tv_sec * 1000000LL + tv.tv_usec - stamp;
+    synced = automatic;
+    portEXIT_CRITICAL(&time_lock);
+}
+bool clock_trusted(void) {
+    portENTER_CRITICAL(&time_lock);
+    bool ok = anchor > 0;
+    portEXIT_CRITICAL(&time_lock);
+    return ok;
+}
+void wall_stamp(probe_record_meta_t *m) {
+    portENTER_CRITICAL(&time_lock);
+    m->wall_time_valid = anchor > 0 && m->timestamp_us >= anchor;
+    m->wall_us = m->wall_time_valid ? offset + m->timestamp_us : 0;
+    portEXIT_CRITICAL(&time_lock);
+}
+static void sync_time(struct timeval *tv) { clock_mark(true); }
 static void event(void *ctx, esp_event_base_t base, int32_t id, void *data) {
-  if (base == IP_EVENT) {
-    got_ip = true;
-    return;
-  }
-  if (id == WIFI_EVENT_STA_DISCONNECTED) {
-    reason = ((wifi_event_sta_disconnected_t *)data)->reason;
-    got_ip = false;
-  }
-}
-static esp_err_t init_network(void) {
-  CHECK_RPC(shared_wifi_init());
-  if (!sta)
-    sta = esp_netif_create_default_wifi_sta();
-  if (!ap)
-    ap = esp_netif_create_default_wifi_ap();
-  if (!sta || !ap)
-    return ESP_ERR_NO_MEM;
-  if (!registered) {
-    CHECK_RPC(esp_event_handler_register(
-        WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, event, NULL));
-    CHECK_RPC(
-        esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, event, NULL));
-    registered = true;
-  }
-  return ESP_OK;
-}
-static esp_err_t station(bool second) {
-  const typeof(startup->net) *n = &startup->net;
-  wifi_config_t cfg = {0};
-  const char *ssid = second ? n->backup : n->ssid,
-             *key = second ? n->key2 : n->key;
-  memcpy(cfg.sta.ssid, ssid, strlen(ssid));
-  strcpy((char *)cfg.sta.password, key);
-  cfg.sta.threshold.authmode = *key ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
-  cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
-  return esp_wifi_set_config(WIFI_IF_STA, &cfg);
-}
-static esp_err_t start_wifi(void) {
-  const typeof(startup->net) *n = &startup->net;
-  CHECK_RPC(init_network());
-  CHECK_RPC(shared_wifi_stop());
-  CHECK_RPC(esp_wifi_set_storage(WIFI_STORAGE_RAM));
-  CHECK_RPC(esp_wifi_set_mode(WIFI_MODE_NULL));
-  CHECK_RPC(esp_wifi_start());
-  running=true;
-  CHECK_RPC(esp_wifi_set_country_code(
-      strcmp(startup->region.country, "00") ? startup->region.country : "01",
-      false));
-  CHECK_RPC(esp_wifi_set_band_mode(n->mode & 2 ? WIFI_BAND_MODE_2G_ONLY
-                                               : WIFI_BAND_MODE_AUTO));
-  CHECK_RPC(esp_wifi_set_mode((wifi_mode_t)n->mode));
-  if (n->mode & 2) {
-    wifi_config_t cfg = {.ap = {.channel = n->channel,
-                                .authmode = WIFI_AUTH_WPA2_PSK,
-                                .max_connection = 3}};
-    memcpy(cfg.ap.ssid, n->ap, strlen(n->ap));
-    cfg.ap.ssid_len = strlen(n->ap);
-    strcpy((char *)cfg.ap.password, *n->apkey ? n->apkey : access_key);
-    CHECK_RPC(esp_wifi_set_config(WIFI_IF_AP, &cfg));
-  }
-  if (n->mode & 1) {
-    CHECK_RPC(esp_netif_set_hostname(sta, n->host));
-    if (*n->ip) {
-      esp_netif_ip_info_t addr = {0};
-      esp_netif_dns_info_t dns = {0};
-      if (!inet_aton(n->ip, &addr.ip) || !inet_aton(n->gateway, &addr.gw) ||
-          !inet_aton(n->mask, &addr.netmask) ||
-          !inet_aton(n->dns, &dns.ip.u_addr.ip4))
-        return ESP_ERR_INVALID_ARG;
-      esp_err_t e = esp_netif_dhcpc_stop(sta);
-      if (e && e != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED)
-        return e;
-      CHECK_RPC(esp_netif_set_ip_info(sta, &addr));
-      CHECK_RPC(esp_netif_set_dns_info(sta, ESP_NETIF_DNS_MAIN, &dns));
-    }
-    CHECK_RPC(station(false));
-  }
-  attempts = 0;
-  next_try = 0;
-  return web_enable(true);
-}
-esp_err_t net_enable(bool on) {
-  if (!on) {
-    CHECK_RPC(gatt_enable(false));
-    CHECK_RPC(web_enable(false));
-    if (running) {
-      CHECK_RPC(shared_wifi_stop());
-      running = false;
-    }
-    online = false;
-    got_ip = false;
-    return ESP_OK;
-  }
-  if (startup->transport.ble && !connected && !advertising)
-    CHECK_RPC(gatt_enable(true));
-  if (startup->transport.wifi && startup->net.policy != 4 && !online) {
-    esp_err_t e = start_wifi();
-    if (e) {
-      net_enable(false);
-      return e;
-    }
-    online = true;
-  }
-  return ESP_OK;
-}
-void network_tick(void) {
-  monitor_status_t m = {0};
-  monitor_status(&m);
-  if (m.phase != MON_IDLE && m.phase != MON_PAUSED)
-    return;
-  if (NOW >= next_init && !updating) {
-    next_init = NOW + 5000;
-    last = net_enable(true);
-  }
-  if (!online || !(startup->net.mode & 1))
-    return;
-  if (got_ip) {
-    attempts = 0;
-    if (!sntp && *startup->clock.server) {
-      esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
-      esp_sntp_setservername(0, startup->clock.server);
-      sntp_set_sync_interval(startup->clock.sync_s * 1000);
-      esp_sntp_set_time_sync_notification_cb(sync_time);
-      esp_sntp_init();
-      sntp = true;
-    }
-  } else if (NOW >= next_try && !updating) {
-    if (attempts >= startup->net.attempts)
-      attempts = 0;
-    if (attempts) {
-      esp_wifi_disconnect();
-      last = station(*startup->net.backup && (attempts & 1));
-      if (last)
+    if (base == IP_EVENT) {
+        got_ip = true;
         return;
     }
-    last = esp_wifi_connect();
-    next_try =
-        NOW + (int64_t)startup->net.retry_s * 1000 * (1 << MIN(attempts, 4));
-    attempts++;
-  }
-}
-void network_info(cJSON *o) {
-  NUM(o, "web", online);
-  NUM(o, "gotIP", got_ip);
-  NUM(o, "reason", reason);
-  NUM(o, "attempts", attempts);
-  NUM(o, "netError", last);
-  NUM(o, "bleAdv", advertising);
-  NUM(o, "bleConnected", connected);
-  NUM(o, "policy", startup->net.policy);
-  NUM(o, "sntp", synced);
-  esp_netif_ip_info_t addr;
-  char ip[18];
-  if (online && (startup->net.mode & 2) && !esp_netif_get_ip_info(ap, &addr)) {
-    snprintf(ip, sizeof ip, IPSTR, IP2STR(&addr.ip));
-    STR(o, "apIP", ip);
-  }
-  if (got_ip && !esp_netif_get_ip_info(sta, &addr)) {
-    snprintf(ip, sizeof ip, IPSTR, IP2STR(&addr.ip));
-    STR(o, "ip", ip);
-    wifi_ap_record_t a;
-    if (!esp_wifi_sta_get_ap_info(&a)) {
-      NUM(o, "signal", a.rssi);
-      NUM(o, "networkChannel", a.primary);
+    if (id == WIFI_EVENT_STA_DISCONNECTED) {
+        reason = ((wifi_event_sta_disconnected_t *)data)->reason;
+        got_ip = false;
     }
-  }
 }
-esp_err_t survey_scan(cJSON *p, cJSON *out) {
-  monitor_status_t m = {0};
-  monitor_status(&m);
-  if (updating || m.phase != MON_IDLE || startup->net.policy == 4)
-    return ESP_ERR_INVALID_STATE;
-  bool active = cJSON_IsTrue(ITEM(p, "active"));
-  if (active && !effective->net.active)
-    return ESP_ERR_NOT_SUPPORTED;
-  if (online && startup->net.mode == 2)
-    return ESP_ERR_NOT_SUPPORTED;
-  bool temp = !online;
-  if (temp) {
+static esp_err_t init_network(void) {
+    CHECK_RPC(shared_wifi_init());
+    if (!sta)
+        sta = esp_netif_create_default_wifi_sta();
+    if (!ap)
+        ap = esp_netif_create_default_wifi_ap();
+    if (!sta || !ap)
+        return ESP_ERR_NO_MEM;
+    if (!registered) {
+        CHECK_RPC(esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, event, NULL));
+        CHECK_RPC(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, event, NULL));
+        registered = true;
+    }
+    return ESP_OK;
+}
+static esp_err_t station(bool second) {
+    const typeof(startup->net) *n = &startup->net;
+    wifi_config_t cfg = {0};
+    const char *ssid = second ? n->backup : n->ssid, *key = second ? n->key2 : n->key;
+    memcpy(cfg.sta.ssid, ssid, strlen(ssid));
+    strcpy((char *)cfg.sta.password, key);
+    cfg.sta.threshold.authmode = *key ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    return esp_wifi_set_config(WIFI_IF_STA, &cfg);
+}
+static esp_err_t start_wifi(void) {
+    const typeof(startup->net) *n = &startup->net;
     CHECK_RPC(init_network());
     CHECK_RPC(shared_wifi_stop());
     CHECK_RPC(esp_wifi_set_storage(WIFI_STORAGE_RAM));
-    CHECK_RPC(esp_wifi_set_mode(WIFI_MODE_STA));
+    CHECK_RPC(esp_wifi_set_mode(WIFI_MODE_NULL));
     CHECK_RPC(esp_wifi_start());
-    running=true;
-    CHECK_RPC(esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO));
-    CHECK_RPC(esp_wifi_set_country_code(strcmp(effective->region.country, "00")
-                                            ? effective->region.country
-                                            : "01",
-                                        false));
-
-  }
-  wifi_scan_config_t cfg = {.show_hidden = cJSON_IsTrue(ITEM(p, "hidden")),
-                            .scan_type = active ? WIFI_SCAN_TYPE_ACTIVE
-                                                : WIFI_SCAN_TYPE_PASSIVE};
-  if (active)
-    cfg.scan_time.active.max = effective->net.scan_ms;
-  else
-    cfg.scan_time.passive = effective->net.scan_ms;
-  esp_err_t e = esp_wifi_scan_start(&cfg, true);
-  uint16_t count = 32;
-  wifi_ap_record_t *a = EXT(count * sizeof(*a));
-  if (!a)
-    e = ESP_ERR_NO_MEM;
-  if (!e)
-    e = esp_wifi_scan_get_ap_records(&count, a);
-  esp_wifi_clear_ap_list();
-  if (!e) {
-    cJSON *rows = cJSON_AddArrayToObject(out, "aps");
-    STR(out, "source", active ? "active" : "passive");
-    for (int i = 0; i < count; i++) {
-      if (*str(p, "ssid") && strcmp(str(p, "ssid"), (char *)a[i].ssid))
-        continue;
-      cJSON *r = cJSON_CreateObject();
-      cJSON_AddItemToArray(rows, r);
-      if (effective->privacy.ssid)
-        STR(r, "ssid", (char *)a[i].ssid);
-      NUM(r, "channel", a[i].primary);
-      NUM(r, "rssi", a[i].rssi);
-      NUM(r, "auth", a[i].authmode);
-      NUM(r, "ax", a[i].phy_11ax);
-      NUM(r, "bandwidth", a[i].bandwidth);
+    running = true;
+    CHECK_RPC(esp_wifi_set_country_code(
+        strcmp(startup->region.country, "00") ? startup->region.country : "01", false));
+    CHECK_RPC(esp_wifi_set_band_mode(n->mode & 2 ? WIFI_BAND_MODE_2G_ONLY : WIFI_BAND_MODE_AUTO));
+    CHECK_RPC(shared_wifi_stop());
+    running = false;
+    CHECK_RPC(esp_wifi_set_mode((wifi_mode_t)n->mode));
+    if (n->mode & 2) {
+        wifi_config_t cfg = {
+            .ap = {.channel = n->channel, .authmode = WIFI_AUTH_WPA2_PSK, .max_connection = 3}};
+        memcpy(cfg.ap.ssid, n->ap, strlen(n->ap));
+        cfg.ap.ssid_len = strlen(n->ap);
+        strcpy((char *)cfg.ap.password, *n->apkey ? n->apkey : access_key);
+        CHECK_RPC(esp_wifi_set_config(WIFI_IF_AP, &cfg));
     }
-  }
-  free(a);
-  if (temp)
-    CHECK_RPC(net_enable(false));
-  return e;
+    if (n->mode & 1) {
+        CHECK_RPC(esp_netif_set_hostname(sta, n->host));
+        if (*n->ip) {
+            esp_netif_ip_info_t addr = {0};
+            esp_netif_dns_info_t dns = {0};
+            if (!inet_aton(n->ip, &addr.ip) || !inet_aton(n->gateway, &addr.gw) ||
+                !inet_aton(n->mask, &addr.netmask) || !inet_aton(n->dns, &dns.ip.u_addr.ip4))
+                return ESP_ERR_INVALID_ARG;
+            esp_err_t e = esp_netif_dhcpc_stop(sta);
+            if (e && e != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED)
+                return e;
+            CHECK_RPC(esp_netif_set_ip_info(sta, &addr));
+            CHECK_RPC(esp_netif_set_dns_info(sta, ESP_NETIF_DNS_MAIN, &dns));
+        }
+        CHECK_RPC(station(false));
+    }
+    CHECK_RPC(esp_wifi_start());
+    running = true;
+    attempts = 0;
+    next_try = 0;
+    return web_enable(true);
+}
+esp_err_t network_grant(unsigned mask) {
+    if (startup->net.policy == 0 && online) {
+        if (!(mask & MON_WIFI) || ((mask & MON_BLE) && effective->ble_monitor.enabled) ||
+            ((mask & MON_154) && effective->ieee802154.enabled) ||
+            ((startup->net.mode & 1) && !got_ip))
+            return ESP_ERR_NOT_SUPPORTED;
+        return radio_grant(RF_HOME);
+    }
+    return net_enable(false);
+}
+esp_err_t net_enable(bool on) {
+    if (!on) {
+        CHECK_RPC(gatt_enable(false));
+        CHECK_RPC(web_enable(false));
+        if (running) {
+            CHECK_RPC(shared_wifi_stop());
+            running = false;
+        }
+        online = false;
+        got_ip = false;
+        return radio_grant(RF_MONITOR);
+    }
+    CHECK_RPC(radio_grant(RF_MANAGEMENT));
+    if (startup->transport.ble && !connected && !advertising)
+        CHECK_RPC(gatt_enable(true));
+    if (startup->transport.wifi && startup->net.policy != 4 && !online) {
+        if (!memory_available(8192))
+            return ESP_ERR_NO_MEM;
+        esp_err_t e = start_wifi();
+        if (e) {
+            net_enable(false);
+            return e;
+        }
+        online = true;
+    }
+    return ESP_OK;
+}
+void network_tick(void) {
+    monitor_status_t m = {0};
+    monitor_status(&m);
+    if (m.phase != MON_IDLE && m.phase != MON_PAUSED)
+        return;
+    if (NOW >= next_init && !updating) {
+        next_init = NOW + 5000;
+        last = net_enable(true);
+    }
+    if (!online || !(startup->net.mode & 1))
+        return;
+    if (got_ip) {
+        attempts = 0;
+        if (!sntp && *startup->clock.server) {
+            esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
+            esp_sntp_setservername(0, startup->clock.server);
+            sntp_set_sync_interval(startup->clock.sync_s * 1000);
+            esp_sntp_set_time_sync_notification_cb(sync_time);
+            esp_sntp_init();
+            sntp = true;
+        }
+    } else if (NOW >= next_try && !updating) {
+        if (attempts >= startup->net.attempts)
+            attempts = 0;
+        if (attempts) {
+            esp_wifi_disconnect();
+            last = station(*startup->net.backup && (attempts & 1));
+            if (last)
+                return;
+        }
+        last = esp_wifi_connect();
+        next_try = NOW + (int64_t)startup->net.retry_s * 1000 * (1 << MIN(attempts, 4));
+        attempts++;
+    }
+}
+void network_info(cJSON *o) {
+    NUM(o, "grant", radio_current());
+    NUM(o, "trusted", clock_trusted());
+    NUM(o, "web", online);
+    NUM(o, "gotIP", got_ip);
+    NUM(o, "reason", reason);
+    NUM(o, "attempts", attempts);
+    NUM(o, "netError", last);
+    NUM(o, "bleAdv", advertising);
+    NUM(o, "bleConnected", connected);
+    NUM(o, "policy", startup->net.policy);
+    NUM(o, "sntp", synced);
+    esp_netif_ip_info_t addr;
+    char ip[18];
+    if (online && (startup->net.mode & 2) && !esp_netif_get_ip_info(ap, &addr)) {
+        snprintf(ip, sizeof ip, IPSTR, IP2STR(&addr.ip));
+        STR(o, "apIP", ip);
+    }
+    if (got_ip && !esp_netif_get_ip_info(sta, &addr)) {
+        snprintf(ip, sizeof ip, IPSTR, IP2STR(&addr.ip));
+        STR(o, "ip", ip);
+        wifi_ap_record_t a;
+        if (!esp_wifi_sta_get_ap_info(&a)) {
+            NUM(o, "signal", a.rssi);
+            NUM(o, "networkChannel", a.primary);
+        }
+    }
+}
+esp_err_t survey_scan(cJSON *p, cJSON *out) {
+    monitor_status_t m = {0};
+    monitor_status(&m);
+    if (updating || m.phase != MON_IDLE || startup->net.policy == 4)
+        return ESP_ERR_INVALID_STATE;
+    bool active = cJSON_IsTrue(ITEM(p, "active"));
+    if (active && !effective->net.active)
+        return ESP_ERR_NOT_SUPPORTED;
+    if (online && startup->net.mode == 2)
+        return ESP_ERR_NOT_SUPPORTED;
+    if (connected || !memory_available(4096))
+        return ESP_ERR_INVALID_STATE;
+    bool temp = !online;
+    if (temp) {
+        CHECK_RPC(gatt_enable(false));
+        CHECK_RPC(init_network());
+        CHECK_RPC(shared_wifi_stop());
+        CHECK_RPC(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+        CHECK_RPC(esp_wifi_set_mode(WIFI_MODE_STA));
+        CHECK_RPC(esp_wifi_start());
+        running = true;
+        CHECK_RPC(esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO));
+        CHECK_RPC(esp_wifi_set_country_code(
+            strcmp(effective->region.country, "00") ? effective->region.country : "01", false));
+    }
+    wifi_scan_config_t cfg = {.show_hidden = cJSON_IsTrue(ITEM(p, "hidden")),
+                              .scan_type = active ? WIFI_SCAN_TYPE_ACTIVE : WIFI_SCAN_TYPE_PASSIVE};
+    if (active)
+        cfg.scan_time.active.max = effective->net.scan_ms;
+    else
+        cfg.scan_time.passive = effective->net.scan_ms;
+    CHECK_RPC(radio_grant(RF_SURVEY));
+    esp_err_t e = esp_wifi_scan_start(&cfg, true);
+    uint16_t count = 32;
+    wifi_ap_record_t *a = EXT(count * sizeof(*a));
+    if (!a)
+        e = ESP_ERR_NO_MEM;
+    if (!e)
+        e = esp_wifi_scan_get_ap_records(&count, a);
+    esp_wifi_clear_ap_list();
+    if (!e) {
+        cJSON *rows = cJSON_AddArrayToObject(out, "aps");
+        STR(out, "source", active ? "active" : "passive");
+        for (int i = 0; i < count; i++) {
+            if (*str(p, "ssid") && strcmp(str(p, "ssid"), (char *)a[i].ssid))
+                continue;
+            cJSON *r = cJSON_CreateObject();
+            cJSON_AddItemToArray(rows, r);
+            char mac[13];
+            for (int j = 0; j < 6; j++)
+                sprintf(mac + 2 * j, "%02x", a[i].bssid[j]);
+            if (*str(p, "bssid") && strcasecmp(str(p, "bssid"), mac))
+                continue;
+            if (!effective->privacy.address)
+                STR(r, "bssid", mac);
+            if (effective->privacy.ssid)
+                STR(r, "ssid", (char *)a[i].ssid);
+            NUM(r, "channel", a[i].primary);
+            NUM(r, "rssi", a[i].rssi);
+            NUM(r, "auth", a[i].authmode);
+            NUM(r, "ax", a[i].phy_11ax);
+            NUM(r, "bandwidth", a[i].bandwidth);
+        }
+    }
+    free(a);
+    if (temp)
+        CHECK_RPC(net_enable(false));
+    else
+        CHECK_RPC(radio_grant(RF_MANAGEMENT));
+    return e;
 }
 probe_cap_t management_capability(probe_feature_t f) {
-  if (!management_ready)
-    return CAP_UNAVAILABLE;
-  return f == FEATURE_TRANSPORT ? CAP_ON
-         : startup->net.policy == 4 ||
-                 (f == FEATURE_ACTIVE_AP && !startup->net.active)
-             ? CAP_OFF
-             : CAP_ON;
+    if (!management_ready)
+        return CAP_UNAVAILABLE;
+    return f == FEATURE_TRANSPORT                                                         ? CAP_ON
+           : startup->net.policy == 4 || (f == FEATURE_ACTIVE_AP && !startup->net.active) ? CAP_OFF
+                                                                                          : CAP_ON;
 }
 void management_info(probe_info_t *i) {
-  i->running.commands = management_ready;
-  i->running.network_management = online;
+    i->running.commands = management_ready;
+    i->running.network_management = online;
 }

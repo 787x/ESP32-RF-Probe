@@ -80,7 +80,15 @@ class Client:
                 reply.extend(await asyncio.wait_for(self.q.get(), 10))
                 if len(reply) > 24576:
                     raise ValueError("oversize reply")
-            return json.loads(reply)
+            result = json.loads(reply)
+            while "event" in result:
+                reply = bytearray()
+                while not reply.endswith(b"\n"):
+                    reply.extend(await asyncio.wait_for(self.q.get(), 10))
+                    if len(reply) > 24576:
+                        raise ValueError("oversize reply")
+                result = json.loads(reply)
+            return result
         req = urllib.request.Request(self.address.rstrip("/") + "/rpc", data,
                                      {"Content-Type": "application/octet-stream"})
         with urllib.request.urlopen(req, timeout=10) as response:

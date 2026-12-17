@@ -146,7 +146,14 @@ static const field_t fields[] = {
     NUM(job.minute,0,1439,false), NUM(job.days,0,127,false), ENUM(job.trigger,4,false),
     NUM(job.threshold,1,10000000,false), SEC(job.hold_s,1,86400),
     LIST(target.url), LIST(target.topic), MS(target.timeout_ms,500,30000),
-    NUM(target.port,1,65535,false), SEC(target.retry_s,1,3600)
+    NUM(target.port,1,65535,false), SEC(target.retry_s,1,3600),
+    SEC(reporting.usb_s,0,86400), SEC(reporting.ble_s,0,86400), OPT(reporting.summary),
+    OPT(reporting.history),NUM(reporting.client,0,3,false),NUM(reporting.batch,1,32,false),
+    NUM(job.rounds,0,100000,false),ENUM(job.action,1,false),
+    NUM(limits.clients,1,5,false),SEC(limits.idle_s,1,10),
+    NUMBER(limits.internal_kib,8,128,false,FIELD_UINT,"KiB"),NUMBER(limits.external_kib,64,4096,false,FIELD_UINT,"KiB"),
+    NUM(limits.live,16,512,false), NUM(limits.queue,1,8,false),
+    NUMBER(limits.mtu,20,512,false,FIELD_UINT,"bytes")
 };
 #define COUNT (sizeof(fields)/sizeof(fields[0]))
 
@@ -171,7 +178,8 @@ static const probe_config_t defaults = {
         "0,1,1,0,0,0,0","2,1,3,5,0,0,0","0,1,1,0,0,0,0","2,1,2,5,0,0,0",
         "0,1,1,0,0,0,0","0,1,2,0,0,0,0","2,1,8,0,0,0,0","2,1,8,1,0,0,0",
         "2,1,7,0,0,0,0","2,1,9,0,0,0,0","2,1,9,0,0,0,0","2,1,8,0,0,0,0"}},
-    .reporting = {.period_s = 60},
+    .limits={.clients=3,.idle_s=2,.internal_kib=14,.external_kib=256,.live=128,.queue=4,.mtu=244},
+    .reporting = {.period_s = 60,.batch=4},
     .transport = {.usb_chunk = 512, .ble_chunk = 20, .wifi_port = 80},
     .beacon_test = {.rf_gate = 1}
 };
@@ -244,6 +252,10 @@ esp_err_t probe_schema_field(size_t index, probe_field_t *out)
     if(!strncmp(f->key,"reporting.",10)||!strncmp(f->key,"job.",4)||!strncmp(f->key,"target.",7)) out->apply="live";
     if(!strcmp(f->key,"net.mode")) out->choices="off|STA|AP|APSTA";
     if(!strcmp(f->key,"net.policy")) out->choices="network-first|scan-first|time-slice|fixed|offline";
+    if(!strcmp(f->key,"job.action"))out->choices="monitor|report";
+    if(!strcmp(f->key,"reporting.summary")){out->dependency="transport.ble";out->apply="boot";}
+    if(!strcmp(f->key,"reporting.history"))out->dependency="HTTP(S) or MQTT(S), unfiltered prefix";
+    if(!strcmp(f->key,"net.active")||!strcmp(f->key,"net.scan_ms"))out->apply="live";
     if(!strcmp(f->key,"job.trigger")) out->choices="off|period|calendar|low-storage|write-errors";
     if(!strcmp(f->key,"wifi_monitor.dfs"))out->dependency="band5 + country + driver confirmation";
     if(!strcmp(f->key,"wifi_monitor.order"))out->dependency="fixed: exactly one channel";
@@ -317,7 +329,14 @@ esp_err_t probe_validate(const probe_config_t *c)
                 unsupported = true;
         }
     }
-    if ((c->transport.wifi && !c->net.mode) ||
+    if (*c->target.url && strncmp(c->target.url,"udp://",6) && strncmp(c->target.url,"http://",7) &&
+        strncmp(c->target.url,"https://",8) && strncmp(c->target.url,"mqtt://",7) &&
+        strncmp(c->target.url,"mqtts://",8)) return ESP_ERR_NOT_SUPPORTED;
+    if ((*c->target.url && (!strstr(c->target.url,"://")[3] || strchr(c->target.url,' '))) ||
+        (c->reporting.history && !strncmp(c->target.url,"udp://",6)) ||
+        (c->reporting.summary && !c->transport.ble) ||
+        (c->net.policy==3 && c->wifi_monitor.enabled && c->wifi_monitor.order!=2) ||
+        (c->transport.wifi && !c->net.mode) ||
         ((c->net.mode&1) && !*c->net.ssid) ||
         (*c->net.apkey && strlen(c->net.apkey)<8) ||
         (*c->net.key && strlen(c->net.key)<8) || (*c->net.key2 && strlen(c->net.key2)<8) ||

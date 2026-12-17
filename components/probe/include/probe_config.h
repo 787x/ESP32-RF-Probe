@@ -66,7 +66,7 @@ typedef struct {
     } privacy;
     storage_config_t storage;
     struct {
-        uint32_t push, pull, period_s, format;
+        uint32_t push, pull, period_s, format, usb_s, ble_s, summary, history, client, batch;
     } reporting;
     struct {
         uint32_t usb, ble, wifi, usb_chunk, ble_chunk, wifi_port;
@@ -81,8 +81,9 @@ typedef struct {
         char ip[16], gateway[16], mask[16], dns[16];
     } net;
     struct { char server[65]; uint32_t sync_s; } clock;
-    struct { uint32_t mask, duration_s, period_s, minute, days, trigger, threshold, hold_s; } job;
+    struct { uint32_t mask, duration_s, period_s, minute, days, trigger, threshold, hold_s, rounds, action; } job;
     struct { char url[161], topic[65]; uint32_t timeout_ms, port, retry_s; } target;
+    struct { uint32_t clients, idle_s, internal_kib, external_kib, live, queue, mtu; } limits;
 } probe_config_t;
 
 typedef enum { FIELD_UINT, FIELD_BOOL, FIELD_ENUM, FIELD_STRING } probe_field_type_t;

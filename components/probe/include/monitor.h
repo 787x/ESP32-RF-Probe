@@ -35,7 +35,7 @@ typedef enum {
 } observation_t;
 typedef struct {
     uint64_t planned_us, actual_us, wait_us, startup_us, shutdown_us;
-    uint32_t switches, delayed, interrupted, start_errors, stop_errors, timeouts, overruns, skipped,
+    uint32_t rounds, switches, delayed, interrupted, start_errors, stop_errors, timeouts, overruns, skipped,
         retries;
     esp_err_t error;
 } radio_metrics_t;

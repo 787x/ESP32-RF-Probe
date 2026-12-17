@@ -375,7 +375,7 @@ static void run_tests(void)
     CHECK(probe_publish((probe_event_t)99) == ESP_ERR_INVALID_ARG);
     CHECK(probe_info(NULL) == ESP_ERR_INVALID_ARG);
     CHECK(probe_select(MONITOR_AUTO) == MONITOR_READY && probe_select(99) == MODE_UNAVAILABLE);
-    CHECK(probe_select(SCHEDULED) == MODE_UNAVAILABLE && probe_select(BEACON_AUTO) == MODE_UNAVAILABLE);
+    CHECK(probe_select(SCHEDULED) == STANDBY && probe_select(BEACON_AUTO) == MODE_UNAVAILABLE);
     CHECK(probe_export(text,PROBE_TEXT_MAX) == ESP_OK && probe_decode(text,&work[1]) == ESP_OK);
     CHECK(work[1].system.mode == work[0].system.mode && work[1].beacon_test.rf_gate == work[0].beacon_test.rf_gate);
     CHECK(probe_import("version=8") == ESP_ERR_INVALID_VERSION);
