@@ -419,6 +419,8 @@ static void test_windows(void) {
     jobs_tick();
     for (int n = 1; n <= 80; n++) {
         mock_now += 25;
+        mock_mon.phase = n % 7 == 1 ? MON_READY : n % 7 == 2 ? MON_STARTING :
+                         n % 7 == 0 ? MON_STOPPING : MON_ACTIVE;
         mock_mon.radio[RF_WIFI].actual_us += 1000;
         if (!(n % 8)) mock_mon.counts[RF_WIFI].received++;
         jobs_tick();

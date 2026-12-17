@@ -1146,7 +1146,9 @@ static bool outstanding(int id) {
 // Close once on the first poll after 1s. Never extrapolate across missed windows.
 static bool activity_due(const job_cfg_t *j, job_rt_t *rt, const monitor_status_t *m) {
     int64_t now = NOW, elapsed = now - rt->act_sample_at;
-    if (m->phase != MON_ACTIVE || !m->session) {
+    // READY/STARTING/STOPPING also occur between normal PR2 dwell periods.
+    // Only counter deltas confer sampling credit across those transitions.
+    if (!m->session || m->phase == MON_IDLE || m->phase == MON_PAUSED || m->phase == MON_FAULT) {
         rt->act_session = rt->act_windows = 0;
         return false;
     }
