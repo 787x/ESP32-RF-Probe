@@ -1,0 +1,66 @@
+history_config.c
+config.c
+history_policy.c
+filters.c
+posix_tz.c
+正在生成代码...
+schema maximum 7946 bytes cfg=4036
+configuration PASS
+history_host.c
+config.c
+filters.c
+posix_tz.c
+history_cache.c
+history_codec.c
+history_export.c
+history_merge.c
+history_policy.c
+history_store.c
+正在生成代码...
+host index+scratch=892408 record=1656
+PASS damaged first/middle/latest HM3, interrupted index, exact salvage, sync barrier
+PASS Flash STOP, busy, timeout, cancellation, async success/failure, expiry and cap
+wear control bytes=1582408 erases=364 min=22 max=23
+wear data bytes=881673 erases=6074 min=3 max=4
+retirement=1579240 rotation=2912
+stats+channel HR3=4463 windows=40 preset 6 logical=8773 charged=9668 program=9429 saved/filtered 20/0 20/0 20/0 20/0 0/20 20/0
+stats+channel HR3=4463 windows=40 preset 7 logical=10143 charged=11228 program=10879 saved/filtered 20/0 20/0 20/0 20/0 20/0 20/0
+stats+channel HR3=1180 windows=40 preset 11 logical=2530 charged=2804 program=2906 saved/filtered 5/0 5/0 0/20 0/20 0/20 20/0
+PASS codecs 12 types compressed/raw, bounds, CRC, version, IQ and NaN
+PASS blank, unknown, IO, torn record, CRC quarantine, rollover, committed before index
+PASS multi-reader snapshot, gap vs filters, latest ID tombstone, protection, ACK and journal wrap
+PASS ordered/drop/stop, priorities, ACK masks, minima, hard cap, expiry and UTC rollback
+PASS rollup weighted stats, replacement cutpoints, uncertain time and session boundaries
+PASS partial, middle and tail loss, purge, new reader, cache overflow and flush failure
+PASS torn metadata, middle corruption, write limit, soft borrowing and cursor binding
+PASS reference ledger over 10020 appends and 15 remounts
+PASS same-page reuse, stale intent rejection, write allowance retry, rollup loss snapshots
+PASS first-record byte cuts, control witnesses, repeated interruption, unapproved damage
+PASS actual AP/BLE walks, independent Hz, overrun, retry TTL, collisions, metadata loss and deletion
+PASS accepted AP/BLE changes, RAM stop and drain, loss snapshots and batch deltas
+PASS provisional tokens, reverse bounds, stale filter, end, gap after persistence
+PASS full physical directory, cleanup off, sealed protection, ordered rollup across budgets
+PASS ordinary and rollup retirement: torn intent, 0/25/50/75/100% erase, replay cuts, reuse
+PASS HM3 v1 import, rotation cuts, partial deletion and interrupted bootstrap
+PASS streaming exports, cancellation and retry
+history PASS
+archive rejected ValueError
+archive rejected ValueError
+PASS local MQTT broker, SUBACK, topic filtering, malformed record, receiver restart, replay
+PASS independent HR3 v1 / CBOR / JSONL / CSV cross-check
+PASS SQLite rollback, uint64, idempotency, conflicts, gap and client isolation
+PASS HTTP socket, MQTT envelope and four C export formats
+PASS nine negative closeout cases
+pr4_host.c
+cJSON.c
+正在生成代码...
+  正在创建库 review.lib 和对象 review.exp
+PASS plan write/commit ambiguity, quarantine, reload, read failure and corruption
+PASS SUBACK, wrong topic, incomplete, discontinuous and complete MQTT fragments
+PASS ACK loss/replay, local ACK failure, generation reset, receiver and client binding, gap and partial index
+parser_bounds.c
+parse.c
+survey.c
+正在生成代码...
+PASS ASan: 100000 exact-length inputs per parser, multi-service BLE, PHY IEs and legacy airtime
+PASS independent generated keys, verified HTTPS, wrong certificate and device rejected

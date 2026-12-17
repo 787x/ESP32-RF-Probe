@@ -1,4 +1,28 @@
-# ESP32-C5 RF Probe · PR3
+# ESP32-C5 RF Probe · PR4
+
+固件 0.4.0，ESP32-C5、ESP-IDF v5.5.4，配置 Schema v9（无损兼容 v1–v8 迁移）。保留 16 MiB 分区布局、HR3/HM3 和 RF Gate。默认 USB 恢复管理可用（即使配置异常降级仍保留 USB 恢复入口），网络、监测、记录和推送默认关闭。Beacon 发射留至 PR5。
+
+- [上手与配网](docs/PR4_USAGE.md) · [协议](docs/PR4_PROTOCOL.md) · [架构与限制](docs/PR4_ARCHITECTURE.md) · [验证证据](docs/PR4_VALIDATION.md)
+- [内置与离线共用管理页面](components/probe/index.html) · [主机客户端](tools/probe.py) · [接收示例](tools/receiver.py)
+
+在已激活的 ESP-IDF v5.5.4 环境运行。使用新 sdkconfig，避免此前版本将应用日志发送到管理串口。首次安装需要更新 bootloader，先参阅升级说明。
+
+```sh
+idf.py -B build-pr4-release -DSDKCONFIG=build-pr4-release/sdkconfig build
+python tests/check_layout.py build-pr4-release
+python tools/probe.py COM6 status
+python tools/local_ui.py
+```
+
+### PR4 管理升级注意事项
+
+设备 HTTPS 需要[通过 USB 配置独立身份](tools/tls_identity.py)，旧公用证书不再可信。见[证书、归档与升级操作](docs/PR4_USAGE.md)。管理客户端需同步更新，任务和目标写入要带 rev，实时续读要带 streamGen，OTA 分块、结束和取消都要带 otaSession。任务受理后按原请求 ID 查询结果。
+
+[HTTPS 接收端](tools/receiver.py)与[MQTTS 接收端](tools/mqtt_receiver.py)只对持久化的完整前缀返回应用确认。自动 ACK 还会检查设备、代次、事务与逻辑客户端。合并前请核对[本轮测试范围和限制](docs/PR4_VALIDATION.md)。
+
+以下为 PR1–PR3 基线记录。旧版工具链、测试镜像、功能状态和资源数据仅供回归对照。
+
+## PR3 基线
 
 固件 0.3.0，ESP-IDF v5.5.4。ESP32-C5 以互斥时间片执行双频 Wi-Fi 被动监听、可选 CSI、NimBLE 广播扫描、IEEE 802.15.4 混杂接收和能量检测。多个 C 调用方可独立读取实时事件和统计。支持离线历史、增量读取、归档确认和流式导出。出厂待命，监测与记录默认关闭。当前没有控制台命令、网络管理、OTA 或 Beacon 发射服务。
 

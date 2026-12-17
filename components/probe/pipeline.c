@@ -223,6 +223,10 @@ static void emit(monitor_event_t *e)
     e->meta.boot_id = boot_id;
     e->meta.session = session;
     e->meta.revision = revision;
+#if !defined(PROBE_TEST) && !defined(PROBE_HISTORY_TEST)
+    extern void wall_stamp(probe_record_meta_t *);
+    wall_stamp(&e->meta);
+#endif
     readers_send(e);
 }
 esp_err_t monitor_channel(unsigned ch, monitor_plan_entry_t *out)

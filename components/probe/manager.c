@@ -9,7 +9,9 @@
 #include <stdatomic.h>
 #include <string.h>
 
-#ifdef PROBE_HISTORY_TEST
+#ifdef PROBE_MANAGEMENT_TEST
+#define CONFIG_NS "pr4_test"
+#elif defined(PROBE_HISTORY_TEST)
 #define CONFIG_NS "pr3_test"
 #elif defined(PROBE_TEST)
 #define CONFIG_NS "probe_test"
@@ -114,6 +116,8 @@ static esp_err_t apply_locked(const probe_config_t *cfg, bool save)
     progress = SAVE_APPLYING;
     esp_err_t err = save ? ESP_OK : history_stage(cfg);
     if (err) return err;
+    if (loaded && !memcmp(&current.region,&cfg->region,
+        offsetof(probe_config_t,reporting)-offsetof(probe_config_t,region))) return ESP_OK;
     err = monitor_apply_locked(cfg, &ticket);
     if (err && !ticket) history_finish(NULL);
     if (ticket) {
@@ -225,7 +229,7 @@ static esp_err_t load_snapshot(bool initialize)
         else if (lookup != ESP_OK) err = lookup;
     }
     if (initialize && err == ESP_ERR_NVS_NOT_FOUND) {
-        *scratch=probe_defaults();
+        probe_defaults_into(scratch);
         err = write_locked(scratch);
         if (err != ESP_OK) set_status(CONFIG_IO_FAILED,err);
     } else if (err == ESP_ERR_NVS_NOT_FOUND) {
@@ -335,8 +339,12 @@ esp_err_t probe_save(const probe_config_t *cfg)
 
 esp_err_t probe_restore(void)
 {
-    probe_config_t cfg = probe_defaults();
-    return probe_save(&cfg);
+    probe_config_t *cfg = heap_caps_malloc(sizeof(*cfg), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!cfg) return ESP_ERR_NO_MEM;
+    probe_defaults_into(cfg);
+    esp_err_t err = probe_save(cfg);
+    free(cfg);
+    return err;
 }
 
 esp_err_t probe_import(const char *text)
@@ -353,7 +361,12 @@ esp_err_t probe_export(char *out, size_t size)
 {
     if(!lock) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(lock,portMAX_DELAY);
-    esp_err_t err=loaded && status==CONFIG_READY ? probe_encode(&current,out,size):ESP_ERR_INVALID_STATE;
+    esp_err_t err=ESP_ERR_INVALID_STATE;
+    if(loaded && status==CONFIG_READY && !pending){
+        *scratch=current;
+        scratch->net.key[0]=scratch->net.key2[0]=scratch->net.apkey[0]=0;
+        err=probe_encode(scratch,out,size);
+    }
     xSemaphoreGive(lock);
     return err;
 }

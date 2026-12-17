@@ -1,5 +1,6 @@
 #include "monitor_internal.h"
 #include "filters.h"
+#include "radio.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -171,7 +172,7 @@ static void csi_rx(void *ctx, wifi_csi_info_t *b)
     }
 }
 #endif
-static esp_err_t prepare_wifi(const probe_config_t *c, uint8_t *out, unsigned *count)
+esp_err_t shared_wifi_init(void)
 {
     if (!wifi_init) {
         TRY(esp_netif_init());
@@ -183,20 +184,50 @@ static esp_err_t prepare_wifi(const probe_config_t *c, uint8_t *out, unsigned *c
         wifi_init = true;
         atomic_fetch_or(&initialized_mask, MON_WIFI);
     }
-    if (!wifi_started) {
+    return ESP_OK;
+}
+esp_err_t shared_wifi_stop(void)
+{
+    esp_err_t e=esp_wifi_stop();
+    if(!e||e==ESP_ERR_WIFI_NOT_STARTED){wifi_started=false;return ESP_OK;}
+    return e;
+}
+esp_err_t shared_wifi_start(void)
+{
+    esp_err_t e=esp_wifi_start();
+    if(!e) wifi_started=true;
+    return e;
+}
+bool shared_wifi_is_started(void)
+{
+    return wifi_started;
+}
+esp_err_t shared_wifi_resume(void)
+{
+    if(!wifi_init||wifi_started)return ESP_OK;
+    TRY(esp_wifi_set_mode(WIFI_MODE_NULL));
+    TRY(shared_wifi_start());
+    // AP windows force 2.4 GHz. Restore dual-band operation before hopping.
+    return esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO);
+}
+static esp_err_t prepare_wifi(const probe_config_t *c, uint8_t *out, unsigned *count)
+{
+    TRY(shared_wifi_init());
+    bool home=radio_current()==RF_HOME;
+    if (!home&&!wifi_started) {
         TRY(esp_wifi_set_storage(WIFI_STORAGE_RAM));
         TRY(esp_wifi_set_mode(WIFI_MODE_NULL));
         TRY(esp_wifi_start());
         wifi_started = true;
     }
     const char *cc = strcmp(c->region.country, "00") ? c->region.country : "01";
-    TRY(esp_wifi_set_country_code(cc, false));
+    if(!home)TRY(esp_wifi_set_country_code(cc, false));
     wifi_country_t region;
     TRY(esp_wifi_get_country(&region));
     if (memcmp(region.cc, cc, 2)) return ESP_ERR_NOT_SUPPORTED;
     wifi_band_mode_t mode;
     TRY(esp_wifi_get_band_mode(&mode));
-    if (mode != WIFI_BAND_MODE_AUTO) TRY(esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO));
+    if (!home && mode != WIFI_BAND_MODE_AUTO) TRY(esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO));
     const typeof(c->wifi_monitor) *w = &c->wifi_monitor;
     uint8_t candidates[MAX_CHANNELS];
     unsigned n = channels(w->channels, candidates, true, w->band24, w->band5);
@@ -234,6 +265,13 @@ static esp_err_t prepare_wifi(const probe_config_t *c, uint8_t *out, unsigned *c
     ESP_LOGI("plan", "cc=%.2s mask=%08lx candidates=%u", cc, (unsigned long)region.wifi_5g_channel_mask,
              *count);
     if (!*count) return ESP_ERR_NOT_SUPPORTED;
+    if(home){
+        uint8_t primary;wifi_second_chan_t secondary;
+        TRY(esp_wifi_get_channel(&primary,&secondary));
+        if(!memchr(out,primary,*count))return ESP_ERR_NOT_SUPPORTED;
+        *count=1;out[0]=primary;
+        for(unsigned ch=1;ch<=177;ch++)if(ch!=primary)pending[ch].scheduled=false;
+    }
     wifi_promiscuous_filter_t filter = {.filter_mask =
                                             (w->management ? WIFI_PROMIS_FILTER_MASK_MGMT : 0) |
                                             (w->data ? WIFI_PROMIS_FILTER_MASK_DATA : 0) |
@@ -266,6 +304,8 @@ esp_err_t driver_prepare(const probe_config_t *c, unsigned mask, uint8_t *out, u
                          rf_id_t *failed)
 {
     *failed = RF_WIFI;
+    radio_grant_t grant=radio_current();
+    if(grant!=RF_MONITOR&&!(grant==RF_HOME&&mask==MON_WIFI))return ESP_ERR_INVALID_STATE;
     if (mask & MON_WIFI) TRY(prepare_wifi(c, out, count));
     *failed = RF_BLE;
     if (mask & MON_BLE) {
@@ -289,8 +329,10 @@ esp_err_t driver_prepare(const probe_config_t *c, unsigned mask, uint8_t *out, u
 esp_err_t driver_begin(rf_id_t id, uint8_t ch, const probe_config_t *c)
 {
     if (id == RF_WIFI) {
-        TRY(esp_wifi_set_band(ch > 14 ? WIFI_BAND_5G : WIFI_BAND_2G));
-        TRY(esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE));
+        if(radio_current()!=RF_HOME){
+            TRY(esp_wifi_set_band(ch > 14 ? WIFI_BAND_5G : WIFI_BAND_2G));
+            TRY(esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE));
+        }
         uint8_t actual;
         wifi_second_chan_t secondary;
         TRY(esp_wifi_get_channel(&actual, &secondary));

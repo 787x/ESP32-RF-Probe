@@ -14,6 +14,10 @@ static void sync_host(void)
 static void reset_host(int reason)
 {
     atomic_store(&synced, false);
+#if !defined(PROBE_TEST) && !defined(PROBE_HISTORY_TEST)
+    extern void gatt_on_host_reset(void);
+    gatt_on_host_reset();
+#endif
 }
 static void host_task(void *arg)
 {
@@ -24,6 +28,10 @@ esp_err_t ble_prepare(void)
 {
     if (!initialized) {
         TRY(nimble_port_init());
+#if !defined(PROBE_TEST) && !defined(PROBE_HISTORY_TEST)
+        extern esp_err_t gatt_register(void);
+        TRY(gatt_register());
+#endif
         ble_hs_cfg.sync_cb = sync_host;
         ble_hs_cfg.reset_cb = reset_host;
         nimble_port_freertos_init(host_task);

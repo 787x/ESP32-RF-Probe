@@ -1,0 +1,156 @@
+﻿python : 127.0.0.1 - - [17/Dec/2026 22:27:10] "GET / HTTP/1.1" 200 -
+At line:5 char:1
++ python -X utf8 -B tests/pr4_web.py COM6 2>&1 | Out-File -Encoding utf ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (127.0.0.1 - - [...HTTP/1.1" 200 -:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+127.0.0.1 - - [17/Dec/2026 22:27:10] code 404, message Not Found
+127.0.0.1 - - [17/Dec/2026 22:27:10] "GET /favicon.ico HTTP/1.1" 404 -
+127.0.0.1 - - [17/Dec/2026 22:27:10] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:10] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:10] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:10] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:10] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:11] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:12] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:12] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:12] "POST /rpc HTTP/1.1" 200 -
+device C5-Probe　/　v0.4.0
+Schema fields 223 missing []
+127.0.0.1 - - [17/Dec/2026 22:27:12] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:12] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:12] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:12] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:12] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+invalid rejected, valid saved and read back
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:13] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+target form, persisted settings readback and versioned delete PASS
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:14] "POST /rpc HTTP/1.1" 200 -
+history rows 12
+127.0.0.1 - - [17/Dec/2026 22:27:15] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:15] "POST /rpc HTTP/1.1" 200 -
+127.0.0.1 - - [17/Dec/2026 22:27:15] code 400, message Bad Request
+127.0.0.1 - - [17/Dec/2026 22:27:15] "POST /rpc HTTP/1.1" 400 -
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 56106)
+Traceback (most recent call last):
+  File "D:\Projects\ESP32-C5-RF-Probe\tools\local_ui.py", line 60, in do_POST
+    self.answer(json.dumps(reply).encode(), "application/json")
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\Projects\ESP32-C5-RF-Probe\tools\local_ui.py", line 28, in answer
+    self.wfile.write(data)
+    ~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Users\34530\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+ConnectionAbortedError: [WinError 10053] 你的主机中的软件中止了一个已建立的连接。
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\34530\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 697, in 
+process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\34530\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\34530\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "C:\Users\34530\AppData\Local\Programs\Python\Python314\Lib\http\server.py", line 500, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\34530\AppData\Local\Programs\Python\Python314\Lib\http\server.py", line 488, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "D:\Projects\ESP32-C5-RF-Probe\tools\local_ui.py", line 64, in do_POST
+    self.send_error(400)
+    ~~~~~~~~~~~~~~~^^^^^
+  File "C:\Users\34530\AppData\Local\Programs\Python\Python314\Lib\http\server.py", line 552, in send_error
+    self.end_headers()
+    ~~~~~~~~~~~~~~~~^^
+  File "C:\Users\34530\AppData\Local\Programs\Python\Python314\Lib\http\server.py", line 602, in end_headers
+    self.flush_headers()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\34530\AppData\Local\Programs\Python\Python314\Lib\http\server.py", line 606, in flush_headers
+    self.wfile.write(b"".join(self._headers_buffer))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\34530\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+ConnectionAbortedError: [WinError 10053] 你的主机中的软件中止了一个已建立的连接。
+----------------------------------------
+12 mobile pages PASS

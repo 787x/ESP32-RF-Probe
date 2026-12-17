@@ -36,10 +36,10 @@ int main(void)
     assert(bound <= PROBE_TEXT_MAX && policy_fields == 3);
     probe_config_t c, d;
     char text[PROBE_TEXT_MAX];
-    for (int v = 1; v <= 6; v++) {
+    for (int v = 1; v <= 7; v++) {
         sprintf(text, "version=%d\nbeacon_test.rf_gate=0", v);
         assert(!probe_decode(text, &c) && !c.storage.enabled && !c.beacon_test.rf_gate &&
-               c.version == 7 && c.storage.compensate && c.storage.retry_s == 5 &&
+               c.version == PROBE_SCHEMA && c.storage.compensate && c.storage.retry_s == 5 &&
                c.storage.retry_ttl_s == 60);
     }
     for (int i = 0; i <= STATS_ONLY; i++) {
@@ -49,7 +49,7 @@ int main(void)
         assert(!memcmp(&c, &d, sizeof(c)));
     }
     assert(!probe_decode("version=6\nstorage.enabled=1\nstorage.snapshot_s=73\nstorage.changes=0", &c));
-    assert(c.version == 7 && c.storage.enabled && c.storage.snapshot_s == 73 &&
+    assert(c.version == PROBE_SCHEMA && c.storage.enabled && c.storage.snapshot_s == 73 &&
            !c.storage.changes && c.storage.compensate && c.storage.retry_s == 5);
     assert(!probe_decode("version=5\nstorage.enabled=1", &c) && c.storage.enabled);
     assert(probe_decode("version=6\nstorage.compensate=1", &c) == ESP_ERR_INVALID_VERSION);
@@ -79,7 +79,11 @@ int main(void)
     assert(!probe_encode(&c, text, sizeof(text)) && !probe_decode(text, &d) &&
            d.reporting.period_s == 90);
     c.reporting.push = 1;
-    assert(probe_validate(&c) == ESP_ERR_NOT_SUPPORTED);
+    assert(probe_validate(&c) == ESP_ERR_INVALID_ARG);
+    strcpy(c.target.url,"udp://127.0.0.1");
+    assert(!probe_validate(&c));
+    assert(!probe_patch("job.duration_s=90",&c) && c.job.duration_s==90 && c.reporting.push);
+    assert(probe_patch("version=7",&c)==ESP_ERR_INVALID_ARG);
     c.reporting.push = 0;
     c.storage.quota_bytes = 4096;
     strcpy(c.storage.rule[0], "1,1,1,1,0,0,4");

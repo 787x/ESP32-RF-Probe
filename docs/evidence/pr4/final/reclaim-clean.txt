@@ -1,0 +1,8 @@
+﻿Initial: index=3 used=2591756 high=12936 erased=0 protected=808 internal=67832 largest=51200
+Protected 12933..12936 (1 rows), protected_bytes=1032
+PASS 1: Real Flash reclamation erased=28672 B, used 2591756 -> 2569956 B, high 12936 -> 12964, protected=1032 B intact, writeErrors=0
+PASS 2: Post-reclamation protected records (1 rows, id=12933) content-identical, H_GAP detected=1 ({"version":1,"gap":1,"generation":"16889829041972310639","id":"0","token":"0","pending":0,"type":9,"schema":1,"boot":"0","session":0,"revision":0,"mono_us":"0","utc_valid":0,"utc_us":"0","sequence":"0","window":"0","capture":0,"protocol":0,"band":0,"channel":0,"detail":0,"partial":0,"uncertain":0,"delivery_missing":0,"storage_missing":0,"windows":0,"rolled":0,"protected":0,"archived":0,"snapshot":0,"snapshot_us":"0","source_valid":0,"rssi_valid":0,"rssi":null,"a":"6","b":"498","c":"716","hr3":"485233016ff2d50b07ba64ea000000000000000088008800090000005031a0f0010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000f201000000000000cc02000000000000"})
+PASS 3: storage.overflow=2 (STOP_MONITOR) halted monitor cleanly (phase=0, stopState=0)
+PASS 4: Post-reboot index=3 consistent, oldest=717, high=12969, protected (1 rows) content-identical
+PASS 5: Config restored & cleanup succeeded, protected=808 B, writeErrors=0
+ALL REAL FLASH RECLAMATION & STOP_MONITOR CHECKS PASSED

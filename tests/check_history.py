@@ -81,6 +81,8 @@ with tempfile.TemporaryDirectory() as folder:
         require(all(len(r) == 38 for r in rows), "CSV columns")
         require([decode(bytes.fromhex(row[-1])) for row in rows] == reference, "CSV mismatch")
     print("PASS independent HR3 v1 / CBOR / JSONL / CSV cross-check")
+    from pr4_archive import exercise
+    exercise(work)
 
     # Fail for each semantic reason before checking the archive hash.
     check = root / "tests/check_history_device.py"

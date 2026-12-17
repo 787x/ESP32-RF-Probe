@@ -1,0 +1,2 @@
+{'uptime': '768261785', 'bleConnected': 1, 'phase': 5, 'managementWindow': 1, 'internal': 12944, 'high': '4609', 'rev': 3769524570}
+PASS authenticated BLE GATT status in time slice

@@ -32,6 +32,10 @@ static TaskHandle_t task;
 static monitor_command_t history[8];
 static uint32_t serial;
 static bool committing, detached;
+static TaskHandle_t control;
+static uint32_t control_ticket;
+void monitor_bind_control(void) { control = xTaskGetCurrentTaskHandle(); }
+uint32_t management_ticket(void) { return control_ticket; }
 static atomic_uint plan_epoch = 1;
 static atomic_uint wait_ms = 4000;
 static monitor_command_t *current(void)
@@ -42,8 +46,11 @@ static bool busy(void)
 {
     return current()->state >= CMD_PENDING && current()->state <= CMD_CANCEL_REQUESTED;
 }
-#ifdef PROBE_TEST
+#if defined(PROBE_TEST) || defined(PROBE_MANAGEMENT_TEST)
 atomic_uint test_commit_delay;
+#endif
+#ifdef PROBE_MANAGEMENT_TEST
+atomic_uint fail_command;
 #endif
 static bool accept(void)
 {
@@ -51,7 +58,7 @@ static bool accept(void)
     bool ok = current()->state != CMD_CANCEL_REQUESTED;
     committing = ok;
     xSemaphoreGive(view);
-#ifdef PROBE_TEST
+#if defined(PROBE_TEST) || defined(PROBE_MANAGEMENT_TEST)
     unsigned delay=atomic_exchange(&test_commit_delay,0);
     if(delay) vTaskDelay(pdMS_TO_TICKS(delay));
 #endif
@@ -316,6 +323,7 @@ static void advance(rf_id_t id, int64_t now, bool failed)
     }
     if (!j->remaining) j->attempts = 0;
     if (!j->remaining && ++j->index == j->count) {
+        worker.radio.status.radio[id].rounds++;
         j->index = 0;
         if (id == RF_WIFI && c->wifi_monitor.order == 2) {
             j->due = now;
@@ -437,7 +445,12 @@ static void scheduler(void *arg)
             bool cancelled = current()->state == CMD_CANCEL_REQUESTED;
             if (!cancelled) current()->state = CMD_EXECUTING;
             xSemaphoreGive(view);
-            esp_err_t result = cancelled ? ESP_ERR_TIMEOUT : change(op);
+            esp_err_t result;
+#ifdef PROBE_MANAGEMENT_TEST
+            if (atomic_exchange(&fail_command,0)) result=ESP_FAIL;
+            else
+#endif
+            result = cancelled ? ESP_ERR_TIMEOUT : change(op);
             xSemaphoreTake(view, portMAX_DELAY);
             if (!result && (op == START || op == APPLY))
                 atomic_store(&wait_ms, request.config.scheduler.command_ms);
@@ -476,6 +489,8 @@ esp_err_t monitor_init(void)
     atomic_store(&initializing, false);
     return err;
 }
+static _Thread_local uint32_t last_submission;
+uint32_t submitted_ticket(void){return last_submission;}
 static esp_err_t submit(operation_t op, const probe_config_t *c, unsigned mask, uint32_t *ticket, uint32_t expected)
 {
     if (!atomic_load(&initialized)) return ESP_ERR_INVALID_STATE;
@@ -489,6 +504,7 @@ static esp_err_t submit(operation_t op, const probe_config_t *c, unsigned mask, 
     }
     xSemaphoreTake(done, 0);
     if (!++serial) serial++;
+    last_submission=serial;
     *current() = (monitor_command_t){.id = serial,
                                      .state = CMD_PENDING,
                                      .submitted_us = esp_timer_get_time(),
@@ -499,6 +515,16 @@ static esp_err_t submit(operation_t op, const probe_config_t *c, unsigned mask, 
     if (!xQueueSend(commands, &op, 0)) {
         current()->state = CMD_FINISHED;
         current()->result = ESP_FAIL;
+    }
+    // Publish the actual ticket before the radio task can observe the submission.
+    // History STOP_MONITOR and non-management callers retain their synchronous contract.
+    if (xTaskGetCurrentTaskHandle() == control && !expected && busy()) {
+        control_ticket = serial;
+        detached = op == APPLY;
+        if (ticket) *ticket = serial;
+        xSemaphoreGive(view);
+        xSemaphoreGive(clients);
+        return ESP_ERR_NOT_FINISHED;
     }
     xSemaphoreGive(view);
     xSemaphoreTake(done, pdMS_TO_TICKS(atomic_load(&wait_ms)));

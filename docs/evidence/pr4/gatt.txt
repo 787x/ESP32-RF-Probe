@@ -1,0 +1,5 @@
+status BLE and USB PASS
+config BLE and USB PASS
+schema BLE and USB PASS
+history BLE and USB PASS
+BLE commit and USB readback PASS

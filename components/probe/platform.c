@@ -1,5 +1,7 @@
 #include "history_internal.h"
 #include "probe.h"
+probe_cap_t management_capability(probe_feature_t);
+void management_info(probe_info_t *);
 #include "esp_app_desc.h"
 #include "esp_flash.h"
 #include "esp_efuse.h"
@@ -63,7 +65,12 @@ probe_cap_t probe_capability(probe_feature_t feature)
         (esp_log_level_get(PROBE_TAG) < ESP_LOG_INFO ? CAP_OFF : CAP_ON);
     case FEATURE_PSRAM: return psram_cap;
     case FEATURE_BEACON: return boot.chip.features & CHIP_FEATURE_WIFI_BGN ? CAP_NO_BUILD : CAP_NO_HW;
-    case FEATURE_ACTIVE_AP:case FEATURE_PASSIVE_AP:case FEATURE_TRANSPORT: return CAP_NO_BUILD;
+    case FEATURE_ACTIVE_AP:case FEATURE_PASSIVE_AP:case FEATURE_TRANSPORT:
+#if defined(PROBE_TEST) || defined(PROBE_HISTORY_TEST)
+        return CAP_NO_BUILD;
+#else
+        return management_capability(feature);
+#endif
     case FEATURE_RAW_FRAMES: return CAP_NO_BUILD;
     case FEATURE_HISTORY_READ: case FEATURE_HISTORY_SYNC: case FEATURE_HISTORY_EXPORT:
     case FEATURE_STORAGE: return history_capability(feature);
@@ -121,6 +128,7 @@ probe_state_t probe_select(uint32_t mode)
 {
     if (mode == NETWORK_STANDBY) return STANDBY;
     if (mode == MONITOR_AUTO) return MONITOR_READY;
+    if (mode == SCHEDULED) return STANDBY;
     if (mode == MANUAL) return MANUAL_IDLE;
     return MODE_UNAVAILABLE;
 }
@@ -181,9 +189,11 @@ esp_err_t probe_start(void)
     boot.state = err ? DEGRADED : probe_select(boot.mode);
     history_start(boot.mode_valid ? &cfg : NULL);
     if (!err && boot.mode==MANUAL) err=monitor_init();
+#if defined(PROBE_TEST) || defined(PROBE_HISTORY_TEST)
     if (!err && boot.mode==MONITOR_AUTO) err=monitor_start(MON_ALL);
+#endif
     if (err) boot.state=DEGRADED;
-    ESP_LOGI(PROBE_TAG,"mode=%u state=%u; network/management unavailable; beacon=off",
+    ESP_LOGI(PROBE_TAG,"mode=%u state=%u; beacon=off",
              (unsigned)boot.mode,(unsigned)boot.state);
     if (boot.state == MODE_UNAVAILABLE) ESP_LOGW(PROBE_TAG,"requested mode not implemented");
     esp_log_level_set("*",cfg.system.log_level);
@@ -196,6 +206,9 @@ esp_err_t probe_info(probe_info_t *out)
     if (boot.state == INITIALIZING) return ESP_ERR_INVALID_STATE;
     *out = boot;
     monitor_status(&out->monitor);
+#if !defined(PROBE_TEST) && !defined(PROBE_HISTORY_TEST)
+    management_info(out);
+#endif
     out->running.recording=history_capability(FEATURE_STORAGE)==CAP_ON;
     out->running.scanning=out->monitor.phase==MON_ACTIVE;
     out->running.wifi=out->running.scanning && out->monitor.owner==RF_WIFI;

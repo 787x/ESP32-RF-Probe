@@ -126,19 +126,48 @@ static const field_t fields[] = {
     OPT(storage.compensate), SEC(storage.retry_s,1,3600), SEC(storage.retry_ttl_s,1,86400),
 #undef FIELD_VERSION
 #define FIELD_VERSION 1
-    FLAG(reporting.push), FLAG(reporting.pull), SEC(reporting.period_s,1,86400),
-    ENUM(reporting.format,2,true), FLAG(transport.usb), FLAG(transport.ble), FLAG(transport.wifi),
-    MEASURE(transport.usb_chunk,64,4096,"bytes"), MEASURE(transport.ble_chunk,1,512,"bytes"),
-    FUTURE(transport.wifi_port,1,65535), FLAG(beacon_test.enabled),
+    OPT(reporting.push), OPT(reporting.pull), SEC(reporting.period_s,1,86400),
+    ENUM(reporting.format,3,false), FLAG(transport.usb), OPT(transport.ble), OPT(transport.wifi),
+    NUMBER(transport.usb_chunk,64,4096,false,FIELD_UINT,"bytes"), NUMBER(transport.ble_chunk,20,512,false,FIELD_UINT,"bytes"),
+    NUM(transport.wifi_port,1,65535,false), FLAG(beacon_test.enabled),
     NUMBER(beacon_test.auto_start,0,1,false,FIELD_BOOL,NULL), NUMBER(beacon_test.rf_gate,0,1,false,FIELD_BOOL,NULL),
     NUM(beacon_test.count,0,PROBE_PROFILES,false),
     STR(beacon_test.profiles[0].ssid,0,NULL), STR(beacon_test.profiles[0].country_ie,0,NULL),
-    STR(beacon_test.profiles[1].ssid,0,NULL), STR(beacon_test.profiles[1].country_ie,0,NULL)
+    STR(beacon_test.profiles[1].ssid,0,NULL), STR(beacon_test.profiles[1].country_ie,0,NULL),
+#undef FIELD_VERSION
+#define FIELD_VERSION 8
+    ENUM(net.mode,3,false), NUM(net.channel,1,11,false), ENUM(net.policy,4,false),
+    SEC(net.retry_s,1,3600), NUM(net.attempts,1,100,false), OPT(net.active), MS(net.scan_ms,20,500),
+    SEC(net.window_s,5,3600), SEC(net.offline_s,5,86400), MS(net.adv_ms,30,10000),
+    LIST(net.ssid), LIST(net.backup), STR(net.ap,1,NULL), STR(net.host,1,NULL),
+    LIST(net.key), LIST(net.key2), LIST(net.apkey), LIST(net.ip), LIST(net.gateway), LIST(net.mask), LIST(net.dns),
+    LIST(clock.server), SEC(clock.sync_s,15,86400),
+    NUM(job.mask,1,7,false), SEC(job.duration_s,0,604800), SEC(job.period_s,0,604800),
+    NUM(job.minute,0,1439,false), NUM(job.days,0,127,false), ENUM(job.trigger,4,false),
+    NUM(job.threshold,1,10000000,false), SEC(job.hold_s,1,86400),
+    LIST(target.url), LIST(target.topic), MS(target.timeout_ms,500,30000),
+    NUM(target.port,1,65535,false), SEC(target.retry_s,1,3600),
+    SEC(reporting.usb_s,0,86400), SEC(reporting.ble_s,0,86400), OPT(reporting.summary),
+    OPT(reporting.history),NUM(reporting.client,0,3,false),NUM(reporting.batch,1,32,false),
+    NUM(job.rounds,0,100000,false),ENUM(job.action,1,false),
+    NUM(limits.clients,1,5,false),SEC(limits.idle_s,1,10),
+    NUMBER(limits.internal_kib,8,128,false,FIELD_UINT,"KiB"),NUMBER(limits.external_kib,64,4096,false,FIELD_UINT,"KiB"),
+    NUM(limits.live,16,256,false), NUM(limits.queue,1,8,false),
+    NUMBER(limits.mtu,20,512,false,FIELD_UINT,"bytes"),
+#undef FIELD_VERSION
+#define FIELD_VERSION 9
+    ENUM(net.recovery,2,false), OPT(net.https), SEC(net.connect_s,5,120),
+    ENUM(reporting.usb_mode,2,false), ENUM(reporting.ble_mode,2,false), ENUM(reporting.ack_mode,1,false),
+    NUM(limits.survey,8,128,false)
 };
 #define COUNT (sizeof(fields)/sizeof(fields[0]))
 
 static const probe_config_t defaults = {
     .version = PROBE_SCHEMA,
+    .net={.channel=6,.policy=1,.retry_s=10,.attempts=4,.scan_ms=120,.window_s=60,.offline_s=120,
+          .adv_ms=250,.recovery=0,.https=0,.connect_s=15,.ap="RF-Probe",.host="rf-probe"},
+    .clock={.sync_s=3600}, .job={.mask=7,.threshold=1,.hold_s=5},
+    .target={.timeout_ms=3000,.port=9010,.retry_s=30,.topic="probe/status"},
     .system = {"C5-Probe", "UTC0", NETWORK_STANDBY, 3, 60},
     .region = {"00"},
     .wifi_monitor = {.dfs=0,.airtime=1,.csi_floor=127,.csi_phy=65535,.csi_summary=1,.csi_depth=4,.dwell_ms = 100, .subtypes=65535, .rssi_floor=127, .csi_hz=10},
@@ -154,7 +183,8 @@ static const probe_config_t defaults = {
         "0,1,1,0,0,0,0","2,1,3,5,0,0,0","0,1,1,0,0,0,0","2,1,2,5,0,0,0",
         "0,1,1,0,0,0,0","0,1,2,0,0,0,0","2,1,8,0,0,0,0","2,1,8,1,0,0,0",
         "2,1,7,0,0,0,0","2,1,9,0,0,0,0","2,1,9,0,0,0,0","2,1,8,0,0,0,0"}},
-    .reporting = {.period_s = 60},
+    .limits={.clients=3,.idle_s=2,.internal_kib=14,.external_kib=256,.live=128,.queue=4,.mtu=244,.survey=64},
+    .reporting = {.pull=1,.period_s = 60,.format=2,.batch=4,.usb_mode=0,.ble_mode=0,.ack_mode=1},
     .transport = {.usb_chunk = 512, .ble_chunk = 20, .wifi_port = 80},
     .beacon_test = {.rf_gate = 1}
 };
@@ -162,6 +192,11 @@ static const probe_config_t defaults = {
 probe_config_t probe_defaults(void)
 {
     return defaults;
+}
+
+void probe_defaults_into(probe_config_t *out)
+{
+    if (out) *out = defaults;
 }
 
 esp_err_t probe_preset(probe_preset_t preset, probe_config_t *out)
@@ -223,7 +258,22 @@ esp_err_t probe_schema_field(size_t index, probe_field_t *out)
     };
     out->apply = f->reserved ? "unavailable" : !strncmp(f->key,"system.",7) ? "boot" :
         !strncmp(f->key,"beacon_test.",12)?"config-only":"stop-drain-replan";
-    if(!strcmp(f->key,"reporting.period_s")) out->apply="config-only";
+    if(!f->reserved && (f->since>=8 || !strncmp(f->key,"transport.",10))) out->apply="boot";
+    if(!f->reserved && (!strncmp(f->key,"reporting.",10)||!strncmp(f->key,"job.",4)||!strncmp(f->key,"target.",7)||!strcmp(f->key,"limits.survey")||!strcmp(f->key,"transport.ble_chunk"))) out->apply="live";
+    if(!strcmp(f->key,"net.mode")) out->choices="off|STA|AP|APSTA";
+    if(!strcmp(f->key,"net.policy")) out->choices="network-first|scan-first|time-slice|fixed|offline";
+    if(!strcmp(f->key,"net.recovery")) out->choices="retry|ap|offline";
+    if(!strcmp(f->key,"reporting.format")) out->choices="binary|cbor|jsonl|csv";
+    if(!strcmp(f->key,"reporting.usb_mode")||!strcmp(f->key,"reporting.ble_mode")) out->choices="status|summary|stats";
+    if(!strcmp(f->key,"reporting.ack_mode")) out->choices="manual|auto";
+    if(!strcmp(f->key,"job.action"))out->choices="monitor|report";
+    if(!strcmp(f->key,"reporting.summary")){out->dependency="transport.ble";out->apply="boot";}
+    if(!strcmp(f->key,"reporting.history"))out->dependency="HTTP(S) or MQTT(S), unfiltered prefix";
+    if(!strcmp(f->key,"net.active")||!strcmp(f->key,"net.scan_ms"))out->apply="live";
+#ifndef CONFIG_ESP_HTTPS_SERVER_ENABLE
+    if(!strcmp(f->key,"net.https")) { out->implemented=out->writable=false; out->apply="unavailable"; }
+#endif
+    if(!strcmp(f->key,"job.trigger")) out->choices="off|period|calendar|low-storage|write-errors";
     if(!strcmp(f->key,"wifi_monitor.dfs"))out->dependency="band5 + country + driver confirmation";
     if(!strcmp(f->key,"wifi_monitor.order"))out->dependency="fixed: exactly one channel";
     if(!strcmp(f->key,"ble_monitor.coded"))out->dependency="extended_scan";
@@ -234,7 +284,7 @@ esp_err_t probe_schema_field(size_t index, probe_field_t *out)
     if (!strcmp(f->key,"scheduler.policy")) out->choices = "round-robin|weighted";
     if (!strcmp(f->key,"privacy.address")) out->choices = "raw|boot-hash|hidden";
     if (!strcmp(f->key,"ieee802154.ed_us")) out->step = 16;
-    if (f->width && !f->min && !strstr(f->key,"beacon_test")) {
+    if (f->since<8 && f->width && !f->min && !strstr(f->key,"beacon_test")) {
         if (!strcmp(f->key,"wifi_monitor.dwell")) out->format="channel:ms-csv";
         else if (strstr(f->key,"csi_sources")) out->format="hex12-csv";
         else if (strstr(f->key,"channels") || strstr(f->key,"exclude")) out->format = "channel-csv";
@@ -296,7 +346,22 @@ esp_err_t probe_validate(const probe_config_t *c)
                 unsupported = true;
         }
     }
-    if (c->wifi_monitor.enabled || *c->wifi_monitor.channels) {
+    if (*c->target.url && strncmp(c->target.url,"udp://",6) && strncmp(c->target.url,"http://",7) &&
+        strncmp(c->target.url,"https://",8) && strncmp(c->target.url,"mqtt://",7) &&
+        strncmp(c->target.url,"mqtts://",8)) return ESP_ERR_NOT_SUPPORTED;
+    if ((*c->target.url && (!strstr(c->target.url,"://")[3] || strchr(c->target.url,' '))) ||
+        (c->reporting.history && !strncmp(c->target.url,"udp://",6)) ||
+        (c->reporting.summary && !c->transport.ble) ||
+        (c->net.policy==3 && c->wifi_monitor.enabled && c->wifi_monitor.order!=2) ||
+        (c->transport.wifi && !c->net.mode) ||
+        ((c->net.mode&1) && !*c->net.ssid) ||
+        (*c->net.apkey && strlen(c->net.apkey)<8) ||
+        (*c->net.key && strlen(c->net.key)<8) || (*c->net.key2 && strlen(c->net.key2)<8) ||
+        (c->job.trigger==1 && !c->job.period_s) || (c->job.trigger==2 && !c->job.days) ||
+        strpbrk(c->target.url,"@?#") || (c->reporting.push && !*c->target.url) ||
+        strspn(c->net.host,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")!=strlen(c->net.host))
+        return ESP_ERR_INVALID_ARG;
+    if (c->transport.wifi || c->wifi_monitor.enabled || *c->wifi_monitor.channels) {
         // esp_wifi_set_country_code list in the pinned v5.5.4 esp_wifi.h.
         static const char supported[]="00|AT|AU|BE|BG|BR|CA|CH|CN|CY|CZ|DE|DK|EE|ES|FI|FR|GB|GR|HK|HR|HU|IE|IN|IS|IT|JP|KR|LI|LT|LU|LV|MT|MX|NL|NO|NZ|PL|PT|RO|SE|SI|SK|TW|US";
         if (!listed(c->region.country,supported)) return ESP_ERR_NOT_SUPPORTED;
@@ -321,6 +386,9 @@ esp_err_t probe_validate(const probe_config_t *c)
 #endif
 #ifndef CONFIG_BT_NIMBLE_EXT_SCAN
     if (c->ble_monitor.extended_scan) return ESP_ERR_NOT_SUPPORTED;
+#endif
+#ifndef CONFIG_ESP_HTTPS_SERVER_ENABLE
+    if (c->net.https) return ESP_ERR_NOT_SUPPORTED;
 #endif
     if (!probe_valid_tz(c->system.timezone)) return ESP_ERR_INVALID_ARG;
     if (c->ble_monitor.window_ms > c->ble_monitor.interval_ms ||
@@ -363,11 +431,11 @@ esp_err_t probe_encode(const probe_config_t *c, char *out, size_t size)
     return ESP_OK;
 }
 
-static esp_err_t decode_into(const char *text, probe_config_t *out)
+static esp_err_t decode_into(const char *text, probe_config_t *out, bool patch)
 {
     if (!text || !out) return ESP_ERR_INVALID_ARG;
     if (strnlen(text,PROBE_TEXT_MAX) == PROBE_TEXT_MAX) return ESP_ERR_INVALID_SIZE;
-    *out=defaults;
+    if (!patch) *out=defaults;
 
     bool seen[COUNT] = {0};
     unsigned required_version = 1;
@@ -381,6 +449,7 @@ static esp_err_t decode_into(const char *text, probe_config_t *out)
                 !memcmp(text,fields[i].key,eq-text)) break;
         }
         if (i == COUNT || seen[i]) return ESP_ERR_INVALID_ARG;
+        if(patch && !i)return ESP_ERR_INVALID_ARG;
         seen[i] = true;
         const field_t *f = &fields[i];
         if (f->since > required_version) required_version = f->since;
@@ -402,6 +471,7 @@ static esp_err_t decode_into(const char *text, probe_config_t *out)
         }
         text = *end ? end+1 : end;
     }
+    if (patch) return seen[0] ? ESP_ERR_INVALID_ARG : probe_validate(out);
     if (!seen[0] || out->version < required_version) return ESP_ERR_INVALID_VERSION;
     // v1 had no periodic health setting. Supply the v2 default.
     if (out->version == 1) {
@@ -414,7 +484,12 @@ static esp_err_t decode_into(const char *text, probe_config_t *out)
         out->wifi_monitor.csi_raw=1;
 #endif
     }
-    if(out->version>=2 && out->version<=6) out->version=PROBE_SCHEMA;
+    if(out->version<=8){
+        if(!out->reporting.pull) out->reporting.pull=defaults.reporting.pull;
+        if(!out->reporting.format) out->reporting.format=defaults.reporting.format;
+        if(out->limits.live>256) out->limits.live=256;
+    }
+    if(out->version>=2 && out->version<PROBE_SCHEMA) out->version=PROBE_SCHEMA;
     esp_err_t err = probe_validate(out);
 
     return err;
@@ -425,8 +500,14 @@ esp_err_t probe_decode(const char *text, probe_config_t *out)
     if(!text || !out) return ESP_ERR_INVALID_ARG;
     probe_config_t *tmp=heap_caps_malloc(sizeof(*tmp),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     if(!tmp) return ESP_ERR_NO_MEM;
-    esp_err_t err=decode_into(text,tmp);
+    esp_err_t err=decode_into(text,tmp,false);
     if(!err) *out=*tmp;
     free(tmp);
     return err;
+}
+
+esp_err_t probe_patch(const char *text, probe_config_t *out)
+{
+    // Caller supplies a disposable candidate, never the effective configuration.
+    return decode_into(text,out,true);
 }

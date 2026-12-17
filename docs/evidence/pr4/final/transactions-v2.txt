@@ -1,0 +1,7 @@
+﻿jobs allocation/write/delete failure and stale revision PASS
+targets allocation/write/delete failure and stale revision PASS
+start {'ticket': 2, 'error': 0, 'message': 'ESP_OK', 'rev': 2710160807, 'phase': 5}
+pause {'ticket': 3, 'error': 0, 'message': 'ESP_OK', 'rev': 2710160807, 'phase': 5}
+resume {'ticket': 4, 'error': 0, 'message': 'ESP_OK', 'rev': 2710160807, 'phase': 5}
+patch {'ticket': 6, 'error': 0, 'message': 'ESP_OK', 'rev': 2710160808, 'phase': 5}
+late start/pause/resume, failed stop, APPLY once and automatic deadline PASS
