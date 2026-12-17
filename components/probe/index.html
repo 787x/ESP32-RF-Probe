@@ -728,7 +728,11 @@
       queue = Promise.resolve(),
       pending,
       noticeTimer,
-      working = false;
+      working = false,
+      caps = {},
+      jobList = [],
+      targetList = [],
+      surveyMeta = null;
     function toast(s) {
       $("notice").textContent = s;
       clearTimeout(noticeTimer);
@@ -1822,33 +1826,102 @@
       if (page === 7)
         return (
           section(
-            "采集任务",
+            "主采集任务与预设",
             presets() +
               fields(schema.filter((f) => f.key.startsWith("job."))) +
-              "<p>单个持久化计划。按计划启动模式下执行，冲突跳过。手动运行使用已保存参数。</p>" +
-              buttonRow("start", "立即执行", "plan", "估算计划") +
+              "<p>主计划与下方多任务槽位 0 同步。按计划启动模式下执行。手动运行使用已保存参数。</p>" +
+              buttonRow("start", "立即执行", "plan", "估算计划", "cancelTicket", "取消调度票据") +
               '<pre id="plan"></pre>',
-          ) + groups("scheduler")
+          ) +
+          section(
+            "多任务管理（最多 " + (caps.maxJobs || 8) + " 个）",
+            table(
+              ["ID", "名称", "启用", "触发", "动作", "协议掩码", "执行/失败", "操作"],
+              jobList.map((j) => [
+                j.id,
+                j.name,
+                j.enabled ? "是" : "否",
+                ["手动", "周期", "日历", "低空间", "写错"][j.trigger] || j.trigger,
+                j.action ? "上报" : "监测",
+                j.mask,
+                j.runs + "/" + j.failures,
+                btn("runJob:" + j.id, "运行") +
+                  (j.id > 0 ? " " + btn("delJob:" + j.id, "删除", "danger") : ""),
+              ]),
+            ) +
+              '<div class="grid"><label>槽位 ID (1-7)<input id="jId" type="number" min="1" max="7" value="1"></label>' +
+              '<label>名称<input id="jName" value="job-1"></label>' +
+              '<label>触发<select id="jTrig"><option value="0">手动</option><option value="1">周期</option><option value="2">日历</option><option value="3">低空间</option><option value="4">写错</option></select></label>' +
+              '<label>动作<select id="jAct"><option value="0">监测</option><option value="1">上报</option></select></label>' +
+              '<label>周期(秒)<input id="jPer" type="number" value="300"></label>' +
+              '<label>时长(秒)<input id="jDur" type="number" value="60"></label>' +
+              '<label>掩码(1-7)<input id="jMask" type="number" min="1" max="7" value="7"></label>' +
+              '<label>冲突策略<select id="jConf"><option value="0">跳过</option><option value="1">抢占</option><option value="2">拒绝</option></select></label></div>' +
+              buttonRow("saveJob", "保存任务槽位", "reloadJobs", "刷新任务列表"),
+          ) +
+          groups("scheduler")
         );
       if (page === 8)
         return (
           section(
-            "连接状态",
+            "连接与服务状态",
             table(
-              ["网络", "信号", "信道", "尝试次数", "断开原因", "上报错误"],
+              ["Wi-Fi驱动", "STA关联", "已获IP", "AP就绪", "Web服务", "HTTPS", "恢复模式", "目标可达"],
               [
                 [
-                  state.ip || state.apIP,
-                  state.signal,
-                  state.networkChannel,
-                  state.attempts,
-                  state.reason,
-                  state.reportError,
+                  state.wifiStarted ? "运行" : "停止",
+                  state.staAssociated ? "是" : "否",
+                  state.gotIP ? state.ip || "是" : "否",
+                  state.apReady ? state.apIP || "是" : "否",
+                  state.web ? "运行" : "停止",
+                  state.httpsRunning ? "已启用" : caps.https ? "未启用" : "不支持",
+                  state.recoveryAp ? "恢复AP" : state.recoveryOffline ? "离线恢复" : "正常",
+                  state.targetReachable ? "可达" : "未知/不可达",
                 ],
               ],
             ) +
-              "<p>STA 支持双频。AP 和 APSTA 使用 2.4 GHz。HTTP 管理仅用于受信任的隔离网络。</p>" +
-              buttonRow("report", "立即上报", "key", "通过 USB 获取密钥"),
+              table(
+                ["信号", "信道", "尝试次数", "断开原因", "已发送游标", "已归档确认", "上报错误"],
+                [
+                  [
+                    state.signal,
+                    state.networkChannel,
+                    state.attempts,
+                    state.reason,
+                    state.sentThrough,
+                    state.ackedThrough,
+                    state.reportError,
+                  ],
+                ],
+              ) +
+              "<p>STA 支持双频。AP 和 APSTA 使用 2.4 GHz。HTTPS 启用后不会静默降级为 HTTP。</p>" +
+              buttonRow("report", "立即上报", "netTest", "测试目标连通", "key", "通过 USB 获取密钥") +
+              '<pre id="netTestOut"></pre>',
+          ) +
+          section(
+            "多目标上报管理（最多 " + (caps.maxTargets || 4) + " 个）",
+            table(
+              ["ID", "名称", "启用", "地址", "来源", "客户端", "已发/已确认", "操作"],
+              targetList.map((t) => [
+                t.id,
+                t.name,
+                t.enabled ? "是" : "否",
+                t.url,
+                ["状态", "摘要", "历史"][t.source] || t.source,
+                t.client,
+                t.sentThrough + "/" + t.ackedThrough,
+                btn("runTarget:" + t.id, "触发") +
+                  (t.id > 0 ? " " + btn("delTarget:" + t.id, "删除", "danger") : ""),
+              ]),
+            ) +
+              '<div class="grid"><label>目标 ID (1-3)<input id="tId" type="number" min="1" max="3" value="1"></label>' +
+              '<label>名称<input id="tName" value="target-1"></label>' +
+              '<label>目标 URL<input id="tUrl" placeholder="http://192.168.1.10:9010/"></label>' +
+              '<label>来源<select id="tSrc"><option value="0">状态</option><option value="1">摘要</option><option value="2">历史增量</option></select></label>' +
+              '<label>归档槽(0-3)<input id="tCli" type="number" min="0" max="3" value="1"></label>' +
+              '<label>周期(秒)<input id="tPer" type="number" value="60"></label>' +
+              '<label>认证令牌(可选)<input id="tTok" type="password" placeholder="留空保留原令牌"></label></div>' +
+              buttonRow("saveTarget", "保存上报目标", "reloadTargets", "刷新目标列表"),
           ) +
           groups("net", "transport", "reporting", "target", "clock", "limits") +
           btn("bonds.clear", "通过 USB 清除蓝牙绑定")
@@ -1856,19 +1929,38 @@
       if (page === 9)
         return (
           section(
-            "系统维护",
-            buttonRow(
-              "time",
-              "使用本机时间",
-              "reload",
-              "重载配置",
-              "export",
-              "导出配置",
-              "diagnose",
-              "下载诊断",
-              "reboot",
-              "重启设备",
-            ),
+            "系统维护与能力",
+            table(
+              ["HTTPS支持", "mDNS支持", "Beacon发射", "最大目标", "最大任务", "配置状态", "待重启生效"],
+              [
+                [
+                  caps.https ? "支持" : "未编译",
+                  caps.mdns ? "支持" : "未支持",
+                  caps.beacon ? "支持" : "PR5 预留",
+                  caps.maxTargets || 4,
+                  caps.maxJobs || 8,
+                  state.degradedConfig ? "降级恢复" : "正常",
+                  state.pendingRestart ? "是（需重启）" : "否",
+                ],
+              ],
+            ) +
+              buttonRow(
+                "time",
+                "使用本机时间",
+                "reload",
+                "重载配置",
+                "export",
+                "导出配置",
+                "diagnose",
+                "下载诊断",
+                "tasks",
+                "查看任务队列",
+                "rotateKey",
+                "轮换密钥(USB)",
+                "reboot",
+                "重启设备",
+              ) +
+              '<pre id="taskOut"></pre>',
           ) +
           section(
             "全部设置",
@@ -1877,7 +1969,7 @@
           ) +
           details(
             "原始配置与整份替换",
-            '<p>导出不含密码。整份替换会重置遗漏字段并清空未提供的网络密码。</p><input type="file" id="import"><textarea id="raw">' +
+            '<p>导出不含密码。勾选保留密码可在回导脱敏配置时保留现有网络密码。</p><label><input type="checkbox" id="keepSecrets" checked> 保留现有网络密码</label><input type="file" id="import"><textarea id="raw">' +
               esc(text(base)) +
               "</textarea>" +
               buttonRow("import", "预览整份导入", "defaults", "恢复默认设置"),
@@ -2045,6 +2137,9 @@
         await link.open();
         $("hint").textContent = "正在加载设备配置…";
         await loadConfig();
+        caps = await rpc("cap").catch(() => ({}));
+        jobList = (await rpc("jobs.list").catch(() => ({ jobs: [] }))).jobs || [];
+        targetList = (await rpc("targets.list").catch(() => ({ targets: [] }))).targets || [];
         await refresh();
         events = [];
         rows = [];
@@ -2147,10 +2242,14 @@
       $("save").disabled = true;
       try {
         let data = { text: importText || text(changes()), rev };
+        if (importText && $("keepSecrets")?.checked) data.keepSecrets = true;
         await rpc(importText ? "validateImport" : "validate", data);
         let r = await rpc(importText ? "import" : "patch", data);
         $("review").close();
         await loadConfig();
+        caps = await rpc("cap").catch(() => ({}));
+        jobList = (await rpc("jobs.list").catch(() => ({ jobs: [] }))).jobs || [];
+        targetList = (await rpc("targets.list").catch(() => ({ targets: [] }))).targets || [];
         await refresh();
         events = [];
         liveAfter = undefined;
@@ -2240,8 +2339,76 @@
         return;
       }
       if (a === "survey" || a === "active") {
-        aps = (await rpc("survey", { active: a === "active" })).aps;
+        let sr = await rpc("survey", { active: a === "active" });
+        aps = sr.aps || [];
+        surveyMeta = sr;
+        if (sr.truncated) toast("扫描结果已截断：" + sr.returned + " / " + sr.total);
         render();
+        return;
+      }
+      if (a === "netTest") {
+        let r = await rpc("net.test");
+        $("netTestOut").textContent = JSON.stringify(r, null, 2);
+        return;
+      }
+      if (a === "tasks") {
+        let r = await rpc("task");
+        $("taskOut").textContent = JSON.stringify(r, null, 2);
+        return;
+      }
+      if (a === "cancelTicket") {
+        if (!state.ticket) throw Error("当前无活动调度票据");
+        await rpc("cancel", { ticket: state.ticket });
+        toast("已请求取消票据 " + state.ticket);
+        return;
+      }
+      if (a === "rotateKey") {
+        if (prompt("输入 ROTATE 轮换设备密钥并重启") !== "ROTATE") return;
+        await rpc("key.rotate", { confirm: "ROTATE" });
+        toast("密钥已轮换，设备即将重启");
+        return;
+      }
+      if (a === "reloadJobs" || a === "runJob" || a === "delJob" || a === "saveJob") {
+        if (a === "runJob") await rpc("jobs.run", { id: +k });
+        if (a === "delJob") await rpc("jobs.delete", { id: +k });
+        if (a === "saveJob")
+          await rpc("jobs.set", {
+            id: +$("jId").value,
+            name: $("jName").value,
+            enabled: true,
+            trigger: +$("jTrig").value,
+            action: +$("jAct").value,
+            periodS: +$("jPer").value,
+            durationS: +$("jDur").value,
+            mask: +$("jMask").value,
+            conflict: +$("jConf").value,
+          });
+        jobList = (await rpc("jobs.list")).jobs || [];
+        await refresh();
+        render();
+        toast("任务已更新");
+        return;
+      }
+      if (a === "reloadTargets" || a === "runTarget" || a === "delTarget" || a === "saveTarget") {
+        if (a === "runTarget") await rpc("report", { target: +k });
+        if (a === "delTarget") await rpc("targets.delete", { id: +k });
+        if (a === "saveTarget") {
+          let tp = {
+            id: +$("tId").value,
+            name: $("tName").value,
+            enabled: true,
+            url: $("tUrl").value,
+            source: +$("tSrc").value,
+            client: +$("tCli").value,
+            periodS: +$("tPer").value,
+          };
+          if ($("tTok").value) tp.token = $("tTok").value;
+          await rpc("targets.set", tp);
+        }
+        targetList = (await rpc("targets.list")).targets || [];
+        await refresh();
+        render();
+        toast("上报目标已更新");
         return;
       }
       if (a === "query" || a === "more") {
