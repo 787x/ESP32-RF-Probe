@@ -254,3 +254,6 @@ esp_err_t monitor_subscribe(monitor_subscription_t *id);
 esp_err_t monitor_unsubscribe(monitor_subscription_t id);
 esp_err_t monitor_read(monitor_subscription_t id, monitor_event_t *event);
 esp_err_t monitor_queue(monitor_subscription_t id, monitor_queue_t *out);
+
+// Atomic device cache observation with its original source. No new RX sequence.
+esp_err_t monitor_snapshot(unsigned type, unsigned index, monitor_event_t *out);

@@ -1,0 +1,2 @@
+source f6225e5 elf 0a64a0f08f2b114a636607c6e6cda5d9ce21eb025960b90ee534479687487397 image d890b0b0105818c310db24b361f42a7e32dbc160b07cd917705f2f17e9ec1b4d
+PASS schema 7 walks, CSI dBm -46 {'generation': '3021524722879909653', 'high': '429', 'rounds': '9/9', 'saved': '20/17', 'pending': '12', 'accepted': '34', 'durable': '31', 'expired': '41', 'replaced': '94', 'deferred': '1504', 'missed': '0'} 64e854960bcde494b01ad784594d2c56b58b93d3139d997d345527433511deb6

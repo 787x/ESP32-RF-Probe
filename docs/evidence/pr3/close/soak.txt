@@ -1,0 +1,13 @@
+sample 64 bytes 286 raw body 1441 Wi-Fi 51
+heap [57728, 47724]
+ext [5105688, 5098380]
+stack [4016, 4456, 2728]
+elapsed 1810 seconds commits 30486
+program B/s 2905.4348066298344 generated B/s 2521.8232044198894
+mean charged original bytes 157.59218340008286
+rollups 1522 erase count 2133 peak cache 52992 compared 279 exported bytes 223478
+sha256 871e7e3b7b6df869024c3a7b3c7928118d44bc45ae6e5fa7de76f3fcfe0555ab
+PASS history stress and software reboot
+windows / incomplete 904 140
+programmed / original charged 1.1521167707306386
+LONG_TERM mean B 156.44239631336404 generated B/s 714.6947368421053 program B/s 689.6631578947369 erased B 0 7996 KiB estimate h 3.1823625675870284

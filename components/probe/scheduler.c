@@ -1,5 +1,6 @@
 #include "monitor_internal.h"
 #include "radio.h"
+#include "history_internal.h"
 #include "esp_random.h"
 #include "filters.h"
 #include "freertos/semphr.h"
@@ -31,6 +32,7 @@ static TaskHandle_t task;
 static monitor_command_t history[8];
 static uint32_t serial;
 static bool committing, detached;
+static atomic_uint plan_epoch = 1;
 static atomic_uint wait_ms = 4000;
 static monitor_command_t *current(void)
 {
@@ -444,6 +446,7 @@ static void scheduler(void *arg)
                 if (!probe_finish_pending(serial, result) && !result) result = ESP_ERR_INVALID_STATE;
                 xSemaphoreTake(view, portMAX_DELAY);
             }
+            if (!result) atomic_fetch_add(&plan_epoch,1);
             current()->result = result;
             current()->state =
                 current()->state == CMD_CANCEL_REQUESTED && result ? CMD_CANCELLED : CMD_FINISHED;
@@ -473,13 +476,13 @@ esp_err_t monitor_init(void)
     atomic_store(&initializing, false);
     return err;
 }
-static esp_err_t submit(operation_t op, const probe_config_t *c, unsigned mask, uint32_t *ticket)
+static esp_err_t submit(operation_t op, const probe_config_t *c, unsigned mask, uint32_t *ticket, uint32_t expected)
 {
     if (!atomic_load(&initialized)) return ESP_ERR_INVALID_STATE;
     if (c) TRY(probe_validate(c));
     if (!xSemaphoreTake(clients, pdMS_TO_TICKS(100))) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(view, portMAX_DELAY);
-    if (busy()) {
+    if (busy() || (expected && expected != atomic_load(&plan_epoch))) {
         xSemaphoreGive(view);
         xSemaphoreGive(clients);
         return ESP_ERR_INVALID_STATE;
@@ -505,7 +508,7 @@ static esp_err_t submit(operation_t op, const probe_config_t *c, unsigned mask, 
         busy() ? (committing ? ESP_ERR_NOT_FINISHED : ESP_ERR_TIMEOUT)
                : current()->result;
     detached = busy() && committing && ticket;
-    if (detached) *ticket = serial;
+    if (detached || (expected && ticket)) *ticket = serial;
     if (busy() && !committing) current()->state = CMD_CANCEL_REQUESTED;
     xSemaphoreGive(view);
     xSemaphoreGive(clients);
@@ -513,13 +516,13 @@ static esp_err_t submit(operation_t op, const probe_config_t *c, unsigned mask, 
 }
 static esp_err_t command(operation_t op, const probe_config_t *c, unsigned mask)
 {
-    return submit(op, c, mask, NULL);
+    return submit(op, c, mask, NULL, 0);
 }
 esp_err_t monitor_apply_locked(const probe_config_t *cfg, uint32_t *ticket)
 {
     *ticket = 0;
     if (!atomic_load(&initialized)) return ESP_OK;
-    return submit(APPLY, cfg, 0, ticket);
+    return submit(APPLY, cfg, 0, ticket, 0);
 }
 esp_err_t monitor_start_locked(const probe_config_t *c, unsigned mask)
 {
@@ -539,6 +542,13 @@ esp_err_t monitor_set_mask(unsigned mask)
 {
     if (mask & ~MON_ALL) return ESP_ERR_INVALID_ARG;
     return mask ? command(SELECT_MASK, NULL, mask) : monitor_stop();
+}
+uint32_t monitor_plan_epoch(void) { return atomic_load(&plan_epoch); }
+esp_err_t monitor_stop_epoch(uint32_t expected, uint32_t *ticket)
+{
+    if (ticket) *ticket = 0;
+    if (!expected) return ESP_ERR_INVALID_STATE;
+    return submit(STOP, NULL, 0, ticket, expected);
 }
 esp_err_t monitor_stop(void)
 {

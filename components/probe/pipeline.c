@@ -1,3 +1,4 @@
+#include "history_internal.h"
 #include "monitor_internal.h"
 #include "parse.h"
 #include "filters.h"
@@ -37,6 +38,7 @@ typedef struct {
     probe_config_t config;
     int64_t until;
     ble_obs_t latest[SEEN];
+    int8_t latest_rssi[SEEN];
     seen_t devices[SEEN], frames[SEEN];
     uint64_t ssid[SEEN], bssid[SEEN];
     monitor_stats_t window;
@@ -84,6 +86,48 @@ esp_err_t monitor_ap_record(unsigned i, monitor_ap_t *out)
     if(found) *out=*a;
     xSemaphoreGive(mutex);
     return found?ESP_OK:ESP_ERR_NOT_FOUND;
+}
+// pipeline_begin resets both tables under this mutex whenever provenance changes.
+esp_err_t monitor_snapshot(unsigned type, unsigned i, monitor_event_t *e)
+{
+    if (!e || i >= SEEN || (type != OBS_AP && type != OBS_BLE))
+        return ESP_ERR_INVALID_ARG;
+    if (!atomic_load(&available)) return ESP_ERR_INVALID_STATE;
+    memset(e, 0, sizeof(*e));
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    int64_t now = esp_timer_get_time();
+    if (type == OBS_AP) {
+        monitor_ap_t *a = &pool->aps[i];
+        if (i >= cfg.scheduler.ap_slots || !a->last_us ||
+            now - a->last_us > cfg.scheduler.ap_ttl_s * 1000000LL) goto missing;
+        e->meta.timestamp_us = a->last_us;
+        e->wifi = a->latest;
+        e->rssi = a->last_rssi;
+        e->channel = a->channel;
+        e->attribution_uncertain = true;
+        e->partial = a->latest.truncated;
+        e->payload_bytes = sizeof(e->wifi);
+    } else {
+        if (i >= cfg.ble_monitor.records || !pool->devices[i].key ||
+            (cfg.ble_monitor.retain_s &&
+             now - pool->devices[i].last > cfg.ble_monitor.retain_s * 1000000LL)) goto missing;
+        e->ble = pool->latest[i];
+        e->meta.timestamp_us = e->ble.last_us;
+        e->rssi = pool->latest_rssi[i];
+        e->partial = e->ble.status || e->ble.truncated;
+        e->payload_bytes = sizeof(e->ble);
+    }
+    e->meta.type = type;
+    e->meta.schema = 3;
+    e->meta.boot_id = boot_id;
+    e->meta.session = session;
+    e->meta.revision = revision;
+    e->detail = 1;
+    xSemaphoreGive(mutex);
+    return ESP_OK;
+missing:
+    xSemaphoreGive(mutex);
+    return ESP_ERR_NOT_FOUND;
 }
 // Cache positive declarations. Missing IEs in a response or prefix do not
 // establish withdrawal. TTL, eviction and privacy changes reset this history.
@@ -436,6 +480,7 @@ static bool repeat(seen_t *table, unsigned capacity, uint64_t key, uint64_t valu
         b->max = slot->max;
         b->rssi_sum = slot->sum;
         pool->latest[slot - table] = *b;
+        pool->latest_rssi[slot - table] = e->rssi;
     }
     return same;
 }
@@ -894,6 +939,7 @@ void pipeline_begin(const probe_config_t *c, unsigned mask, bool paused, bool fr
     flush(now);
     rotate(now);
     if (memcmp(&cfg.privacy, &c->privacy, sizeof(c->privacy))) readers_purge();
+    if (revised && !fresh) readers_history_boundary();
     if (fresh) session++;
     if (revised || !revision) revision++;
     cfg = *c;

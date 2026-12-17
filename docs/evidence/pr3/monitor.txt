@@ -1,0 +1,24 @@
+PASS device: standby, manual, unavailable, extended DST, NVS recovery and RF Gate
+PASS review 3: 80 channel reports, 0 uncertain
+radio 1: switches=27 actual_us=4759449 rx=269
+radio 2: switches=6 actual_us=2533171 rx=218
+radio 3: switches=20 actual_us=2164965 rx=0
+radio 4: switches=20 actual_us=22578 rx=20
+heap: first=53488 min=50788 last=50788
+psram: first=5859776 min=5859776 last=5859776
+PASS exclusive scheduling: 12 s, slow reader drops=1192
+min: min=50380 last=50380
+largest: min=32768 last=32768
+psmin: min=5859776 last=5859776
+pslargest: min=5767168 last=5767168
+parser: min=4456 last=4456
+radio: min=2716 last=2716
+PASS measured intervals and deterministic survey checks
+beacon24: 219 observed
+beacon5: 17 observed
+ble: 122 observed
+ext: 2 observed
+csi: 20 observed
+mac: BLOCKED (no observation)
+dfs: 1 observed
+csi-filter: 131 observed

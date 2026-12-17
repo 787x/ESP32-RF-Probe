@@ -1,5 +1,6 @@
 #include "probe_config.h"
 #include "posix_tz.h"
+#include "history_policy.h"
 #include "filters.h"
 #include "esp_heap_caps.h"
 #include <stdio.h>
@@ -92,10 +93,40 @@ static const field_t fields[] = {
     NUM(scheduler.fragment_slots,1,8,false), NUMBER(scheduler.fragment_bytes,31,1650,false,FIELD_UINT,"bytes"),
 #undef FIELD_VERSION
 #define FIELD_VERSION 1
-    FLAG(storage.enabled), ENUM(storage.mode,1,true), MEASURE(storage.batch_s,1,3600,"s"),
-    MEASURE(storage.quota_bytes,4096,PROBE_HISTORY_BYTES,"bytes"),
-    MEASURE(storage.retention_days,1,3650,"days"), ENUM(storage.overflow,1,true), ENUM(storage.compression,1,true),
-    FLAG(reporting.push), FLAG(reporting.pull), MEASURE(reporting.period_s,1,86400,"s"),
+    OPT(storage.enabled), ENUM(storage.mode,2,false), SEC(storage.batch_s,1,3600),
+    NUMBER(storage.quota_bytes,4096,PROBE_HISTORY_BYTES,false,FIELD_UINT,"bytes"),
+    NUMBER(storage.retention_days,0,3650,false,FIELD_UINT,"days"), ENUM(storage.overflow,3,false), OPT(storage.compression),
+#undef FIELD_VERSION
+#define FIELD_VERSION 6
+#define KIB(k,a,b) NUMBER(storage.k,a,b,false,FIELD_UINT,"KiB")
+    KIB(cache_kib,16,3072), NUM(storage.records,8,2048,false), KIB(batch_kib,1,3072),
+    NUMBER(storage.high,2,100,false,FIELD_UINT,"%"), NUMBER(storage.low,0,99,false,FIELD_UINT,"%"),
+    ENUM(storage.ram_full,4,false), KIB(internal_kib,8,128), KIB(reserve_kib,256,6144),
+    NUM(storage.writes,1,64,false), NUM(storage.maintenance,1,16,false), KIB(free_kib,0,7900),
+    SEC(storage.stats_s,0,86400), NUM(storage.protocols,0,15,false), NUM(storage.bands,0,3,false),
+    NUM(storage.channel,0,177,false), SEC(storage.snapshot_s,0,86400), NUM(storage.ack_mask,1,15,false),
+    KIB(warn_kib,0,10000000), KIB(limit_kib,0,10000000), SEC(storage.age_s,0,315360000),
+    SEC(storage.rollup_s,0,86400), OPT(storage.cleanup), OPT(storage.changes), MS(storage.stall_ms,1,60000),
+    NUM(storage.soft_mask,0,4095,false), NUM(storage.query_budget,1,128,false),
+    NUMBER(storage.export_chunk,1,4096,false,FIELD_UINT,"bytes"), LIST(storage.order),
+    STR(storage.rule[0],13,NULL),
+    STR(storage.rule[1],13,NULL),
+    STR(storage.rule[2],13,NULL),
+    STR(storage.rule[3],13,NULL),
+    STR(storage.rule[4],13,NULL),
+    STR(storage.rule[5],13,NULL),
+    STR(storage.rule[6],13,NULL),
+    STR(storage.rule[7],13,NULL),
+    STR(storage.rule[8],13,NULL),
+    STR(storage.rule[9],13,NULL),
+    STR(storage.rule[10],13,NULL),
+    STR(storage.rule[11],13,NULL),
+#undef FIELD_VERSION
+#define FIELD_VERSION 7
+    OPT(storage.compensate), SEC(storage.retry_s,1,3600), SEC(storage.retry_ttl_s,1,86400),
+#undef FIELD_VERSION
+#define FIELD_VERSION 1
+    FLAG(reporting.push), FLAG(reporting.pull), SEC(reporting.period_s,1,86400),
     ENUM(reporting.format,2,true), FLAG(transport.usb), FLAG(transport.ble), FLAG(transport.wifi),
     MEASURE(transport.usb_chunk,64,4096,"bytes"), MEASURE(transport.ble_chunk,1,512,"bytes"),
     FUTURE(transport.wifi_port,1,65535), FLAG(beacon_test.enabled),
@@ -116,7 +147,13 @@ static const probe_config_t defaults = {
     .ieee802154 = {.channel = 11, .dwell_ms=100, .ed_us=1024, .frame_types=255, .rssi_floor=127},
     .scheduler = {.command_ms=4000,.ed_grace_ms=100,.ap_slots=128,.ap_ttl_s=600,.fragment_slots=8,.fragment_bytes=1650,.stats_s = 30,.batch=64,.backlog=18,.retries=1,.histogram_db=8,.recovery_ms=100, .scan_s = 60, .slice_ms=1000, .max_wait_ms=3000, .wifi_weight=1, .ble_weight=1, .ieee_weight=1},
     .privacy={.ssid=1,.name=1,.manufacturer=1,.service=1},
-    .storage = {.batch_s = 30, .quota_bytes = PROBE_HISTORY_BYTES, .retention_days = 30},
+    .storage = {.batch_s = 30, .quota_bytes = PROBE_HISTORY_BYTES, .retention_days = 30, .compression=1,
+        .cache_kib=768,.records=512,.batch_kib=64,.high=80,.low=40,.ram_full=2,.internal_kib=24,
+        .reserve_kib=2048,.writes=8,.maintenance=2,.ack_mask=1,.changes=1,.compensate=1,.retry_s=5,.retry_ttl_s=60,.stall_ms=1500,
+        .query_budget=16,.export_chunk=512,.order="1235",.cleanup=1,.rule={
+        "0,1,1,0,0,0,0","2,1,3,5,0,0,0","0,1,1,0,0,0,0","2,1,2,5,0,0,0",
+        "0,1,1,0,0,0,0","0,1,2,0,0,0,0","2,1,8,0,0,0,0","2,1,8,1,0,0,0",
+        "2,1,7,0,0,0,0","2,1,9,0,0,0,0","2,1,9,0,0,0,0","2,1,8,0,0,0,0"}},
     .reporting = {.period_s = 60},
     .transport = {.usb_chunk = 512, .ble_chunk = 20, .wifi_port = 80},
     .beacon_test = {.rf_gate = 1}
@@ -129,7 +166,7 @@ probe_config_t probe_defaults(void)
 
 esp_err_t probe_preset(probe_preset_t preset, probe_config_t *out)
 {
-    if(!out || (unsigned)preset>LOW_DATA) return ESP_ERR_INVALID_ARG;
+    if(!out || (unsigned)preset>STATS_ONLY) return ESP_ERR_INVALID_ARG;
     *out=defaults;
     out->wifi_monitor.enabled=out->wifi_monitor.management=out->wifi_monitor.band24=out->wifi_monitor.band5=1;
     out->ble_monitor.enabled=out->ieee802154.enabled=out->ieee802154.receive_enabled=out->ieee802154.energy=1;
@@ -137,6 +174,25 @@ esp_err_t probe_preset(probe_preset_t preset, probe_config_t *out)
     out->scheduler.slice_ms=250;
     out->scheduler.policy=1;
     strcpy(out->ieee802154.channels,"11,15,20,25");
+    if(preset>=LONG_TERM) {
+        out->storage.enabled=preset!=STORAGE_OFF;
+        if(preset==RAM_ONLY) out->storage.mode=1;
+        if(preset==STATS_ONLY) {
+            out->storage.rule[1][0]=out->storage.rule[3][0]='0';
+            out->storage.stats_s=120;
+            out->storage.age_s=3600;
+            out->storage.rollup_s=900;
+            strcpy(out->storage.order,"12345");
+        }
+        if(preset==DETAIL) {
+            for(unsigned i=0;i<6;i++) strcpy(out->storage.rule[i],"2,1,2,50,0,0,0");
+            out->storage.changes=0;
+        }
+        if(preset==STORAGE_BALANCED) {
+            out->storage.snapshot_s=300;
+            out->storage.rule[5][0]='2';
+        }
+    }
     switch(preset){
     case WIFI_5GHZ: out->wifi_monitor.band24=0; out->scheduler.wifi_weight=4; break;
     case WIFI_DEEP: strcpy(out->wifi_monitor.channels,"6"); out->wifi_monitor.order=2; out->scheduler.wifi_weight=5; break;
@@ -167,6 +223,7 @@ esp_err_t probe_schema_field(size_t index, probe_field_t *out)
     };
     out->apply = f->reserved ? "unavailable" : !strncmp(f->key,"system.",7) ? "boot" :
         !strncmp(f->key,"beacon_test.",12)?"config-only":"stop-drain-replan";
+    if(!strcmp(f->key,"reporting.period_s")) out->apply="config-only";
     if(!strcmp(f->key,"wifi_monitor.dfs"))out->dependency="band5 + country + driver confirmation";
     if(!strcmp(f->key,"wifi_monitor.order"))out->dependency="fixed: exactly one channel";
     if(!strcmp(f->key,"ble_monitor.coded"))out->dependency="extended_scan";
@@ -199,6 +256,7 @@ esp_err_t probe_schema_field(size_t index, probe_field_t *out)
         out->format = "country-ie";
         out->min = out->max;
     }
+    if(!strncmp(f->key,"storage.",8)) history_field(out);
     if (f->width) out->initial.text = value;
     else memcpy(&out->initial.number,value,sizeof(uint32_t));
     return ESP_OK;
@@ -248,7 +306,13 @@ esp_err_t probe_validate(const probe_config_t *c)
         unsigned n=channels(c->wifi_monitor.channels,tmp,true,true,true);
         for(unsigned i=0;i<n;i++) if(!listed_channel(c->wifi_monitor.exclude,tmp[i]) && !region_candidate(c->region.country,tmp[i]))return ESP_ERR_NOT_SUPPORTED;
     }
-    if (!filters_valid(c)) return ESP_ERR_INVALID_ARG;
+    if (!history_valid(&c->storage) || !filters_valid(c)) return ESP_ERR_INVALID_ARG;
+    if(c->storage.enabled && c->wifi_monitor.csi) {
+        history_rule_t rule;
+        if(!history_rule(c->storage.rule[2],&rule)) return ESP_ERR_INVALID_ARG;
+        if(rule.dest && ((rule.detail==2 && !c->wifi_monitor.csi_raw) ||
+                         (rule.detail==1 && !c->wifi_monitor.csi_summary))) return ESP_ERR_INVALID_ARG;
+    }
 #ifndef CONFIG_ESP_WIFI_CSI_ENABLED
     for (size_t i=0;i<COUNT;i++) {
         const field_t *f=fields+i;
@@ -350,7 +414,7 @@ static esp_err_t decode_into(const char *text, probe_config_t *out)
         out->wifi_monitor.csi_raw=1;
 #endif
     }
-    if(out->version>=2 && out->version<=4) out->version=PROBE_SCHEMA;
+    if(out->version>=2 && out->version<=6) out->version=PROBE_SCHEMA;
     esp_err_t err = probe_validate(out);
 
     return err;

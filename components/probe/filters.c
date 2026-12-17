@@ -83,7 +83,8 @@ unsigned wifi_dwell(const probe_config_t *c, unsigned ch)
 {
     const typeof(c->wifi_monitor) *w = &c->wifi_monitor;
     int ms = overrides(c, ch);
-    return ms > 0 ? ms : (ch <= 14 ? w->dwell24_ms : w->dwell5_ms) ?: w->dwell_ms;
+    unsigned band = ch <= 14 ? w->dwell24_ms : w->dwell5_ms;
+    return ms > 0 ? (unsigned)ms : band ? band : w->dwell_ms;
 }
 bool filters_valid(const probe_config_t *c)
 {

@@ -1,3 +1,4 @@
+#include "history.h"
 // Link wrappers are active only during the MANUAL test boot, before a software reset.
 #include "monitor_internal.h"
 #include "probe.h"
@@ -96,9 +97,15 @@ void recovery_tests(probe_config_t *old, probe_config_t *c, unsigned *saves)
             m->interrupted == 1 && m->retries == 2);
     REQUIRE(!monitor_pause() && !held);
     unsigned rev = s.revision;
+    // The failed candidate and the delayed APPLY below must never touch history.
+    c->storage.enabled=1;
+    c->storage.mode=1;
+    c->storage.records=32;
+    c->storage.cache_kib=64;
     prepare_failures = 1;
     REQUIRE(monitor_apply(c) == ESP_FAIL && probe_persistence_status().synchronized);
     REQUIRE(!monitor_status(&s) && s.phase == MON_PAUSED && !s.restore_error && s.revision == rev);
+    REQUIRE(probe_capability(FEATURE_STORAGE)==CAP_OFF);
     delay_prepare = true;
     REQUIRE(monitor_apply(c) == ESP_ERR_TIMEOUT);
     monitor_command_t cmd;
@@ -125,12 +132,16 @@ void recovery_tests(probe_config_t *old, probe_config_t *c, unsigned *saves)
     test_commit_delay=750;
     REQUIRE(probe_save(c)==ESP_ERR_NOT_FINISHED && probe_save_phase()==SAVE_COMMITTED);
     REQUIRE(!monitor_command(0,&cmd) && cmd.state==CMD_EXECUTING);
+    REQUIRE(probe_capability(FEATURE_STORAGE)==CAP_OFF);
     REQUIRE(probe_apply_ticket()==cmd.id && !probe_finish_pending(cmd.id+1,ESP_OK));
     REQUIRE(probe_load()==ESP_ERR_INVALID_STATE && probe_restore()==ESP_ERR_INVALID_STATE);
     REQUIRE(!probe_get(c) && c->scheduler.command_ms==old->scheduler.command_ms);
     vTaskDelay(pdMS_TO_TICKS(800));
     REQUIRE(!monitor_command(cmd.id,&cmd) && !cmd.result && probe_save_phase()==SAVE_EFFECTIVE);
     REQUIRE(!probe_get(c) && c->scheduler.command_ms==500 && probe_persistence_status().synchronized);
+    REQUIRE(probe_capability(FEATURE_STORAGE)==CAP_ON);
+    monitor_subscription_t other[2];
+    REQUIRE(!monitor_subscribe(other)&&!monitor_subscribe(other+1));
     REQUIRE(!probe_finish_pending(cmd.id,ESP_FAIL));
     nvs_handle_t ns;
     REQUIRE(!nvs_open("probe_test",NVS_READONLY,&ns));
@@ -159,6 +170,19 @@ void recovery_tests(probe_config_t *old, probe_config_t *c, unsigned *saves)
     n=sizeof(after);
     REQUIRE(!nvs_get_str(ns,"snapshot",after,&n) && !strcmp(key,after));
     REQUIRE(!probe_load() && !probe_get(c) && c->scheduler.command_ms==500);
+    REQUIRE(!monitor_unsubscribe(other[0])&&!monitor_unsubscribe(other[1]));
+    history_status_t *hs=heap_caps_malloc(sizeof(*hs),MALLOC_CAP_SPIRAM);
+    REQUIRE(hs&&!history_status(hs)&&hs->enabled&&hs->records&&!hs->pending);
+    history_filter_t filter={.cache=true};
+    history_cursor_t cursor={0};
+    history_record_t *row=heap_caps_malloc(sizeof(*row),MALLOC_CAP_SPIRAM);
+    history_range_t gap;
+    REQUIRE(row&&history_next(&filter,&cursor,row,&gap)==H_RECORD&&!row->persistent);
+    c->privacy.address=2;
+    REQUIRE(!probe_save(c)&&history_next(&filter,&cursor,row,&gap)==H_STALE);
+    REQUIRE(!history_status(hs)&&hs->purged&&!hs->pending);
+    free(row);free(hs);
+    ESP_LOGI("pr3","PASS staged RAM, rollback, both external readers, delayed APPLY, privacy purge");
     free(blob);
     nvs_close(ns);
     REQUIRE(!probe_save(old));

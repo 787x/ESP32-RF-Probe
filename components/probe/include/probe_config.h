@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "esp_err.h"
 
-#define PROBE_SCHEMA 5
+#define PROBE_SCHEMA 7
 typedef enum { SAVE_IDLE, SAVE_VALIDATED, SAVE_WRITING, SAVE_APPLYING, SAVE_COMMITTED,
                SAVE_EFFECTIVE, SAVE_FAILED, SAVE_ROLLBACK, SAVE_DIVERGED } probe_save_phase_t;
 probe_save_phase_t probe_save_phase(void);
@@ -19,6 +19,15 @@ typedef struct {
     char ssid[33], country_ie[4];
 } probe_profile_t;
 
+#define STORAGE_TYPES 12
+typedef struct {
+    uint32_t enabled, mode, batch_s, quota_bytes, retention_days, overflow, compression;
+    uint32_t cache_kib, records, batch_kib, high, low, ram_full, internal_kib, reserve_kib,
+        writes, maintenance, free_kib, stats_s, protocols, bands, channel, snapshot_s,
+        ack_mask, warn_kib, limit_kib, age_s, rollup_s, cleanup, changes, compensate, retry_s, retry_ttl_s, stall_ms,
+        soft_mask, query_budget, export_chunk;
+    char order[6], rule[STORAGE_TYPES][35];
+} storage_config_t;
 typedef struct {
     uint32_t version;
     struct {
@@ -55,9 +64,7 @@ typedef struct {
     struct {
         uint32_t address, ssid, name, manufacturer, service;
     } privacy;
-    struct {
-        uint32_t enabled, mode, batch_s, quota_bytes, retention_days, overflow, compression;
-    } storage;
+    storage_config_t storage;
     struct {
         uint32_t push, pull, period_s, format;
     } reporting;
@@ -108,7 +115,7 @@ probe_config_state_t probe_config_state(void);
 // Returns state and its original load error from the same snapshot.
 probe_config_state_t probe_config_status(esp_err_t *error);
 
-typedef enum { BALANCED, WIFI_5GHZ, WIFI_DEEP, BLE_FOCUS, IEEE_FOCUS, LOW_DATA } probe_preset_t;
+typedef enum { BALANCED, WIFI_5GHZ, WIFI_DEEP, BLE_FOCUS, IEEE_FOCUS, LOW_DATA, LONG_TERM, STORAGE_BALANCED, DETAIL, RAM_ONLY, STORAGE_OFF, STATS_ONLY } probe_preset_t;
 esp_err_t probe_preset(probe_preset_t preset, probe_config_t *out);
 probe_config_t probe_defaults(void);
 esp_err_t probe_validate(const probe_config_t *cfg);

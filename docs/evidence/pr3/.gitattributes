@@ -1,0 +1,3 @@
+*.log binary
+*.txt -text
+SHA256SUMS -text

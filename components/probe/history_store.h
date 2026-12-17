@@ -1,0 +1,53 @@
+#pragma once
+#include "history_codec.h"
+#include "history_policy.h"
+#define PAGE 4096u
+#define CONTROL 16u
+#define PAGES (PROBE_HISTORY_BYTES / PAGE)
+#define SLOTS 32
+#define LOCKS 8
+_Static_assert(PAGES *SLOTS <= UINT16_MAX, "slot hint width");
+#define RECENT 8192
+typedef struct {
+    uint64_t ids[SLOTS], boot;
+    int64_t first_us, last_us;
+    uint16_t offset[SLOTS], size[SLOTS], used, live;
+    uint8_t count, type, channel, protocol;
+    bool sealed, rolled, mixed, incompatible;
+} h_page_t;
+typedef struct {
+    bool (*read)(unsigned, void *, unsigned);
+    bool (*write)(unsigned, const void *, unsigned);
+    bool (*erase)(unsigned);
+} h_io_t;
+typedef struct {
+    history_status_t status;
+    storage_config_t config;
+    history_rule_t rules[STORAGE_TYPES];
+    history_range_t locks[LOCKS];
+    uint64_t serial, boot, checkpoint;
+    int64_t now;
+    uint32_t plan, marker;
+    unsigned retire, slot, head, free_pages, maintenance;
+    // One-based physical slot hints, always validated against the authoritative index.
+    uint16_t recent[RECENT], occupied[PAGES], used_pages;
+    bool initial_torn, allocated[PAGES];
+    h_page_t pages[PAGES];
+    h_io_t io;
+    history_codec_t codec;
+    uint8_t buf[PAGE];
+    history_record_t work, aggregate, next;
+} h_store_t;
+bool h_cursor(const history_filter_t *f, history_cursor_t *cur);
+bool h_mount(h_store_t *s, h_io_t io, uint64_t generation);
+bool h_format(h_store_t *s, uint64_t generation);
+void h_configure(h_store_t *s, const storage_config_t *c);
+bool h_append(h_store_t *s, history_record_t *r);
+bool h_ack(h_store_t *s, unsigned client, uint64_t through);
+bool h_protect(h_store_t *s, history_range_t range, bool enable);
+bool h_victim(h_store_t *s, unsigned t, history_victim_t *out);
+bool h_maintain(h_store_t *s);
+bool h_erase_record(h_store_t *s, uint64_t id);
+void h_space(h_store_t *s);
+history_result_t h_next(h_store_t *s, const history_filter_t *f, history_cursor_t *c,
+                        history_record_t *r, history_range_t *gap);

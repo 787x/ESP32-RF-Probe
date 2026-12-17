@@ -1,3 +1,4 @@
+#include "history_internal.h"
 #include "probe.h"
 #include "esp_app_desc.h"
 #include "esp_flash.h"
@@ -62,7 +63,10 @@ probe_cap_t probe_capability(probe_feature_t feature)
         (esp_log_level_get(PROBE_TAG) < ESP_LOG_INFO ? CAP_OFF : CAP_ON);
     case FEATURE_PSRAM: return psram_cap;
     case FEATURE_BEACON: return boot.chip.features & CHIP_FEATURE_WIFI_BGN ? CAP_NO_BUILD : CAP_NO_HW;
-    case FEATURE_ACTIVE_AP:case FEATURE_PASSIVE_AP:case FEATURE_STORAGE: case FEATURE_TRANSPORT: return CAP_NO_BUILD;
+    case FEATURE_ACTIVE_AP:case FEATURE_PASSIVE_AP:case FEATURE_TRANSPORT: return CAP_NO_BUILD;
+    case FEATURE_RAW_FRAMES: return CAP_NO_BUILD;
+    case FEATURE_HISTORY_READ: case FEATURE_HISTORY_SYNC: case FEATURE_HISTORY_EXPORT:
+    case FEATURE_STORAGE: return history_capability(feature);
     case FEATURE_DFS:case FEATURE_PROMISCUOUS:case FEATURE_MANAGEMENT:case FEATURE_CONTROL:case FEATURE_DATA:case FEATURE_AIRTIME:case FEATURE_BLE_ACTIVE:case FEATURE_BLE_PASSIVE:
     case FEATURE_WIFI_5: case FEATURE_WIFI: case FEATURE_BLE: case FEATURE_154:
     case FEATURE_CSI: case FEATURE_ED: case FEATURE_EXT_SCAN: case FEATURE_SCHEDULER: {
@@ -175,6 +179,7 @@ esp_err_t probe_start(void)
         }
     }
     boot.state = err ? DEGRADED : probe_select(boot.mode);
+    history_start(boot.mode_valid ? &cfg : NULL);
     if (!err && boot.mode==MANUAL) err=monitor_init();
     if (!err && boot.mode==MONITOR_AUTO) err=monitor_start(MON_ALL);
     if (err) boot.state=DEGRADED;
@@ -191,6 +196,7 @@ esp_err_t probe_info(probe_info_t *out)
     if (boot.state == INITIALIZING) return ESP_ERR_INVALID_STATE;
     *out = boot;
     monitor_status(&out->monitor);
+    out->running.recording=history_capability(FEATURE_STORAGE)==CAP_ON;
     out->running.scanning=out->monitor.phase==MON_ACTIVE;
     out->running.wifi=out->running.scanning && out->monitor.owner==RF_WIFI;
     out->running.ble=out->running.scanning && out->monitor.owner==RF_BLE;
