@@ -5,20 +5,26 @@
 #include <sys/time.h>
 
 void live_reset(void);
-static uint32_t pending;
+#ifdef PROBE_MANAGEMENT_TEST
+atomic_uint fail_plan;
+#endif
+static atomic_uint pending;
 static bool applying;
 
 void bump_revision(void) {
-    if (!++revision) ++revision;
+    if (!++revision)
+        ++revision;
 }
 uint32_t pending_command(void) { return pending; }
 esp_err_t finish_command(esp_err_t err, bool apply, uint32_t *out_ticket) {
     if (err != ESP_ERR_NOT_FINISHED)
         return err;
     pending = apply ? probe_apply_ticket() : management_ticket();
-    if (!pending) return ESP_ERR_INVALID_STATE;
+    if (!pending)
+        return ESP_ERR_INVALID_STATE;
     applying = apply;
-    if (out_ticket) *out_ticket = pending;
+    if (out_ticket)
+        *out_ticket = pending;
     return err;
 }
 
@@ -40,7 +46,8 @@ static esp_err_t adopt(esp_err_t result) {
         link_purge();
         return result ?: ESP_ERR_INVALID_STATE;
     }
-    if (result) return result;
+    if (result)
+        return result;
     probe_config_t *cur = EXT(sizeof(*cur));
     esp_err_t e = cur ? probe_get(cur) : ESP_ERR_NO_MEM;
     if (!e) {
@@ -48,7 +55,8 @@ static esp_err_t adopt(esp_err_t result) {
             live_reset();
             link_purge();
         }
-        if (memcmp(&cur->job, &effective->job, sizeof cur->job)) jobs_changed();
+        if (memcmp(&cur->job, &effective->job, sizeof cur->job))
+            jobs_changed();
         *effective = *cur;
         bump_revision();
     }
@@ -59,15 +67,18 @@ static esp_err_t adopt(esp_err_t result) {
 
 esp_err_t command_tick(void) {
     monitor_command_t c = {0};
-    if (!pending) return ESP_OK;
+    if (!pending)
+        return ESP_OK;
     esp_err_t e = monitor_command(pending, &c);
     if (!e && c.state != CMD_FINISHED && c.state != CMD_CANCELLED)
         return ESP_ERR_NOT_FINISHED;
     pending = 0;
-    if (!e) e = c.result;
-    if (applying) return adopt(e);
+    if (!e)
+        e = c.result;
+    if (applying)
+        return adopt(e);
     jobs_complete(e, c.finished_us / 1000);
-    return e;
+    return jobs_result(e);
 }
 
 static esp_err_t status(cJSON *o) {
@@ -307,12 +318,15 @@ bool rpc_is_io_cmd(const char *cmd) {
 static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
     bool read = IS("status") || IS("cap") || IS("task") || IS("schema") || IS("key") ||
                 IS("config") || IS("jobs.list") || IS("targets.list") || IS("preset");
-    bool repair = IS("reload") || IS("defaults") || IS("import") || IS("patch") ||
-                  IS("validate") || IS("validateImport");
+    bool repair = IS("reload") || IS("defaults") || IS("import") || IS("patch") || IS("validate") ||
+                  IS("validateImport");
     bool emergency = IS("cancel") || IS("stop") || IS("ota.cancel");
-    if (rpc_is_io_cmd(cmd) != io_owner()) return ESP_ERR_INVALID_STATE;
-    if (io_survey() && IS("stop")) return ESP_ERR_INVALID_STATE;
-    if (!read && !IS("cancel") && pending_command()) return ESP_ERR_INVALID_STATE;
+    if (rpc_is_io_cmd(cmd) != io_owner())
+        return ESP_ERR_INVALID_STATE;
+    if (io_survey() && IS("stop"))
+        return ESP_ERR_INVALID_STATE;
+    if (!read && !IS("cancel") && pending_command())
+        return ESP_ERR_INVALID_STATE;
     if (!read && io_busy() && !io_owner() && !emergency && !IS("history") && !IS("live"))
         return ESP_ERR_INVALID_STATE;
     if (!read && !emergency && !config_operational() && !(usb && repair) && !IS("reboot"))
@@ -321,8 +335,22 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
         !IS("ota.end") && !IS("history") && !(IS("reboot") && upgrade_selected()))
         return ESP_ERR_INVALID_STATE;
     if ((IS("jobs.set") || IS("jobs.delete") || IS("targets.set") || IS("targets.delete")) &&
-        number(p, "rev", 0) != revision) return ESP_ERR_INVALID_VERSION;
-    if (IS("tls.install") && usb) return identity_install(p,o);
+        (!ITEM(p, "rev") || number(p, "rev", 0) != revision))
+        return ESP_ERR_INVALID_VERSION;
+#ifdef PROBE_MANAGEMENT_TEST
+    if (usb && IS("test.inject")) {
+        extern atomic_uint test_commit_delay, fail_command;
+        uint32_t delay = number(p, "delay", 0);
+        if (delay > 5000)
+            return ESP_ERR_INVALID_ARG;
+        test_commit_delay = delay;
+        fail_command = number(p, "command", 0);
+        fail_plan = number(p, "plan", 0);
+        return ESP_OK;
+    }
+#endif
+    if (IS("tls.install") && usb)
+        return identity_install(p, o);
     if (IS("key.rotate") && usb) {
         if (ota_mutating_blocked())
             return ESP_ERR_INVALID_STATE;

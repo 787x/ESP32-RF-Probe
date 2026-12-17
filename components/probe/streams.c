@@ -152,11 +152,15 @@ static bool render(cJSON *r, const monitor_event_t *e, bool include_csi_iq) {
             size_t b64_cap = ((e->csi.size + 2) / 3) * 4 + 4;
             char *b64 = EXT(b64_cap);
             size_t out_n = 0;
-            if (b64) {
-                if (!mbedtls_base64_encode((unsigned char *)b64, b64_cap, &out_n,
-                                           (const unsigned char *)e->csi.iq, e->csi.size))
-                    STR(r, "iq", b64);
+            if (!b64)
+                return false;
+            {
+                bool ok = !mbedtls_base64_encode((unsigned char *)b64, b64_cap, &out_n,
+                                                 (const unsigned char *)e->csi.iq, e->csi.size) &&
+                          STR(r, "iq", b64);
                 free(b64);
+                if (!ok)
+                    return false;
             }
         }
         break;
@@ -213,7 +217,10 @@ esp_err_t table_read(cJSON *p, cJSON *o) {
             free(e);
             return ESP_ERR_NO_MEM;
         }
-        render(r, e, false);
+        if (!render(r, e, false)) {
+            free(e);
+            return ESP_ERR_NO_MEM;
+        }
         n++;
     }
     free(e);
@@ -255,10 +262,12 @@ esp_err_t live_read(cJSON *p, cJSON *out) {
     uint64_t cur_head = priority ? stats_head : head;
     uint64_t cur_floor = priority ? stats_floor : floor_id;
 
-    uint32_t token=(stream_gen & 0x7fffffffU) ?: 1;
-    if (priority) token|=0x80000000U;
-    NUM(out,"priority",priority);
-    if (ITEM(p,"after") && !ITEM(p,"streamGen")) return ESP_ERR_INVALID_ARG;
+    uint32_t token = (stream_gen & 0x7fffffffU) ?: 1;
+    if (priority)
+        token |= 0x80000000U;
+    NUM(out, "priority", priority);
+    if (ITEM(p, "after") && !ITEM(p, "streamGen"))
+        return ESP_ERR_INVALID_ARG;
     uint32_t req_gen = 0;
     if (ITEM(p, "streamGen")) {
         if (!opt_u32(p, "streamGen", 0, 1, UINT32_MAX, &req_gen))
@@ -304,7 +313,8 @@ esp_err_t live_read(cJSON *p, cJSON *out) {
             cJSON_Delete(r);
             return ESP_ERR_NO_MEM;
         }
-        render(r, e, include_iq);
+        if (!render(r, e, include_iq))
+            return ESP_ERR_NO_MEM;
         i++;
     }
     BIG(out, "after", pos);
@@ -377,18 +387,23 @@ static bool filter_has_constraints(const history_filter_t *f) {
 }
 
 esp_err_t history_rpc(const char *cmd, cJSON *p, cJSON *out) {
-    const char *allowed=IS("protect") || IS("unprotect") ? " cmd generation from to " :
-        IS("ack") ? " cmd generation client through confirm " :
-        IS("format") ? " cmd confirm " : IS("flush") ? " cmd " :
-        IS("clear") || IS("preview") ?
-        " cmd generation from to boot since until types session revision protocol band channel cache reverse utc confirm " : NULL;
+    const char *allowed = IS("protect") || IS("unprotect") ? " cmd generation from to "
+                          : IS("ack")    ? " cmd generation client through confirm "
+                          : IS("format") ? " cmd confirm "
+                          : IS("flush")  ? " cmd "
+                          : IS("clear") || IS("preview")
+                              ? " cmd generation from to boot since until types session revision "
+                                "protocol band channel cache reverse utc confirm "
+                              : NULL;
     if (allowed) {
         cJSON *v;
-        cJSON_ArrayForEach(v,p) {
+        cJSON_ArrayForEach(v, p) {
             char word[32];
-            if (!v->string[0] || strlen(v->string)>28 || strchr(v->string,' ')) return ESP_ERR_INVALID_ARG;
-            snprintf(word,sizeof word," %s ",v->string);
-            if (!strstr(allowed,word)) return ESP_ERR_INVALID_ARG;
+            if (!v->string[0] || strlen(v->string) > 28 || strchr(v->string, ' '))
+                return ESP_ERR_INVALID_ARG;
+            snprintf(word, sizeof word, " %s ", v->string);
+            if (!strstr(allowed, word))
+                return ESP_ERR_INVALID_ARG;
         }
     }
     if (IS("flush"))
@@ -407,9 +422,8 @@ esp_err_t history_rpc(const char *cmd, cJSON *p, cJSON *out) {
     uint64_t generation = 0, after = 0;
     if (!opt_u64(p, "generation", 0, &generation) || !opt_u64(p, "after", 0, &after))
         return ESP_ERR_INVALID_ARG;
-    if (h.index_state != H_INDEX_COMPLETE &&
-        !(IS("history") && h.index_state == H_INDEX_PARTIAL && f.from && f.from == f.to &&
-          !f.cache))
+    if (h.index_state != H_INDEX_COMPLETE && !(IS("history") && h.index_state == H_INDEX_PARTIAL &&
+                                               f.from && f.from == f.to && !f.cache))
         return ESP_ERR_INVALID_STATE;
     if (IS("ack")) {
         uint64_t through = 0;

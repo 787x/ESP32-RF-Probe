@@ -360,7 +360,7 @@ esp_err_t net_test(cJSON *p, cJSON *out) {
 esp_err_t survey_scan(cJSON *p, cJSON *out) {
     monitor_status_t m = {0};
     monitor_status(&m);
-    if (updating || m.phase != MON_IDLE || startup->net.policy == 4)
+    if (updating || connect_deadline || m.phase != MON_IDLE || startup->net.policy == 4)
         return ESP_ERR_INVALID_STATE;
     bool active = false, hidden = false;
     uint32_t channel = 0, band = 0, dwell = effective->net.scan_ms;

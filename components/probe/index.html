@@ -1906,7 +1906,7 @@
           section(
             "多目标上报管理（最多 " + (caps.maxTargets || 4) + " 个）",
             table(
-              ["ID", "名称", "启用", "地址", "来源", "客户端", "已发/已确认", "操作"],
+              ["ID", "名称", "启用", "地址", "来源", "客户端", "已发 / 接收端持久化 / 设备 ACK", "操作"],
               targetList.map((t) => [
                 t.id,
                 t.name,
@@ -1925,6 +1925,13 @@
               '<label>来源<select id="tSrc"><option value="0">状态</option><option value="1">摘要</option><option value="2">历史增量</option></select></label>' +
               '<label>归档槽(0-3)<input id="tCli" type="number" min="0" max="3" value="1"></label>' +
               '<label>周期(秒)<input id="tPer" type="number" value="60"></label>' +
+              '<label>定时上报<input id="tEnabled" type="checkbox"></label>' +
+              '<label>历史确认<select id="tAck"><option value="0">尽力发送，不归档</option><option value="1">可靠归档（HTTPS 或 MQTTS）</option></select></label>' +
+              '<label>历史格式<select id="tFmt"><option value="2">JSONL</option><option value="0">Binary</option><option value="1">CBOR</option><option value="3">CSV</option></select></label>' +
+              '<label>MQTT 主题<input id="tTopic" value="probe/status"></label><label>归档确认主题<input id="tReply"></label>' +
+              '<label>超时 (500–30000 ms)<input id="tTimeout" type="number" value="5000"></label>' +
+              '<label>批量 (1–32)<input id="tBatch" type="number" value="4"></label>' +
+              '<label>失败重试 (秒)<input id="tRetry" type="number" value="30"></label>' +
               '<label>认证令牌(可选)<input id="tTok" type="password" placeholder="留空保留原令牌"></label></div>' +
               buttonRow("saveTarget", "保存上报目标", "reloadTargets", "刷新目标列表"),
           ) +
@@ -2413,7 +2420,11 @@
           let tp = {
             id: +$("tId").value,
             name: $("tName").value,
-            enabled: true,
+            enabled: $("tEnabled").checked,
+            format: +$("tFmt").value, ackMode: +$("tAck").value,
+            topic: $("tTopic").value, ackTopic: $("tReply").value,
+            timeoutMs: +$("tTimeout").value, batch: +$("tBatch").value,
+            retryS: +$("tRetry").value,
             url: $("tUrl").value,
             source: +$("tSrc").value,
             client: +$("tCli").value,

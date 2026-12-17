@@ -103,7 +103,7 @@ static inline bool opt_u64(cJSON *o, const char *k, uint64_t def, uint64_t *out)
 extern probe_config_t *effective, *startup;
 extern char access_key[33];
 extern atomic_bool online, management_ready, advertising, connected;
-extern atomic_bool ota_cancel_req;
+
 extern atomic_bool updating;
 extern bool credential_ready, degraded_config;
 extern int64_t restart_at;
@@ -145,12 +145,13 @@ esp_err_t shared_wifi_start(void);
 bool shared_wifi_is_started(void);
 void identity_init(void);
 void identity_info(cJSON *o);
-esp_err_t identity_get(const uint8_t **cert,const uint8_t **key);
-esp_err_t identity_install(cJSON *p,cJSON *o);
+esp_err_t identity_get(const uint8_t **cert, const uint8_t **key);
+esp_err_t identity_install(cJSON *p, cJSON *o);
 void monitor_bind_control(void);
 uint32_t management_ticket(void);
 uint32_t pending_command(void);
 esp_err_t command_tick(void);
+esp_err_t jobs_result(esp_err_t fallback);
 void jobs_complete(esp_err_t result, int64_t finished);
 void bump_revision(void);
 void report_prepare(void);

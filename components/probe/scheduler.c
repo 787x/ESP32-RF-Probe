@@ -46,8 +46,11 @@ static bool busy(void)
 {
     return current()->state >= CMD_PENDING && current()->state <= CMD_CANCEL_REQUESTED;
 }
-#ifdef PROBE_TEST
+#if defined(PROBE_TEST) || defined(PROBE_MANAGEMENT_TEST)
 atomic_uint test_commit_delay;
+#endif
+#ifdef PROBE_MANAGEMENT_TEST
+atomic_uint fail_command;
 #endif
 static bool accept(void)
 {
@@ -55,7 +58,7 @@ static bool accept(void)
     bool ok = current()->state != CMD_CANCEL_REQUESTED;
     committing = ok;
     xSemaphoreGive(view);
-#ifdef PROBE_TEST
+#if defined(PROBE_TEST) || defined(PROBE_MANAGEMENT_TEST)
     unsigned delay=atomic_exchange(&test_commit_delay,0);
     if(delay) vTaskDelay(pdMS_TO_TICKS(delay));
 #endif
@@ -442,7 +445,12 @@ static void scheduler(void *arg)
             bool cancelled = current()->state == CMD_CANCEL_REQUESTED;
             if (!cancelled) current()->state = CMD_EXECUTING;
             xSemaphoreGive(view);
-            esp_err_t result = cancelled ? ESP_ERR_TIMEOUT : change(op);
+            esp_err_t result;
+#ifdef PROBE_MANAGEMENT_TEST
+            if (atomic_exchange(&fail_command,0)) result=ESP_FAIL;
+            else
+#endif
+            result = cancelled ? ESP_ERR_TIMEOUT : change(op);
             xSemaphoreTake(view, portMAX_DELAY);
             if (!result && (op == START || op == APPLY))
                 atomic_store(&wait_ms, request.config.scheduler.command_ms);

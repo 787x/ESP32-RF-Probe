@@ -206,7 +206,9 @@ esp_err_t shared_wifi_resume(void)
 {
     if(!wifi_init||wifi_started)return ESP_OK;
     TRY(esp_wifi_set_mode(WIFI_MODE_NULL));
-    return shared_wifi_start();
+    TRY(shared_wifi_start());
+    // AP windows force 2.4 GHz. Restore dual-band operation before hopping.
+    return esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO);
 }
 static esp_err_t prepare_wifi(const probe_config_t *c, uint8_t *out, unsigned *count)
 {

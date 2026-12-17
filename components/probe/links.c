@@ -45,10 +45,11 @@ bool memory_available(unsigned extra) {
     size_t free_int = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     size_t largest_int = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     size_t free_ext = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-    size_t min_largest = extra > 8192 ? extra : 8192;
+    // Total headroom is not a single allocation. The largest radio task
+    // stack is 8192 bytes. Keep separate margin for its TCB and allocator.
+    size_t min_largest = extra >= 18000 ? 9216 : 8192;
     return free_int > (size_t)startup->limits.internal_kib * 1024 + extra &&
-           largest_int >= min_largest &&
-           free_ext > (size_t)startup->limits.external_kib * 1024;
+           largest_int >= min_largest && free_ext > (size_t)startup->limits.external_kib * 1024;
 }
 
 // One outstanding lease, including queue transit and completion delivery.
@@ -62,11 +63,13 @@ bool io_owner(void) { return xTaskGetCurrentTaskHandle() == io_handle; }
 bool io_survey(void) { return surveying; }
 static bool enqueue(io_item_t item) {
     if (io_busy() || pending_command() || !config_operational() || ota_mutating_blocked() ||
-        restart_at || !io_queue) return false;
+        restart_at || !io_queue)
+        return false;
     surveying = item.slot && !strcmp(item.slot->cmd, "survey");
     report_prepare();
     io_running = true;
-    if (xQueueSend(io_queue, &item, 0)) return true;
+    if (xQueueSend(io_queue, &item, 0))
+        return true;
     io_running = surveying = false;
     return false;
 }
@@ -133,9 +136,24 @@ static esp_err_t credential(void) {
     return e ? e : strlen(access_key) == 32 ? ESP_OK : ESP_ERR_INVALID_SIZE;
 }
 
-// Parse top-level "cmd" string from JSON body without heap allocation.
+// Parse top-level command for admission and worker selection.
 static bool extract_json_cmd(const char *body, char *out, size_t out_sz) {
     out[0] = 0;
+    // Bound nesting before entering cJSON on small transport stacks.
+    int depth = 0;
+    bool quoted = false;
+    for (const char *s = body; *s; s++) {
+        if (*s == '\\' && s[1]) {
+            s++;
+            continue;
+        }
+        if (*s == '"')
+            quoted = !quoted;
+        if (!quoted && (*s == '{' || *s == '[') && ++depth > 4)
+            return false;
+        if (!quoted && (*s == '}' || *s == ']') && --depth < 0)
+            return false;
+    }
     cJSON *p = cJSON_ParseWithOpts(body, NULL, true);
     if (!cJSON_IsObject(p)) {
         cJSON_Delete(p);
@@ -310,12 +328,14 @@ static void publish(slot_t *s) {
 static void io_worker(void *arg) {
     io_item_t item;
     for (;;) {
-        if (!xQueueReceive(io_queue, &item, portMAX_DELAY)) continue;
+        if (!xQueueReceive(io_queue, &item, portMAX_DELAY))
+            continue;
         if (item.kind == IO_SLOT)
             rpc_run(item.slot->request, item.slot->reply, item.slot->usb);
         else
             io_result = config_operational() && !ota_mutating_blocked()
-                        ? report_execute(item.target_index, NULL) : ESP_ERR_INVALID_STATE;
+                            ? report_execute(item.target_index, NULL)
+                            : ESP_ERR_INVALID_STATE;
         completed = item;
         io_done = true;
     }
@@ -330,7 +350,7 @@ static void executor(void *arg) {
     monitor_bind_control();
     identity_init();
     jobs_boot();
-    slot_t *s, *waiting = NULL;
+    slot_t *s, *waiting = NULL, *delivery = NULL;
     for (;;) {
         heartbeat = NOW;
         if (io_done) {
@@ -338,14 +358,16 @@ static void executor(void *arg) {
             report_complete();
             surveying = false;
             io_running = false;
-            if (completed.slot) publish(completed.slot);
+            if (completed.slot)
+                publish(completed.slot);
             else {
                 job_delivery_done(io_result);
-                if (waiting && !pending_command()) {
-                    snprintf(waiting->reply,sizeof waiting->reply,
-                       "{\"error\":%d,\"message\":\"%s\",\"rev\":%u}",io_result,esp_err_to_name(io_result),revision);
-                    publish(waiting);
-                    waiting=NULL;
+                if (delivery) {
+                    snprintf(delivery->reply, sizeof delivery->reply,
+                             "{\"error\":%d,\"message\":\"%s\",\"rev\":%u}", io_result,
+                             esp_err_to_name(io_result), revision);
+                    publish(delivery);
+                    delivery = NULL;
                 }
             }
         }
@@ -353,13 +375,15 @@ static void executor(void *arg) {
         if (ticket) {
             esp_err_t e = command_tick();
             if (!pending_command() && waiting) {
-                if (!e && !strcmp(waiting->cmd,"reboot")) {
+                if (!e && !strcmp(waiting->cmd, "reboot")) {
                     e = history_flush();
-                    if (!e) restart_at = NOW + 2500;
+                    if (!e)
+                        restart_at = NOW + 2500;
                 }
                 snprintf(waiting->reply, sizeof waiting->reply,
-                    "{\"ticket\":%lu,\"error\":%d,\"message\":\"%s\",\"rev\":%u,\"phase\":%u}",
-                    (unsigned long)ticket,e,esp_err_to_name(e),revision,probe_save_phase());
+                         "{\"ticket\":%lu,\"error\":%d,\"message\":\"%s\",\"rev\":%u,\"phase\":%u}",
+                         (unsigned long)ticket, e, esp_err_to_name(e), revision,
+                         probe_save_phase());
                 publish(waiting);
                 waiting = NULL;
             }
@@ -370,15 +394,16 @@ static void executor(void *arg) {
             s->state = RUNNING;
             xSemaphoreGive(mutex);
             if (rpc_is_io_cmd(s->cmd)) {
-                if (!enqueue((io_item_t){.kind=IO_SLOT,.slot=s}))
+                if (!enqueue((io_item_t){.kind = IO_SLOT, .slot = s}))
                     strcpy(s->reply, "{\"error\":259,\"message\":\"ESP_ERR_INVALID_STATE\"}");
-                else goto tick;
+                else
+                    goto tick;
             } else {
-                bool leased=io_busy();
+                bool leased = io_busy();
                 ticket = pending_command();
                 rpc_run(s->request, s->reply, s->usb);
                 if (!leased && io_busy()) {
-                    waiting=s;
+                    delivery = s;
                     goto tick;
                 }
                 if (!ticket && pending_command()) {
@@ -389,15 +414,20 @@ static void executor(void *arg) {
             publish(s);
         }
     tick:
-        if (restart_at && NOW >= restart_at) esp_restart();
+        if (restart_at && NOW >= restart_at)
+            esp_restart();
         ota_tick();
-        if (!pending_command() && !io_busy() && config_operational() && !ota_mutating_blocked()) {
+        if (!pending_command() && !io_busy() && !restart_at && config_operational() &&
+            !ota_mutating_blocked()) {
             network_tick();
             jobs_tick();
-            if (!pending_command() && !io_busy()) report_tick();
+            if (!pending_command() && !io_busy())
+                report_tick();
         }
-        if (!pending_command() && config_operational()) live_tick();
-        if (!surveying) gatt_tick();
+        if (!pending_command() && config_operational())
+            live_tick();
+        if (!surveying)
+            gatt_tick();
     }
 }
 
@@ -446,8 +476,8 @@ static void serial_task(void *arg) {
                             usb_tx_errors++;
                             break;
                         }
-                        int w = usb_serial_jtag_write_bytes(serial_out + pos, chunk,
-                                                            pdMS_TO_TICKS(50));
+                        int w =
+                            usb_serial_jtag_write_bytes(serial_out + pos, chunk, pdMS_TO_TICKS(50));
                         if (w != (int)chunk) {
                             usb_tx_errors++;
                             break;
@@ -557,9 +587,9 @@ esp_err_t web_enable(bool enable) {
         sc.httpd.max_open_sockets = startup->limits.clients > 3 ? 3 : startup->limits.clients;
         sc.httpd.lru_purge_enable = true;
         sc.httpd.recv_wait_timeout = sc.httpd.send_wait_timeout = startup->limits.idle_s;
-        CHECK_RPC(identity_get(&sc.servercert,&sc.prvtkey_pem));
-        sc.servercert_len=strlen((const char *)sc.servercert)+1;
-        sc.prvtkey_len=strlen((const char *)sc.prvtkey_pem)+1;
+        CHECK_RPC(identity_get(&sc.servercert, &sc.prvtkey_pem));
+        sc.servercert_len = strlen((const char *)sc.servercert) + 1;
+        sc.prvtkey_len = strlen((const char *)sc.prvtkey_pem) + 1;
         CHECK_RPC(httpd_ssl_start(&server, &sc));
         server_https = true;
 #else

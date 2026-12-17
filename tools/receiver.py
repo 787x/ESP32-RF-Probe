@@ -5,6 +5,8 @@ import hmac
 import json
 import sqlite3
 import ssl
+import re
+import struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import DatagramRequestHandler, UDPServer
 from threading import Lock, Thread
@@ -18,78 +20,66 @@ def _init_db(db):
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA synchronous=FULL")
     db.execute("CREATE TABLE IF NOT EXISTS archive (k TEXT PRIMARY KEY, data BLOB)")
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS records ("
-        "device TEXT NOT NULL, generation TEXT NOT NULL, rec_id INTEGER NOT NULL, "
-        "data BLOB NOT NULL, PRIMARY KEY (device, generation, rec_id))"
-    )
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS progress ("
-        "device TEXT NOT NULL, generation TEXT NOT NULL, client INTEGER NOT NULL, "
-        "durable_through INTEGER NOT NULL, PRIMARY KEY (device, generation, client))"
-    )
+    # Never promote legacy display-name rows to authenticated device identities.
+    db.execute("CREATE TABLE IF NOT EXISTS records_v2 (device TEXT, generation TEXT, "
+               "client INTEGER, rec_id TEXT, data BLOB NOT NULL, PRIMARY KEY(device,generation,client,rec_id))")
+    db.execute("CREATE TABLE IF NOT EXISTS progress_v2 (device TEXT, generation TEXT, "
+               "client INTEGER, durable_through TEXT, PRIMARY KEY(device,generation,client))")
 
 
 def _advance_contiguous_prefix(db, device, generation, client):
-    row = db.execute(
-        "SELECT durable_through FROM progress WHERE device=? AND generation=? AND client=?",
-        (device, generation, client),
-    ).fetchone()
+    identity = (device, generation, client)
+    row = db.execute("SELECT durable_through FROM progress_v2 WHERE device=? AND generation=? "
+                     "AND client=?", identity).fetchone()
     cur = int(row[0]) if row else 0
-    while True:
-        nxt = db.execute(
-            "SELECT 1 FROM records WHERE device=? AND generation=? AND rec_id=?",
-            (device, generation, cur + 1),
-        ).fetchone()
-        if not nxt:
-            break
+    while db.execute("SELECT 1 FROM records_v2 WHERE device=? AND generation=? AND client=? "
+                     "AND rec_id=?", (*identity, str(cur + 1))).fetchone():
         cur += 1
-    db.execute(
-        "INSERT INTO progress(device, generation, client, durable_through) VALUES(?,?,?,?) "
-        "ON CONFLICT(device, generation, client) DO UPDATE SET durable_through=excluded.durable_through",
-        (device, generation, client, cur),
-    )
+    db.execute("INSERT OR REPLACE INTO progress_v2 VALUES(?,?,?,?)", (*identity, str(cur)))
     return cur
 
 
-def ingest(path, raw, device="default", client=0):
-    if len(raw) > 16384:
-        raise ValueError("oversize")
+def ingest(path, raw, device="default", client=0, *, tx=None, expected_generation=None):
+    if not 0 < len(raw) <= 16384 or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", device):
+        raise ValueError("invalid packet or device")
+    if tx is not None and (not re.fullmatch("[0-9a-f]{32}", tx)
+                           or not re.fullmatch("[0-9a-f]{12}", device) or not expected_generation):
+        raise ValueError("invalid transaction")
     client = int(client)
     if not 0 <= client <= 3:
         raise ValueError("invalid client")
-    generation = None
-    rec_id = None
-    if raw[:1] == b"{":
+    generation = rec_id = None
+    identity = None
+    content = raw
+    if raw.startswith(b"{"):
         record = json.loads(raw)
+        if not isinstance(record, dict) or record.get("gap"):
+            raise ValueError("invalid object or history gap")
         if "hr3" in record:
-            if record.get("gap"):
-                raise ValueError("gap requires manual reconciliation")
-            wire = bytes.fromhex(record["hr3"])
-            parsed = decode(wire)
-            if (
-                not parsed["id"]
-                or str(parsed["id"]) != str(record["id"])
-                or str(parsed["generation"]) != str(record["generation"])
-            ):
-                raise ValueError("inconsistent HR3 identity")
-            generation = str(record["generation"])
-            rec_id = int(parsed["id"])
-            key = generation + "/" + str(rec_id)
-            content = wire
-        else:
-            key = "stats/" + hashlib.sha256(raw).hexdigest()
-            content = raw
-    elif raw[:3] == b"HR3":
-        parsed = decode(raw)
-        if not parsed["id"]:
-            raise ValueError("invalid HR3 id")
-        generation = str(parsed["generation"])
-        rec_id = int(parsed["id"])
-        key = generation + "/" + str(rec_id)
-        content = raw
-    else:
+            content = bytes.fromhex(record["hr3"])
+            identity = str(record["generation"]), str(record["id"])
+    elif raw.startswith(b"\x85\x01\xf4") and len(raw) >= 8:
+        if (raw[3] not in (244,245) or raw[4] not in (244,245) or raw[5] != 89
+                or int.from_bytes(raw[6:8],"big") != len(raw)-8):
+            raise ValueError("invalid CBOR")
+        content = raw[8:]
+    elif raw.startswith(b"1,0,"):
+        fields = raw.decode("ascii").strip().split(",")
+        identity = fields[2], fields[3]
+        content = bytes.fromhex(fields[-1])
+    elif not raw.startswith(b"HR3"):
         raise ValueError("unsupported payload")
+    if content.startswith(b"HR3"):
+        parsed = decode(content)
+        generation, rec_id = str(parsed["generation"]), int(parsed["id"])
+        if (not rec_id or not int(generation) or (identity and identity != (generation, str(rec_id)))
+                or (expected_generation is not None and str(expected_generation) != generation)):
+            raise ValueError("inconsistent HR3 identity")
+        key = f"{device}/{client}/{generation}/{rec_id}"
+    elif tx or identity or expected_generation or not raw.startswith(b"{"):
+        raise ValueError("missing HR3")
+    else:
+        key = device + "/stats/" + hashlib.sha256(raw).hexdigest()
 
     durable_through = 0
     with _DB_LOCK:
@@ -102,12 +92,12 @@ def ingest(path, raw, device="default", client=0):
                     raise ValueError("identity conflict")
                 if generation is not None and rec_id is not None:
                     db.execute(
-                        "INSERT OR IGNORE INTO records(device, generation, rec_id, data) VALUES(?,?,?,?)",
-                        (device, generation, rec_id, content),
+                        "INSERT OR IGNORE INTO records_v2(device, generation, client, rec_id, data) VALUES(?,?,?,?,?)",
+                        (device, generation, client, str(rec_id), content),
                     )
                     existing = db.execute(
-                        "SELECT data FROM records WHERE device=? AND generation=? AND rec_id=?",
-                        (device, generation, rec_id),
+                        "SELECT data FROM records_v2 WHERE device=? AND generation=? AND client=? AND rec_id=?",
+                        (device, generation, client, str(rec_id)),
                     ).fetchone()[0]
                     if existing != content:
                         raise ValueError("record identity conflict")
@@ -116,11 +106,15 @@ def ingest(path, raw, device="default", client=0):
             db.close()
 
     result = {"stored": key}
-    if generation is not None and durable_through > 0:
+    if generation is not None and durable_through < rec_id:
+        result["missingFrom"] = str(durable_through + 1)
+    if generation is not None and durable_through >= rec_id:
         result["ack"] = {
             "generation": generation,
             "client": client,
-            "through": str(durable_through),
+            "through": str(rec_id),
+            "device": device,
+            "tx": tx,
             "confirm": "DURABLE PREFIX",
         }
     return result
@@ -137,7 +131,7 @@ def query_progress(path):
         try:
             _init_db(db)
             rows = db.execute(
-                "SELECT device, generation, client, durable_through FROM progress "
+                "SELECT device, generation, client, durable_through FROM progress_v2 "
                 "ORDER BY device, generation, client"
             ).fetchall()
             total = db.execute("SELECT COUNT(*) FROM archive").fetchone()[0]
@@ -190,17 +184,21 @@ class Post(BaseHTTPRequestHandler):
             n = int(self.headers["Content-Length"])
             if not 0 < n <= 16384:
                 raise ValueError("invalid length")
-            device = self.headers.get("X-Probe-Device", "default")[:64]
+            device = self.headers.get("X-Probe-Device", "default")
             client = int(self.headers.get("X-Probe-Client", "0"))
             raw = self.rfile.read(n)
-            res = ingest(self.server.path, raw, device=device, client=client)
+            if len(raw) != n:
+                raise ValueError("truncated request")
+            res = ingest(self.server.path, raw, device=device, client=client,
+                         tx=self.headers.get("X-Probe-Tx"),
+                         expected_generation=self.headers.get("X-Probe-Generation"))
             answer = json.dumps(res).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(answer)))
             self.end_headers()
             self.wfile.write(answer)
-        except (KeyError, ValueError, TypeError, OSError):
+        except (KeyError, ValueError, TypeError, OSError, struct.error, IndexError, sqlite3.Error):
             self.send_error(400)
 
     def log_message(self, fmt, *args):
