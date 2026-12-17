@@ -14,6 +14,12 @@ python tools/probe.py COM6 status
 python tools/local_ui.py
 ```
 
+### PR4 管理升级注意事项
+
+设备 HTTPS 需要[通过 USB 配置独立身份](tools/tls_identity.py)，旧公用证书不再可信。见[证书、归档与升级操作](docs/PR4_USAGE.md)。管理客户端需同步更新，任务和目标写入要带 rev，实时续读要带 streamGen，OTA 分块、结束和取消都要带 otaSession。任务受理后按原请求 ID 查询结果。
+
+[HTTPS 接收端](tools/receiver.py)与[MQTTS 接收端](tools/mqtt_receiver.py)只对持久化的完整前缀返回应用确认。自动 ACK 还会检查设备、代次、事务与逻辑客户端。合并前请核对[本轮测试范围和限制](docs/PR4_VALIDATION.md)。
+
 以下为 PR1–PR3 基线记录。旧版工具链、测试镜像、功能状态和资源数据仅供回归对照。
 
 ## PR3 基线

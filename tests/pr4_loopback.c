@@ -1,6 +1,7 @@
 // Only linked into the explicitly selected isolated test build.
 // Exercise the real lwIP sockets and HTTPD without switching the host WLAN.
 #include "esp_random.h"
+#include "esp_http_client.h"
 #include "lwip/sockets.h"
 #include "management.h"
 #include <stdlib.h>
@@ -87,14 +88,54 @@ static bool ws(int fd, char *buf, const char *s) {
     }
     return n && n < OUTPUT && read_all(fd, buf, n);
 }
+static bool tls_post(char *buf,const char *body,const char *name) {
+    const uint8_t *cert,*private_key;
+    if (identity_get(&cert,&private_key)) return false;
+    esp_http_client_config_t cfg={
+        .url="https://127.0.0.1/rpc",
+        .port=startup->transport.wifi_port==80 ? 443 : startup->transport.wifi_port,
+        .common_name=name, .cert_pem=(const char *)cert,
+        .method=HTTP_METHOD_POST,.timeout_ms=5000,.disable_auto_redirect=true
+    };
+    esp_http_client_handle_t client=esp_http_client_init(&cfg);
+    if (!client) return false;
+    int n=strlen(body);
+    esp_err_t err=esp_http_client_set_header(client,"Content-Type","application/octet-stream");
+    if (!err) err=esp_http_client_open(client,n);
+    if (!err && esp_http_client_write(client,body,n)!=n) err=ESP_FAIL;
+    int len=err ? -1 : esp_http_client_fetch_headers(client);
+    bool ok=len>0 && len<OUTPUT && esp_http_client_get_status_code(client)==200 &&
+            esp_http_client_read_response(client,buf,len)==len;
+    if (ok) buf[len]=0;
+    esp_http_client_cleanup(client);
+    return ok;
+}
 static void run(void *arg) {
     char body[192];
     int fd = -1;
     char *buf = EXT(OUTPUT);
     REQUIRE(buf);
-    for (unsigned k = 0; k < 300 && !online; k++)
+    for (unsigned k = 0; k < 7500 && !online; k++)
         vTaskDelay(1);
     REQUIRE(online);
+    if (startup->net.https) {
+        for (unsigned k=0;k<12000 && !clock_trusted();k++) vTaskDelay(1);
+        REQUIRE(clock_trusted());
+        REQUIRE(!tls_post(buf,"RP1 neg wrong {}","wrong.invalid"));
+        checks |= 16;
+        snprintf(body,sizeof body,"RP1 tls1 %s {\"cmd\":\"status\"}", access_key);
+        REQUIRE(tls_post(buf,body,"probe.test") && strstr(buf,"accepted"));
+        checks |= 32;
+        snprintf(body,sizeof body,"RP1 tls1 %s ?",access_key);
+        for (int i=0;i<10;i++) {
+            REQUIRE(tls_post(buf,body,"probe.test"));
+            if (strstr(buf,"\"done\"")) break;
+            vTaskDelay(1);
+        }
+        REQUIRE(strstr(buf,"\"firmware\"") && strstr(buf,"\"error\":0"));
+        checks |= 64;
+        goto end;
+    }
     REQUIRE(post(buf, "RP1 reject wrong {\"cmd\":\"status\"}") && strstr(buf, "unauthorized"));
     checks |= 1;
     snprintf(body, sizeof body, "RP1 h%lu %s {\"cmd\":\"schema\"}", (unsigned long)revision,
@@ -137,7 +178,7 @@ end:
     vTaskDelete(NULL);
 }
 void loopback_start(void) {
-    if (xTaskCreate(run, "local-test", 5120, NULL, 2, NULL) != pdPASS)
+    if (xTaskCreate(run, "local-test", 7168, NULL, 2, NULL) != pdPASS)
         failed = __LINE__;
 }
 void loopback_status(cJSON *o) {

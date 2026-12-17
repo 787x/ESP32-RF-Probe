@@ -31,19 +31,59 @@ python tools/history_decode.py sample.hr3
 
 下载器每次写入完整记录并 fsync，旁边的 .cursor 文件保存最后完整位置。中断后用相同参数和路径继续。结束快照后要读取后续记录，使用上次 generation、after 和新文件名。发现缺口应先人工核查。下载不会自动归档。
 
-`python tools/receiver.py --bind 127.0.0.1 --port 9010` 同时启动 UDP 和 HTTP 接收示例。设备无法直接访问电脑回环地址，测试局域网时绑定专用测试网卡 IP，放行相应端口。目标可填 http://测试机IP:9010/ 或 udp://测试机IP，后者另设端口。示例按 generation 和 ID 去重保存 HR3 到 SQLite，拒绝缺口和身份冲突，不执行设备 ACK。接收端本身不提供 TLS 或鉴权，不可暴露在公共网络。
+`python tools/receiver.py --bind 127.0.0.1 --port 9010` 同时启动 UDP 和 HTTP 接收示例。设备无法直接访问电脑回环地址，测试局域网时绑定专用测试网卡 IP，放行相应端口。目标可填 http://测试机IP:9010/ 或 udp://测试机IP，后者另设端口。HTTP 服务可指定 --tls-cert 和 --tls-key 启用 HTTPS，通过 PROBE_ARCHIVE_TOKEN 环境变量配置令牌，--device 可限定设备 ID。UDP 不进行认证或归档确认，请只绑定受控的测试接口。上报地址不可包含密钥，使用扩展目标的令牌字段。
 
 ## 升级
 
 先停止监测，手动 flush，备份配置与历史。上传构建生成的 rf_probe.bin，禁止上传 bootloader、分区表或整片 Flash。命令行执行 `python tools/probe.py COM6 --install build-pr4-release/rf_probe.bin`，成功后另行执行 reboot。也可在固件升级页面选择文件或输入 URL、准确字节数和可信 SHA-256。仅校验完整性和目标，未实现发布者签名认证。升级过程中新写入发生在非运行槽。断线后查看 offset，超时会放弃未提交的镜像。
 
-初次启动等待约 10 秒后复查 otaState。值 1 表示待验证，2 表示已确认。确认后才允许管理端保存新配置。旧固件不能识别 v8，保存新配置后禁止假定能无损降级，必须具备旧 NVS 备份。未验证的旧 bootloader 和跨版本降级不得视为可靠回滚路径。
+初次启动等待约 10 秒后复查 otaState。值 1 表示待验证，2 表示已确认。确认后才允许管理端保存新配置。PR3 不能识别 v9，保存新配置后禁止假定能无损降级，必须具备旧 NVS 备份。未验证的旧 bootloader 和跨版本降级不得视为可靠回滚路径。
 
 
 ## Schema v9、HTTPS、多任务与多目标上报
 
 - **Schema v9 兼容迁移**：旧版 v1–v8 配置自动无损迁移至 v9，不重置已有配置与 history 分区。新增/生效字段包括：`reporting.pull`、`reporting.format`、`reporting.usb_mode`、`reporting.ble_mode`、`reporting.ack_mode`、`transport.usb_chunk`、`transport.ble_chunk`、`net.recovery`（`retry|ap|offline`）、`net.https`、`net.connect_s`、`limits.survey`。
-- **HTTPS 管理**：设置 `net.https=1` 后重启生效（内置 ECDSA P-256 自签名证书；使用 `tools/probe.py --insecure https://...` 访问）。若内部 RAM 不足，拒绝启动并返回 `ESP_ERR_NO_MEM`，绝不静默降级为 HTTP。
-- **多目标上报与接收端归档**：运行 `python tools/receiver.py --bind 0.0.0.0 --port 9010 --db probe.sqlite [--token SECRET] [--tls-cert cert.pem --tls-key key.pem]`。接收端使用 SQLite `WAL + synchronous=FULL` 持久化 HR3 记录，仅在连续前缀无缺口时返回 `DURABLE PREFIX` 确认；可通过 `GET /progress` 查询各设备/代次/客户端的归档进度。
-- **多任务管理**：在 Web UI「扫描任务」页或通过 `jobs.set`/`jobs.list`/`jobs.run`/`jobs.delete` 管理最多 8 个独立持久化任务；在「网络与上报」页管理最多 4 个独立上报目标并测试目标连通性。
-- **故障恢复**：即使 NVS 配置损坏或硬件降级，原生 USB Serial/JTAG 管理通道仍保持可用，可通过 `status`、`defaults`、`import`、`reload` 恢复，设备绝不自动擦除 NVS 或 history。
+- 在扫描任务页管理 8 个任务，在网络与上报页管理 4 个目标。第 0 项来自主配置，其他槽使用独立表。手工调用 jobs.set/delete 或 targets.set/delete 时带上列表响应中的 rev。成功保存后版本变化，发生冲突需重读并比较。计划修改及目标修改共用版本。正在运行的扩展扫描任务应先停止再编辑。
+- 时间计划使用本地日历，未授时时不触发。日历机会先在 NVS 预留，再发起任务。断电或执行失败后不会自动补跑同日已预留机会。触发任务有排队、跳过、执行和失败计数。完整扫描可能断开 BLE 和网络，在管理窗口重新连接后查询原请求。
+- 并发调整目标、隐私和 OTA 时，收到 ESP_ERR_INVALID_STATE 请查看 task、ioBusy、pendingTicket 和 otaPhase。若 USB 客户端报告超时，可用下面的恢复命令。unknown 表示设备无法证明结果，先读回实际状态。
+
+```powershell
+python tools/probe.py COM6 --resume 请求ID
+python tools/probe.py COM6 task
+python tools/probe.py COM6 targets.list
+```
+
+## 配置 HTTPS 设备身份
+
+旧版本内置的公用私钥已经公开，请停用对应的信任配置。安装 pyserial 和 cryptography。使用可信 USB 连接，每台设备单独执行一次。将 IP 换成之后实际访问的主机名或固定地址。要轮换或修复证书，也使用同一命令和新的输出文件名。
+
+```powershell
+python tools/tls_identity.py COM6 --generate 192.168.4.1 --public probe.pem
+# 或者导入已有 PEM 证书和未加密的私钥
+python tools/tls_identity.py COM6 --import-pair server.pem server.key
+```
+
+生成工具使用主机密码学库产生独立 P-256 密钥，生成的私钥只经 USB 传入设备，公有证书保存到指定的新文件。自签名证书有效期一年。核对工具输出的 SHA-256，再启用 Wi-Fi 和 net.https、保存并重启。端口为 80 时改用 443。通过 USB 核对 tlsSHA256、tlsIdentityError、httpsRunning。配置 PROBE_KEY 后可运行下面的命令。浏览器环境可使用由本地可信 CA 签发且 SAN 匹配实际地址的证书。
+
+```powershell
+python tools/probe.py https://192.168.4.1 status --ca probe.pem
+```
+
+证书无效、密钥不匹配、存储或内存不足时不会自动改成明文 HTTP。保留 USB 恢复路径。请保护全片备份，它包含明文 NVS 凭据。不要把私钥放进普通配置、命令行参数或仓库。
+
+## 可靠同步与故障诊断
+
+选择一个专用扩展目标，将来源设为历史，确认方式设为可靠归档，先关闭周期触发并手动试发。HTTPS/MQTTS 使用 SDK 信任包验证服务器，需可信时间、正确域名与受信任证书。管理页面的自签名证书不会改变出站信任。设备 ID 是 eFuse 基础 MAC 去掉分隔符后的小写字符串。MQTT 示例需要 paho-mqtt 2.x。按设备和逻辑客户端隔离主题及权限，接收端用户名对应的密码由 MQTT_PASSWORD 提供。
+
+```powershell
+python tools/receiver.py --bind 127.0.0.1 --port 9010 --db probe.sqlite --tls-cert server.pem --tls-key server.key --device 001122334455
+python tools/mqtt_receiver.py broker.example.org 001122334455 1 probe/one/data probe/one/ack --username archive --db probe.sqlite
+```
+
+HTTP 示例需将回环地址换为专用测试网卡才能接收设备流量。MQTT 设备用户名为设备 ID，密码为目标 token。源 2 支持 Binary、CBOR、JSONL 和 CSV，四种均提取完整 HR3 并验证 CRC。SQLite 使用 WAL 和 FULL 同步，设备、代次、客户端及十进制记录 ID 分开存放。冲突记录不覆盖。重启时继续使用原数据库。重复记录重新确认，不产生重复存储。
+
+GET /progress 返回数据库完整前缀。前缀缺口可从其他已验证备份补回相同设备与代次的原始 HR3，再触发重发。若记录已不可恢复，保留缺口证据，停止该客户端自动同步。没有自动跨缺口 ACK。独立接收端不要共用归档客户端。更换接收端时请迁移原数据库或使用空闲客户端。可靠模式不允许筛选，分析用途的筛选传输应选尽力发送。归档确认和淘汰策略仍独立。
+
+## 已知使用边界
+
+自动启动的重试上限、统计环 32 条和后台并发 1 仍为固定预算。尚无 mDNS、按任务切换独立的完整存储配置、信道活动触发或多目的地独立仲裁同一个归档客户端的功能。仅在启动基础设施可用时提供 USB 降级修复，不能保证硬件故障、驱动初始化失败或 NVS 本身不可用时仍可写配置。

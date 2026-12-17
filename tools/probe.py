@@ -28,10 +28,11 @@ def unpack(line):
 
 
 class Client:
-    def __init__(self, address, insecure=False):
+    def __init__(self, address, insecure=False, ca=None):
         self.address = address
         self.key = os.getenv("PROBE_KEY", "-")
         self.insecure = insecure
+        self.ca = ca
         self.ble = self.port = None
 
     async def __aenter__(self):
@@ -105,7 +106,13 @@ class Client:
             return result
         req = urllib.request.Request(self.address.rstrip("/") + "/rpc", data,
                                      {"Content-Type": "application/octet-stream"})
-        ctx = ssl._create_unverified_context() if (self.insecure and self.address.startswith("https://")) else None
+        ctx = None
+        if self.ca:
+            if not self.address.startswith("https://") or self.insecure:
+                raise ValueError("--ca requires verified HTTPS")
+            ctx = ssl.create_default_context(cafile=self.ca)
+        elif self.insecure and self.address.startswith("https://"):
+            ctx = ssl._create_unverified_context()
         with urllib.request.urlopen(req, timeout=10, context=ctx) as response:
             return json.load(response)
 
@@ -138,10 +145,11 @@ async def main():
     parser.add_argument("--resume", help="poll an existing RP1 request ID")
     parser.add_argument("--download", type=Path)
     parser.add_argument("--install", type=Path)
+    parser.add_argument("--ca", help="trusted certificate PEM for HTTPS")
     parser.add_argument("--insecure", action="store_true", help="skip TLS cert verify for local self-signed HTTPS")
     a = parser.parse_args()
     params = json.loads(Path(a.params[1:]).read_text(encoding="utf8") if a.params.startswith("@") else a.params)
-    async with Client(a.address, insecure=a.insecure) as c:
+    async with Client(a.address, insecure=a.insecure, ca=a.ca) as c:
         if a.resume:
             result = await c.call("", resume_id=a.resume)
         elif a.install:

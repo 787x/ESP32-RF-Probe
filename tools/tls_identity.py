@@ -2,7 +2,6 @@
 import argparse
 import asyncio
 import datetime as dt
-import hashlib
 import ipaddress
 from pathlib import Path
 

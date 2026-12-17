@@ -48,6 +48,7 @@ async def run(args):
             if live.get("error"):
                 raise RuntimeError(("live error", live))
             after = live.get("after")
+            info["channels"] = sorted({v["ch"] for v in live.get("events",[]) if v.get("ch")})
             info["live"] = [live.get(k) for k in ("error", "missing", "drops", "after")]
             record = await c.call("history", format=0, **cursor)
             if record.get("error"):

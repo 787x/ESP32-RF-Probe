@@ -1,5 +1,6 @@
 """RP1 HTTP/HTTPS and UDP receiver with idempotent HR3 archival and durable prefix ACK."""
 import argparse
+import os
 import hashlib
 import hmac
 import json
@@ -65,6 +66,8 @@ def ingest(path, raw, device="default", client=0, *, tx=None, expected_generatio
         content = raw[8:]
     elif raw.startswith(b"1,0,"):
         fields = raw.decode("ascii").strip().split(",")
+        if len(fields) != 38:
+            raise ValueError("invalid CSV")
         identity = fields[2], fields[3]
         content = bytes.fromhex(fields[-1])
     elif not raw.startswith(b"HR3"):
@@ -72,7 +75,7 @@ def ingest(path, raw, device="default", client=0, *, tx=None, expected_generatio
     if content.startswith(b"HR3"):
         parsed = decode(content)
         generation, rec_id = str(parsed["generation"]), int(parsed["id"])
-        if (not rec_id or not int(generation) or (identity and identity != (generation, str(rec_id)))
+        if (not rec_id or not int(generation) or parsed["token"] or parsed["pending"] or (identity and identity != (generation, str(rec_id)))
                 or (expected_generation is not None and str(expected_generation) != generation)):
             raise ValueError("inconsistent HR3 identity")
         key = f"{device}/{client}/{generation}/{rec_id}"
@@ -185,6 +188,8 @@ class Post(BaseHTTPRequestHandler):
             if not 0 < n <= 16384:
                 raise ValueError("invalid length")
             device = self.headers.get("X-Probe-Device", "default")
+            if getattr(self.server, "device", "") and self.server.device != device:
+                raise ValueError("unexpected device")
             client = int(self.headers.get("X-Probe-Client", "0"))
             raw = self.rfile.read(n)
             if len(raw) != n:
@@ -223,15 +228,19 @@ if __name__ == "__main__":
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=9010)
     parser.add_argument("--db", default="probe.sqlite")
-    parser.add_argument("--token", default="")
+    parser.add_argument("--token", default=os.getenv("PROBE_ARCHIVE_TOKEN",""))
+    parser.add_argument("--device", help="restrict HTTP ingest to a device ID")
     parser.add_argument("--tls-cert", default="")
     parser.add_argument("--tls-key", default="")
     parser.add_argument("--verbose", action="store_true")
     a = parser.parse_args()
+    if bool(a.tls_key) != bool(a.tls_cert):
+        parser.error("both --tls-key and --tls-cert are required")
     addr = (a.bind, a.port)
     with ThreadingHTTPServer(addr, Post) as http, UDPServer(addr, Datagram) as udp:
         http.path = udp.path = a.db
         http.token = a.token
+        http.device = a.device
         http.verbose = a.verbose
         if a.tls_cert and a.tls_key:
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
