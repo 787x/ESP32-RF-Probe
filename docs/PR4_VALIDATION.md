@@ -1,10 +1,62 @@
 # ESP32-C5 RF Probe · PR4 验证报告
 
-本报告严格按源码提交与镜像哈希区分各阶段编译、主机测试及实机验证结果，保留历史旧提交（`910cc2b`、`8de5fdb`）与本轮最终集成修复（`c27b7dd`、`199a0d5`、`439eac2`）的独立证据，不混淆不同提交的验证结论。
+本报告严格按源码提交与镜像哈希区分各阶段编译、主机测试及实机验证结果，保留历史旧提交（`910cc2b`、`8de5fdb`、`c27b7dd`、`439eac2`）与最终合并验收提交（`18185f0`）的独立证据，不混淆不同提交的验证结论。
 
 ---
 
-## 1. 本轮最终集成验证（`c27b7dd` / `199a0d5` / `439eac2`）
+## 0. 最终合并验收验证（提交 `18185f0b09e8d061f8d864af66d863b7ba71e6c1`）
+
+本轮最终收尾修复并验证：
+1. **I/O 租约与任务期限解耦**：新增 `jobs_urgent_tick()` 在 `ioBusy` 期间（非 `survey`）继续执行限时/轮数停止、PR3 `STOP_MONITOR` 同步、`RF_HOME` 断网暂停、管理窗口到期协作取消（`io_request_cancel()`）及 USB/BLE 本地周期推送；新增 `deadlineOverruns`/`lastOverrunMs`/`windowDefers`/`lastDeferReason` 诊断。
+2. **NVS 不确定提交隔离与 Revision 恢复**：`plans.h` 新增 `PLAN_UNLOADED`/`PLAN_LOADED`/`PLAN_QUARANTINED` 与 `reload_plan()`，仅当恢复重读的 Flash 内容实际异于上次采用快照时精确递增一次 `rev`，重复读或无变化恢复不递增；`dispatch()` 在校验 `rev` 前调用 `ensure_loaded()`，防止过期客户端覆盖已变化计划。
+3. **部署区域与驱动一致**：`network_region_mismatch()` 与 `network_region_changed()` 跟踪驱动实际区域并在 `MON_IDLE` 自动重载 Wi-Fi 区域；未对齐期间 `regionPending=1`、`needs_restart()` 置位并拒绝不一致的 `RF_HOME`/`survey` 操作。
+4. **URL OTA 流式镜像头收集**：`update.c` 在 RAM 收集完整 288 B 镜像头+应用描述符并校验通过后再写入 Flash，允许合法镜像头跨任意短网络分块传输。
+5. **主目标槽位 0 统一配置与可验证归档迁移**：支持 `targets.set(id=0)` 配置独立 `ackTopic`/`token`/过滤，`report_validate_primary()` 在保存前即拒绝不支持的可靠归档组合；新增 `targets.migrate`（`mode:"verify"` 经 HTTPS `X-Probe-Action: verify-prefix` 或 MQTTS `RP1-VERIFY` 核验接收端连续完整前缀返回 `MIGRATE PREFIX` 后更新绑定，或 `mode:"new_client"` 切换空闲逻辑客户端）。
+6. **增强多任务调度与前端同步**：`JOB1 -> JOB2` 无损迁移，支持 `missPolicy`、`graceMin`、`maxRetries`、`retryS`、`priority` 择优、`conflict=2` 排队、`trigger=5` 有效无线活跃度触发与 `jobs.cancel`，并在内置 Web UI 提供操作入口。
+
+全部原始日志保存于 `docs/evidence/pr4/final/`。
+
+### 0.1 最终构建与分区检查（`18185f0`）
+
+| 构建变体 | 固件体积 | 4 MiB OTA 槽余量 | 镜像 SHA-256 | 分区检查 |
+| --- | ---: | ---: | --- | --- |
+| `build-p4release`（正式固件，含 CSI/HTTPS） | 2,004,192 B | 2,190,112 B (52%) | `A33E1BF28FCF9AF9604A99046096E039914184217E0DB3EEF28366CBFA49DF7C` | **PASS** |
+| `build-p4nocsi`（无 CSI） | 2,002,256 B | 2,192,048 B (52%) | `74F41117F2F44A56E4C376163C7A8B3D08D2499A66615E1765F1110AB1E64578` | **PASS** |
+| `build-mgmt`（隔离管理测试） | 2,004,528 B | 2,189,776 B (52%) | `CA6EB6409B85DEEE02F5D1D3B89069B7F398EB9D971CC2678154580667C0DA10` | **PASS** |
+| `build-reviewloop`（HTTP/WS/HTTPS 回环） | 2,007,984 B | 2,186,320 B (52%) | `5BD336C89FE38813EA7884CC78B44DE2CE98A3A70F3780D9C52BFD6999942058` | **PASS** |
+| `build-reviewforce`（强制回滚） | 2,004,464 B | 2,189,840 B (52%) | `438398D4B4122BCF4E272ED6382A08A95B2A76B29F49086C7C0BB4804B4E424F` | **PASS** |
+| `build-p4test`（PR1/PR2 测试） | 1,503,264 B | 2,691,040 B (64%) | `1ABF7F1F930E7742B9E9355A51DA40DE8864E5A6FD875E0E4C19CC2E4AAEE54F` | **PASS** |
+| `build-p4history`（PR3 历史验证） | 1,427,872 B | 2,766,432 B (66%) | `566A1F6C86D5FDAF77F8F7BAE3DB17023DE16E54967BBB4C61EAD74AB7DAC630` | **PASS** |
+
+### 0.2 主机回归测试（`18185f0`，ASan）
+
+- 证据：`docs/evidence/pr4/final/host.txt`
+- `python -B tests/check_pr4.py`：**PASS** — 覆盖 NVS 写入/提交模糊失败、隔离重读精确递增一次 Revision、重复读无增量、损坏 CRC 拒绝；MQTT 分片与 SUBACK；**URL OTA 镜像头跨短块（17/31/64/190 B）流式接收、截断头拒绝、错误芯片 ID 零写入拒绝**；可靠归档重试/ACK 失败/目的地绑定/`parse_migrate_json` 迁移校验/协作 I/O 取消。
+- `python -B tests/check_history.py`（含 `PR4_MQTT_PYTHON` 本机真实 MQTT broker）：**PASS** — Schema 最大合法编码 7946 B ≤ 8192 B（`cfg=4036 B`），10,020 条参考账本、SQLite 事务回滚、4 种 C 导出格式、HTTP/MQTT `verify-prefix` 归档迁移校验（完整前缀通过、缺口/超界拒绝）、本机 MQTT broker 断线重放与 9 项反向测试全部通过。
+
+### 0.3 实机验证（`18185f0`，ESP32-C5-N16R8 on `COM6`）
+
+| 测试项 | 证据文件 | 结果与实测数据 |
+| --- | --- | --- |
+| 延迟终态与持久化失败注入 (`pr4_transactions.py`) | `docs/evidence/pr4/final/transactions.txt` | **PASS**：任务/目标分配写删故障与过期 `rev` 拒绝；延迟 `start`/`pause`/`resume`/`APPLY`、失败 `stop` 与自动限时停止 |
+| USB RP1 全功能与参数校验 (`pr4_device.py`) | `docs/evidence/pr4/final/device.txt` | **PASS**：脱敏、严格过滤/频段、坏帧/拆粘包/重放、4 格式历史零自动 ACK、`streamGen`/`stale=1` |
+| `SAVE_DIVERGED`、显式 `reload` 与多任务抢占 (`pr4_recovery.py`) | `docs/evidence/pr4/final/recovery.txt` | **PASS**：`SAVE_DIVERGED` 阻断与 `reload` 恢复；两任务手动抢占（包括禁用态手动运行）、活跃删除拒绝、过期票据取消拒绝 |
+| Web UI 全字段、多目标表单与移动端 (`pr4_web.py`) | `docs/evidence/pr4/final/web.txt` | **PASS**：223/223 Schema v9 字段、目标表单回读与版本化删除、12 行历史、12 个 390×844 移动端页面零溢出 |
+| I/O 租约、URL OTA 取消与 TLS 替换 (`pr4_lease.py`) | `docs/evidence/pr4/final/lease.txt` | **PASS**：在途修改/删除拒绝、槽位复用清零进度、URL OTA 协作取消、TLS 密钥对校验与 `probe.test` 替换（`95a2a5b8...`） |
+| 针对性收尾修复实机验证 (`pr4_final_checks.py`) | `docs/evidence/pr4/final/targeted-fixes.txt` | **PASS**：(1) AP 在线切换部署区域 `00→US→00`，`driverCountry` 同步 `01→US→01` 且 `regionPending=0`；(2) 主目标未设 `ackTopic` 启用可靠 MQTTS 保存前即拒（`262`），`targets.set(id=0)` 配置后放行且令牌脱敏；(3) `missPolicy`/`graceMin`/`maxRetries`/`retryS`/`priority`/`conflict=2` 与 `jobs.cancel` 持久化生效；(4) **4 秒限时 `RF_HOME` 扫描在 12 秒慢速 HTTP I/O 租约期间于 4.35 秒准时停止（`ioBusy=1`）** |
+| HTTP/WS 与 HTTPS 实机回环 (`build-reviewloop`) | `docs/evidence/pr4/final/ota-loopback.txt`、`https-loopback.txt` | **PASS**：HTTP/WS `loopback=15, loopFailure=0`；禁用非必要 BLE 后 HTTPS 回环 **`loopback=112, loopFailure=0`**（`httpsRunning=1, minInternal=49,324 B, internalLargest=34,816 B`） |
+| USB OTA 正常升级与强制回滚 (`pr4_ota.py`) | `docs/evidence/pr4/final/ota-loopback.txt`、`ota-rollback.txt` | **PASS**：非法头/芯片/会话拒绝、重复分块幂等、正常升级与强制回滚保持配置/历史/`tlsSHA256` |
+| **实际 Flash 空间回收与 `STOP_MONITOR` (`pr4_reclaim.py`)** | `docs/evidence/pr4/final/reclaim.txt`、`reclaim-post.txt` | **PASS**：紧缩配额触发真实物理 4 KiB 扇区擦除 **`erased=40,960 B`**（10 个物理扇区，`used` `1,863,384 → 1,839,820 B`，`high` `7957 → 7985`，`writeErrors=0`）；受保护记录 `7954..7957`（`2,876 B`）完好可读；`storage.overflow=2` 触发 `STOP_MONITOR` 干净停采（`phase=0`）；重启后 `index=3`、受保护记录 `id=7954` 完整保留 |
+| **最终版本 1815 秒综合实机长测 (`pr4_soak.py`)** | `docs/evidence/pr4/final/soak.jsonl`、`soak-summary.txt` | **PASS**：实际设备运行 **1816.34 s**、346 次采样、0 重启、22 次管理窗口（`pausedMs=448,775`）、双频 Wi-Fi（1/6/11/36/44，228 轮 / 7,860 帧 / 19 丢）+ BLE（229 轮 / 25,352 帧 / 0 丢）+ 802.15.4 RX（15/20/25，228 轮）+ ED（228 轮 / 913 样本），历史新增 **4,708 条**（写入 788,394 B，0 写入错误，`ackUnchanged=true`），最低内部堆 **13,136 B**（较 `c27b7dd` 提升 1.3 KiB）、最小连续块 **10,240 B**、最低 PSRAM **4,234,500 B**，`rpcStack=2456 B / radioStack=2176 B / parserStack=4432 B / historyStack=4104 B / usbStack=1080 B / ioStack=5824 B`，`subscriberDrops=5`（较 `c27b7dd` 的 55 显著下降），USB/GATT 传输丢包均为 0 |
+| 最终正式固件 USB OTA 恢复与首启确认 (`build-p4release`) | `docs/evidence/pr4/final/release-status.txt` | **PASS**：`18185f0` `build-p4release` 安装至 `ota_0` 并完成首启确认（`verified=1, otaPhase=4, otaState=2, bootMode=0, internal=126,156 B, minInternal=121,636 B, internalLargest=102,400 B, index=3, high=12699, writeErrors=0`） |
+
+#### 长测关键指标解读（`18185f0` 对比 `c27b7dd`）
+- **`minInternal = 13,136 B` / `internalLargest = 10,240 B`**：全协议（Wi-Fi + BLE + 802.15.4）+ SoftAP + NimBLE GATT + HTTP 共存时，ESP-IDF 无线协议栈占用了大部分内部 RAM；在 1816 秒运行及 22 次分时切换中，内部堆稳定维持在 13.1 KiB 以上且最大连续块 ≥ 10 KiB，未出现 OOM 或崩溃。若同时启用 HTTPS，需按文档关闭非必要 BLE（实测 `minInternal = 49,324 B`）。
+- **`missed = 25,123` vs `subscriberDrops = 5`**：`missed` 是 `pr4_soak.py` 每 5 秒轮询一次 `live`（默认每次最多读 16 条）时，主实时环形缓冲（128 条）在高频 BLE/Wi-Fi 帧流入下被新事件覆盖的**轮询侧环形覆盖计数**，**不等于无线采集或 Flash 历史丢包**（无线 `lost` 仅 Wi-Fi 19 / BLE 0 / ED 0，Flash `writeErrors = 0`，`subscriberDrops` 仅 5）。
+
+---
+
+## 1. 上一轮集成验证归档（`c27b7dd` / `199a0d5` / `439eac2`）
 
 本轮修复涵盖：I/O 单在途租约与冲突拒绝、调度器真实异步票据收敛、配置/任务/目标持久化先写后读验证、接收端设备身份/代次/耐久前缀确认、MQTT 分片与独立接收、OTA 会话与独立 60 秒首启监督任务、USB 独立导入 TLS 证书及私钥、以及实机复现并修复的 `load_snapshot`/`management_start`（4096 B → 32 B）与 `run_one_target`（2032 B → 144 B）栈溢出缺陷和 Web UI 表格按钮/移动端指纹换行问题。
 
@@ -55,12 +107,10 @@
 
 ## 2. 尚未验证项目与已知限制（NOT RUN / BLOCKED）
 
-1. **真实外部 STA 联网与外部电脑接入 SoftAP（BLOCKED）**：受用户保持主机当前 WLAN 连接的约束，未切换主机 Wi-Fi 接入设备 SoftAP，也未在隔离外部路由器上测试跨主机 STA HTTP/HTTPS/WS 与断网重连恢复。
-2. **真实外部 MQTTS / HTTPS 接收端与设备端自动归档 ACK（NOT RUN）**：已在主机完成 SQLite/HTTP/本机 MQTT broker/HTTPS 接收端及 C 同步循环测试，但未在独立外部网络服务器上进行真实空口端到端归档闭环。回环与本机 broker 测试不能替代外部联网实测。
-3. **`439eac2` 最终镜像重复 1815 秒长测（NOT RUN）**：1816.64 秒完整实机长测执行于 `c27b7dd`；`439eac2` 仅在其上修复 `reload`/`report` 栈溢出与前端按钮/换行并完成全套短程功能、恢复、BLE、租约、回环与 OTA 回归。
-4. **实际 Flash 空间回收与长期磨损（NOT RUN）**：1816.64 秒长测期间写入 780,733 B 未触及 8064 KiB 分区回收阈值（`erased=0`）；回收与擦写均衡仅在主机 `check_history.py`（10,020 条追加）中验证。
-5. **独立 802.15.4 MAC 信号源与物理断电测试（NOT RUN）**：实机长测中 802.15.4 ED 采集到 915 条能量样本，但周围无 802.15.4 数据帧发射源（`rx=0`）；未执行自动化物理断电故障测试。
-6. **未实现或延后项**：`mDNS`（当前 IDF 树无 `mdns` 组件，`cap.mdns=0`）、Beacon 发射与 Country IE 运行测试（按路线留至 PR5）、独立任务完整存储预设及部分高级调度策略尚未实现。
+1. **真实外部 STA 联网与外部电脑接入 SoftAP（BLOCKED）**：受用户保持主机当前 WLAN 连接的约束，未切换主机 Wi-Fi 接入设备 SoftAP，也未在独立外部路由器上测试跨主机 STA HTTP/HTTPS/WS 与断网重连恢复。
+2. **真实外部 MQTTS / HTTPS 接收端与设备端自动归档 ACK（NOT RUN）**：已在主机完成 SQLite/HTTP/本机 MQTT broker/HTTPS 接收端、前缀迁移校验及 C 同步循环测试，但未在独立外部网络服务器上进行真实空口端到端归档闭环。回环与本机 broker 测试不能替代外部联网实测。
+3. **独立 802.15.4 MAC 信号源与物理断电测试（NOT RUN）**：实机长测中 802.15.4 ED 采集到 913 条能量样本，但周围无 802.15.4 数据帧发射源（`rx=0`）；未执行自动化物理断电故障测试。
+4. **未实现或延后项**：`mDNS`（ESP-IDF v5.5.4 核心无 `mdns` 组件，`cap.mdns=0`）、Beacon 发射与 Country IE 运行测试（按路线留至 PR5）、按任务切换独立完整存储配置尚未实现。
 
 ---
 

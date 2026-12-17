@@ -44,7 +44,7 @@ PR4 在 PR1–PR3（配置、无线监测调度、HR3/HM3 离线存储）之上�
 
 控制任务独占运行配置、任务实例、目标表、业务票据与 RP1 完成发布。USB、GATT 和 HTTP 经同一请求表接入。请求表互斥量保护受理、发布和读取，网络调用期间不持有该锁。
 
-后台操作只允许一份未释放授权。控制任务在发送队列消息前设置 ioBusy，固定 effective、目标集合及射频模式，复制进度到独立工作数组。从排队到接收完成通知，冲突修改、第二个后台操作和自动切换都会被拒绝或推迟。调用方应等待完成并重新读取版本。已发送的内容不可撤回。后台仅能执行 report、survey、net.test、ota.url，出队重新检查准入。在途上报不支持中途换目标，完成后控制任务通过原子完成标志接收工作数组、释放授权并发布结果。用户停止监测与上报完成分别跟踪，调查期间不允许停启竞争。长传输可能推迟周期维护及定时任务，用户仍可查询状态。
+后台操作只允许一份未释放授权。控制任务在发送队列消息前设置 ioBusy，固定 effective、目标集合及射频模式，复制进度到独立工作数组。从排队到接收完成通知，冲突修改、第二个后台操作和自动切换都会被拒绝或推迟。调用方应等待完成并重新读取版本。已发送的内容不可撤回。后台仅能执行 report、survey、net.test、ota.url、targets.migrate，出队重新检查准入。在途上报不支持中途换目标，完成后控制任务通过原子完成标志接收工作数组、释放授权并发布结果。具有时间约束的控制维护（`jobs_urgent_tick()`：限时扫描停止、轮数上限停止、PR3 `STOP_MONITOR` 空闲同步、`RF_HOME` 断网暂停、管理窗口到期协作取消慢速 I/O 以及 USB/BLE 本地周期推送）与普通后台调度分离，在 `ioBusy` 期间（非 `survey`）仍可及时执行，防止慢速服务器造成扫描无界延期；超期与窗口顺延原因通过 `deadlineOverruns`/`lastOverrunMs`/`windowDefers`/`lastDeferReason` 暴露。
 
 ### 3.2 异步事务
 
@@ -52,7 +52,7 @@ PR4 在 PR1–PR3（配置、无线监测调度、HR3/HM3 离线存储）之上�
 
 同步与分离 APPLY 共享 adopt。成功采用时读取管理器正式快照、按需清空隐私缓存和更新计划、增加一次 rev，包括同值保存和 reload。SAVE_COMMITTED 尚未生效。SAVE_DIVERGED、配置失效或无法读取正式快照时停止新任务及网络操作，保留 USB 修复和诊断。CONFIG_SAVED 仅用于通知。新事务不能依赖查询来完成。服务重启参数仍取 startup。
 
-任务和目标保留原数组、magic 和 CRC 布局。plans.h 在外部内存创建候选副本，写入、提交、重开只读并逐字节核对，成功才更新运行数组、清除对应运行进度并递增公共 rev。若提交报错但读回不同于旧值，标记未加载并在重读前禁止调度。重读以实际 Flash 为准，应用需重新列举。缺键才表示空表，损坏和暂时错误保留错误码并限频重试。管理测试构建使用 pr4_test 的计划表，生产仍用 pr4。
+任务和目标保留原数组、magic 和 CRC 布局（`jobs` 由 `JOB1` 升级为 `JOB2` 时自动无损迁移）。`plans.h` 在外部内存创建候选副本，写入、提交、重开只读并逐字节核对，成功才更新运行数组、记录 `adopted_crc`、清除对应运行进度并递增公共 rev。若提交报错且读回与原配置一致，保持 `PLAN_LOADED` 且不改变 rev；若读回不同于旧值或读取失败，标记为 `PLAN_QUARANTINED` 隔离态并在重读前禁止调度。后续 `reload_plan()` 读入临时缓冲并比对 `adopted_crc`：若实际 Flash 内容发生变化，采用新配置并**精确递增一次** rev；重复读取或无变化恢复不递增 rev。所有 `jobs.set/delete`、`targets.set/delete/migrate` 在执行 `rev` 校验前先调用 `ensure_loaded()`，确保持有过期 rev 的客户端必然收到 `ESP_ERR_INVALID_VERSION`。管理测试构建使用 `pr4_test` 的计划表，生产仍用 `pr4`。
 
 ## 4. 网络管理与统一射频授权
 
@@ -66,20 +66,21 @@ PR4 在 PR1–PR3（配置、无线监测调度、HR3/HM3 离线存储）之上�
 | `3` (`fixed`) | 固定信道 | 在线且 `wifi_monitor.order=2`、仅 Wi-Fi 时进入 `RF_HOME` 保持管理连接并监听固定信道；离线时走 `RF_MONITOR` |
 | `4` (`offline`) | 纯离线 | 不启动 Wi-Fi 网络管理，仅使用 USB/BLE |
 
-- `status` 独立报告 `wifiStarted`、`staAssociated`、`gotIP`、`apReady`、`web`、`httpsRunning`、`recoveryAp`、`recoveryOffline`、`targetReachable`，不使用单一 `online` 掩盖状态。
+- `status` 独立报告 `wifiStarted`、`staAssociated`、`gotIP`、`apReady`、`web`、`httpsRunning`、`recoveryAp`、`recoveryOffline`、`targetReachable`，以及区域一致性字段 `effectiveCountry`、`startupCountry`、`driverCountry`、`regionPending`、`driverCh24Start`、`driverCh24Count`、`driverMask5g`，不使用单一 `online` 掩盖状态。
+- 部署区域（`region.country`）变更时，若 Wi-Fi 网络管理在线，控制面延迟 1.5 秒待响应发送后在 `MON_IDLE` 边界自动重初始化 Wi-Fi 驱动区域；在驱动区域与已采用区域未对齐期间（`regionPending=1`），`needs_restart()` 置位且 `network_grant()`/`survey_scan()` 拒绝启动不一致的射频操作。
 - `survey` 支持 `active`、`hidden`、`channel`、`band`、`dwell`、`max`、`ssid`、`bssid`，并明确返回 `total`、`returned`、`truncated`。
 
 ## 5. 多目标上报、端到端归档确认与实时流
 
-- `report.c` 支持 4 个有界网络目标（槽位 0 与 `target.*`/`reporting.*` 同步，槽位 1–3 经 `targets.list/set/delete` 持久化至 NVS `pr4/targets` + CRC32）。
-- 所有慢速 HTTP/HTTPS/MQTT/MQTTS/UDP 上报均在 `io-rpc` 任务异步执行，不阻塞 `rpc` 控制面。
-- 可靠历史以设备端已持久化 ACK 为唯一重试起点。传输、接收端确认、设备持久化三条进度独立。接收端按设备硬件 ID、generation、客户端及记录 ID 幂等保存。仅完整前缀可确认，缺口阻断同步。跨代清空目标进度，单个客户端只能绑定一个可靠目标。HTTPS 和 MQTTS 的确认要求见协议文档。尽力发送只更新本次启动的查询位置。
+- `report.c` 支持 4 个有界网络目标（槽位 0 与 `target.*`/`reporting.*` 同步并支持通过 `targets.set(id=0)` 配置独立 `ackTopic`/`token`/过滤，槽位 1–3 经 `targets.list/set/delete` 持久化至 NVS `pr4/targets` + CRC32）。主目标配置保存前经 `report_validate_primary()` 提前拦截不支持的可靠归档组合（例如未配置 `ackTopic` 的可靠 MQTTS 或非加密端点）。
+- 所有慢速 HTTP/HTTPS/MQTT/MQTTS/UDP 上报及归档迁移核验均在 `io-rpc` 任务异步执行，不阻塞 `rpc` 控制面；管理窗口到期时可通过原子取消标志协作中止在途批量同步。
+- 可靠历史以设备端已持久化 ACK 为唯一重试起点，支持通过 `targets.migrate` 在验证新接收端持久完整前缀（`MIGRATE PREFIX`）后安全迁移绑定，或切换至未使用逻辑客户端建立独立新归档，不伪造确认、不自动擦除历史。
 - `streams.c` 实时管线按 `limits.live` 在 PSRAM 分配主环形缓冲，并单独维护 32 条高优先级统计环（`OBS_STATS`/`OBS_CHANNEL`/`OBS_ED`，通过 `live` 参数 `priority: true` 读取），防止高频帧/CSI 挤掉信道统计；隐私配置变更时自动清空实时缓存与已完成 RPC 应答缓存。
 
 ## 6. 多任务调度与 OTA 兼容语义
 
-- `jobs.c` 支持 8 个有界持久化任务（槽位 0 与 `job.*` 同步，槽位 1–7 经 `jobs.list/set/delete/run` 持久化至 NVS `pr4/jobs` + CRC32），支持周期、日历（含每日时间窗与按任务+计划代次隔离的持久化触发标记）、低空间与写错误触发，支持 `skip`/`preempt`/`reject` 冲突策略。日历按计划指纹和本地日号在执行前持久化预留。写入失败时不启动。预留后断电或执行失败会跳过这次机会，避免重复。
-- `update.c` 支持上传会话 ID（`otaSession`）、重复分块幂等重试、异步 `ota.url` + 实时 `ota.cancel` 信号。
+- `jobs.c` 支持 8 个有界持久化任务（槽位 0 与 `job.*` 同步，槽位 1–7 经 `jobs.list/set/delete/run/cancel` 持久化至 NVS `pr4/jobs` + CRC32，`JOB1 -> JOB2` 自动迁移），支持周期、日历（含每日时间窗、`missPolicy` 至多一次/窗口内重试/超时跳过、`graceMin`、`maxRetries`、`retryS`）、低空间、写错误及有效无线活跃度阈值触发（`trigger=5`），按优先级择优调度，支持 `skip`/`preempt`/`queue` 冲突策略及 `jobs.cancel` 取消等待/重试。
+- `update.c` 支持上传会话 ID（`otaSession`）、重复分块幂等重试、流式镜像头收集（`OTA_HDR_NEED = 288 B`，允许合法镜像头跨任意短网络读取块传输，校验通过后才写入 Flash）、异步 `ota.url` + 实时 `ota.cancel` 信号。
 - 客户端上传由控制任务独占，URL 升级由后台独占。句柄、SHA-256 上下文、写入偏移和清理属于同一个执行者。取消与校验提交通过原子阶段转换竞争。URL 取消仅发出请求，阻塞读返回后由下载任务检查取消和期限，提交后拒绝取消。分块上传在 90 秒无进展后由控制任务主动释放。
 - 待验证启动在 probe_start 之前创建临时 ota-verify 任务（4096 B）。观察初始化结果、控制心跳、配置持久化同步、历史索引不再扫描、内部堆至少 16 KiB、连续块至少 8 KiB。10 秒后允许确认，60 秒仍不健康则调用一次回滚 API。路由器与远端服务不参与判断。回滚调用失败时记录 verifyFailed 和 otaError。缺少可用管理任务时需使用本地串口日志及刷写恢复。
 - HTTPS 身份保存在独立 NVS Blob pr4/tls1，约 5 KiB。USB 导入检查 PEM、密钥配对、提交及回读，启动时加载固定快照。旧仓库私钥按已泄露处理。无有效身份时拒绝启动 HTTPS，禁止回退到 HTTP。未启用 Flash 加密的设备不能抵御本地物理读取。

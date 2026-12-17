@@ -43,8 +43,10 @@ python tools/history_decode.py sample.hr3
 ## Schema v9、HTTPS、多任务与多目标上报
 
 - **Schema v9 兼容迁移**：旧版 v1–v8 配置自动无损迁移至 v9，不重置已有配置与 history 分区。新增/生效字段包括：`reporting.pull`、`reporting.format`、`reporting.usb_mode`、`reporting.ble_mode`、`reporting.ack_mode`、`transport.usb_chunk`、`transport.ble_chunk`、`net.recovery`（`retry|ap|offline`）、`net.https`、`net.connect_s`、`limits.survey`。
-- 在扫描任务页管理 8 个任务，在网络与上报页管理 4 个目标。第 0 项来自主配置，其他槽使用独立表。手工调用 jobs.set/delete 或 targets.set/delete 时带上列表响应中的 rev。成功保存后版本变化，发生冲突需重读并比较。计划修改及目标修改共用版本。正在运行的扩展扫描任务应先停止再编辑。
-- 时间计划使用本地日历，未授时时不触发。日历机会先在 NVS 预留，再发起任务。断电或执行失败后不会自动补跑同日已预留机会。触发任务有排队、跳过、执行和失败计数。完整扫描可能断开 BLE 和网络，在管理窗口重新连接后查询原请求。
+- 在扫描任务页管理 8 个任务，在网络与上报页管理 4 个目标。第 0 项与主配置同步，也支持通过 `targets.set(id=0)` 单独配置 `ackTopic`/`token`/过滤。手工调用 `jobs.set/delete` 或 `targets.set/delete/migrate` 时带上列表响应中的 `rev`。成功保存后版本变化，发生冲突需重读并比较。计划修改及目标修改共用版本。正在运行的扩展扫描任务应先停止再编辑。
+- 时间计划使用本地日历，未授时时不触发。支持 `missPolicy`：`0`（至多一次，执行前预留）、`1`（窗口内短暂失败按 `retryS`/`maxRetries` 退避重试，实际启动成功或重试耗尽后预留）及 `2`（超时跳过）；冲突策略支持跳过、抢占与排队（`conflict=2`），按优先级择优执行，并可通过 `jobs.cancel` 取消等待/重试/排队中的任务。另支持 `trigger=5` 基于有效监听时间与无线活跃度阈值的条件触发。
+- 在线修改部署区域（`region.country`）后，设备会在空闲边界自动重载 Wi-Fi 驱动区域；在 `driverCountry` 未对齐前（`regionPending=1`）拒绝不一致的射频操作。
+- 归档目的地变更（更换服务器 URL/Topic）时，若该逻辑客户端已有非零 ACK，先将原 SQLite 归档数据库迁移至新服务器，再在“网络与上报”页点击“核验迁移”（或执行 `targets.migrate` `mode:"verify", confirm:"MIGRATE"`）；设备仅在新接收端证明持有完整连续前缀后才更新绑定。若要建立独立新归档端，使用 `mode:"new_client"` 切换至 `ack==0` 的空闲逻辑客户端，不破坏已有历史。
 - 并发调整目标、隐私和 OTA 时，收到 ESP_ERR_INVALID_STATE 请查看 task、ioBusy、pendingTicket 和 otaPhase。若 USB 客户端报告超时，可用下面的恢复命令。unknown 表示设备无法证明结果，先读回实际状态。
 
 ```powershell
@@ -86,4 +88,4 @@ GET /progress 返回数据库完整前缀。前缀缺口可从其他已验证备
 
 ## 已知使用边界
 
-自动启动的重试上限、统计环 32 条和后台并发 1 仍为固定预算。尚无 mDNS、按任务切换独立的完整存储配置、信道活动触发或多目的地独立仲裁同一个归档客户端的功能。仅在启动基础设施可用时提供 USB 降级修复，不能保证硬件故障、驱动初始化失败或 NVS 本身不可用时仍可写配置。
+统计环 32 条与单在途 I/O 租约并发 1 为固定内存预算。尚无 mDNS（ESP-IDF v5.5.4 核心未内置）、按任务切换独立的完整存储配置、或多目的地共享同一逻辑归档客户端的功能。仅在启动基础设施可用时提供 USB 降级修复，不能保证硬件故障、驱动初始化失败或 NVS 本身不可用时仍可写配置。

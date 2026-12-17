@@ -43,7 +43,7 @@ RP1 ab01 - ?
 |preview / clear|generation 加过滤器，clear 额外要求 confirm=DELETE RANGE，执行时重新匹配|
 |ack|generation、client 数值 0–3、through 字符串、confirm=DURABLE PREFIX。仅完整持久前缀|
 |ota.begin / ota.url|size 数字、sha256 小写十六进制、confirm=INSTALL。后者另需 url，自动下载并校验|
-|ota.write / ota.end / ota.cancel|三者必须提供 otaSession。write 的 offset 为字节偏移，data 为 Base64，每块至多 6144 B，首块必须包含完整头及应用描述符。end 校验并选择下一次启动槽|
+|ota.write / ota.end / ota.cancel|三者必须提供 otaSession。write 的 offset 为字节偏移，data 为 Base64，每块至多 6144 B；镜像头支持流式跨块收集（288 B 完整后校验并写入）。end 校验并选择下一次启动槽|
 |reboot|停止监测并 flush，约 2.5 秒后重启|
 
 ## 历史游标
@@ -59,9 +59,9 @@ RP1 ab01 - ?
   - `{"cmd":"task"}`：返回当前 12 个 RP1 槽位状态（`id`/`cmd`/`state`/`usb`/`accepted`/`started`/`completed`）与 `ioBusy`。
   - `{"cmd":"task","ticket":N}`：查询调度器底层票据终态（`id`/`commandState`/`result`/`submitted`/`finished`）。
   - 监测或 APPLY 执行期间原 RP1 请求保持 running，设备自己消费终态。status.pendingTicket 是当前底层票号。task 查询成功只代表查到了命令，commandState 4/5 为完成或取消，还需检查 result。RP1 请求 ID 与底层票号分开使用。
-- **慢速 I/O 隔离**：`ota.url`、`report`、`survey`、`net.test` 在独立 `io-rpc` 任务执行，不阻塞 `status`、`stop`、`cancel`、`ota.cancel` 等控制面命令。
-- **多目标上报（4 槽）**：`targets.list`、`targets.set`（`id` 1–3、`enabled`、`name`、`url`、`topic`、`ackTopic`、`token`、`port`、`timeoutMs`、`periodS`、`retryS`、`batch`、`format`、`source`、`client`、`ackMode`、`types`、`protocol`、`band`、`channel`）、`targets.delete`（`id` 1–3）。槽位 0 与 `target.*`/`reporting.*` 同步。
-- **多任务调度（8 槽）**：`jobs.list`、`jobs.set`（`id` 1–7、`enabled`、`name`、`trigger`、`action`、`mask`、`durationS`、`periodS`、`minute`、`endMinute`、`days`、`threshold`、`holdS`、`cooldownS`、`rounds`、`conflict`、`priority`、`targetId`）、`jobs.delete`（`id` 1–7）、`jobs.run`（`id` 0–7）。槽位 0 与 `job.*` 同步。
+- **慢速 I/O 隔离与期限优先**：`ota.url`、`report`、`survey`、`net.test`、`targets.migrate` 在独立 `io-rpc` 任务执行，不阻塞 `status`、`stop`、`cancel`、`ota.cancel` 及限时/轮数停止、断网恢复、USB/BLE 周期本地推送。管理窗口到期遇到慢速 I/O 时发出协作取消信号并记录 `windowDefers`。
+- **多目标上报（4 槽）与归档迁移**：`targets.list`（附 `bound`/`bindMatch`/`bindConflict`）、`targets.set`（`id` 0–3；槽位 0 同步 `target.*`/`reporting.*` 并支持独立设置 `ackTopic`/`token`/过滤）、`targets.delete`（`id` 1–3）、`targets.migrate`（需 `rev`、`id`、`confirm:"MIGRATE"` 及 `mode:"verify"` 或 `mode:"new_client"` + `newClient`）。
+- **多任务调度（8 槽）**：`jobs.list`、`jobs.set`（`id` 1–7，支持 `trigger` 0–5、`conflict` 0–2、`priority` 0–3、`missPolicy` 0–2、`graceMin` 1–1440、`maxRetries` 0–12、`retryS` 5–3600）、`jobs.delete`（`id` 1–7）、`jobs.run`（`id` 0–7）、`jobs.cancel`（`id` 0–7，取消等待/重试/排队实例）。槽位 0 与 `job.*` 同步。
 - **网络测试与扫描**：
   - `{"cmd":"net.test","url":"http://...","timeout":3000}`：返回 `reachable`、`httpCode`、`latencyMs`、`testError`。
   - `survey` 新增 `channel`、`band`、`dwell`、`max` 参数，并在返回中明确报告 `total`、`returned`、`truncated`。
@@ -72,7 +72,11 @@ RP1 ab01 - ?
 
 ## 可靠归档
 
-目标 source=2 时按历史增量发送。ackMode=0 为尽力传输，新建扩展目标默认使用该模式。ackMode=1 为可靠归档，要求 HTTPS 或 MQTTS、无过滤、完整索引和独立的逻辑归档客户端。MQTTS 需扩展槽 1–3 指定精确 ackTopic。主槽没有独立的 ackTopic，可靠模式使用 HTTPS。非加密端点仍可用于隔离网络中的尽力发送。
+目标 source=2 时按历史增量发送。ackMode=0 为尽力传输，新建扩展目标默认使用该模式。ackMode=1 为可靠归档，要求 HTTPS 或 MQTTS、无过滤、完整索引和独立的逻辑归档客户端。MQTTS 要求指定精确无通配符的 `ackTopic`（槽位 0 可先经 `targets.set(id=0)` 设置，未配置则在保存前即返回 `ESP_ERR_NOT_SUPPORTED`）。非加密端点仍可用于隔离网络中的尽力发送。
+
+归档目的地迁移通过 `targets.migrate` 执行：
+- `mode:"verify"`：设备向新端点发送前缀核验挑战（HTTPS 头 `X-Probe-Action: verify-prefix` + `X-Probe-Expected-Through`，或 MQTTS 行 `RP1-VERIFY <device> <gen> <client> <tx> <expected>`）；仅当接收端在 SQLite 中确认持有连续完整前缀 `1..expected` 并返回 `confirm:"MIGRATE PREFIX"` 时，设备才更新 NVS 绑定哈希并延续累计 ACK。
+- `mode:"new_client"`：切换至 `ack==0` 且未被占用的逻辑客户端槽位建立独立新归档，不清除原客户端进度也不删除历史。
 
 - HTTP POST 每次一条，头 X-Probe-Device 为 eFuse 基础 MAC 的 12 位小写十六进制，X-Probe-Generation 为十进制字符串，X-Probe-Client 为 0–3，X-Probe-Tx 为逐条随机 32 位十六进制。设备显示名不作为主键。服务端若配置令牌，需 Authorization Bearer。归档响应需成功状态及精确 Content-Length，1–383 字节。设备循环读满并验证完整性，截断、超长和缺失确认均触发重发。
 - 可靠 MQTT 的 payload 为 ASCII 行 RP1、设备 ID、代次、客户端、tx，五项按单空格连接，后接 LF 和一条原格式数据。等待精确主题对应 SUBACK 成功后以 QoS 1 发布。PUBACK 只表明 broker 收到。确认队列每连接两项，按偏移连续重组，拒绝 retained、越界及错误主题。一个连接一次只发送一条，连接、订阅、发送和等待确认共用 timeoutMs 预算。凭据使用设备 ID 和目标 token。必须配置 broker 的发布和订阅权限，避免其他参与者伪造确认。
