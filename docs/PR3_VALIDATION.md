@@ -124,3 +124,32 @@ python tools/history_decode.py --log docs/evidence/pr3/soak.log
 [最终集成](evidence/pr3/close/verify.log) 使用 bd66b66，ELF 前缀 f651a2b15。测试链接包装器模拟提交前临时拒绝，切换存储实例后过期请求未停扫。再次触发 Flash 满后，前两次拒绝，第三次走真实调度器，ticket 8 为 FINISHED、返回 ESP_OK、无线状态 MON_IDLE。开启和关闭记录各 30 秒，双频、BLE、ED 均有观测。快读零丢弃，阻塞订阅者分别丢弃 931 和 1025 条。94 条统计及信道记录中 85 条跨窗。完整遍历 3539 条，双模拟客户端确认至 34280，软件重启后验证保护、解除、删除与精确缺口。
 
 本轮先备份 16 MiB，确认原历史全 FF。结束时核对同一 C5、254 个非空控制槽的 CRC 和隔离代次，清除隔离测试历史，写回原 4 MiB ota_0 并通过 esptool 哈希验证。未清空 NVS，测试命名空间可能保留状态。未改动 S3。实物断电、冷启动和长期磨损 NOT RUN，独立 802.15.4 MAC 信号源 BLOCKED。见 [校验清单](evidence/pr3/close/SHA256SUMS)。
+
+
+## Schema 7 最终验收
+
+本轮固件源码 [f6225e5](https://github.com/787x/ESP32-RF-Probe/commit/f6225e5f1ee5ceb6ccab02396a545cd3c51fd812)。后续补充主机测试、Python 解码及验收脚本、API 注释和文档，无固件行为差异。[构建清单](evidence/pr3/final7/images.txt) 中各目录依次给出分区检查、BIN 和 ELF 的 SHA-256。IDF v5.5.4 正式应用 1376784 B，PR1/2 测试 1472000 B，无 CSI 1470320 B，压力 1395504 B，集成 1397280 B。未更改分区或 Kconfig。原 2d88f8f 的 1810 秒压力记录证明此前的日志写入、回收、重放和并发读取表现。本轮只调整信号解释、缓存内设备巡检及配置，未改 HR3/HM3、无线调度和提交协议，未重新执行 1810 秒长测。
+
+### 复现
+
+```powershell
+python tests/check_history.py
+python tests/check_parsers.py
+python tests/check_history_device.py docs/evidence/pr3/close/soak.log --closeout
+python tests/check_history_device.py docs/evidence/pr3/final7/verify.log --target
+python tests/check_monitor.py docs/evidence/pr3/final7/regression.log --review3
+```
+
+[主机 ASan](evidence/pr3/final7/host.txt) 验证所有类型的瞬时信号预期、旧快照、新快照、CSI 三种详细度、0 与 127，以及四种导出。测试用可控时钟和设备表替身驱动与固件共用的 h_snapshots。覆盖单侧和双侧限速、空槽、禁用类型、超期、冲突、元数据淘汰、写入放弃、重试失败不续期、RAM 轮转和删除。保留原故障注入和持久化参考模型。配置文本上界 6349 B（含结束符），PROBE_TEXT_MAX 仍为 8192 B。
+
+[旧日志收尾复验](evidence/pr3/final7/closeout.txt) 固定 2d88f8f 原始日志哈希与 ELF 前缀。旧日志的最终总编程和擦除量只在固件内断言，脚本用归档值 5263304 B 和 2136 页交叉检查，STOP PASS 在固件内已核验实际停扫。新压力固件另打印 totals、result、scanning，且要求 AP 和 BLE 都有样本。9 个反例验证关键字段缺失、零值、终态和写擦计数错误均被对应语义检查拒绝。旧 --reliability 模式继续可用。新日志需附 --build 构建目录和 --source 源码提交，核对串口 ELF 前缀与镜像内 ELF 摘要，源码参数由构建者提供。已归档两份原始日志可按固定哈希离线核验。
+
+### 实机结果
+
+仅使用已备份的 COM6 ESP32-C5HR8 v1.2。启用 PROBE_HISTORY_TEST 和 PROBE_HISTORY_VERIFY，空白隔离分区启动时先执行新测试，已有压力历史仍可运行原集成流程。[实机日志](evidence/pr3/final7/verify.log) 与 [检查结果](evidence/pr3/final7/target.txt) 对应 ELF 0a64a0f08。
+
+- AP/BLE 各限 6 Hz，snapshot_s=2，补偿间隔 1 秒、期限 8 秒，启用 BLE 去重和地址启动期散列。30 秒时两表各完成 9 轮，周期快照分别持久化 20 和 17 条（约 0.67 和 0.57 条/秒）。补偿入池 34 条、提交 31 条、待补偿 12 键、过期 41 次、替换 94 次、延后 1504 次。延后按槽或入池失败计，不能当成丢失设备数。真实环境出现明显冲突，不能保证所有声明都能补回。
+- 停止并提交后的分区编程量 79432 B，按 30 秒名义采集期约 2648 B/s，含启动、尾窗和诊断。缓存容量 474，峰值 79488 B，分配 1804544 B，内部堆最低 57156 B、PSRAM 最低 5277508 B、存储栈余量 4112 B。同一集成对照设置下总分配由 1956528 增至 1961352 B（+4824 B），无逐帧分配。短测最低水位不可替代长测。
+- 实际 CSI 查询和 Binary 导出经 Python 独立 CRC 解码均为 −46 dBm。关闭补偿、改为隐藏地址、保存并重载后再运行 12 秒，补偿无新增、待处理为零，两表周期进度继续推进。80 KiB NVS 实测剩余 1928/2520 entries。后续 Flash STOP 前两次拒绝后真实完成，双频、BLE、ED 对照快读零丢弃，94 条统计中 85 条跨窗，重启核对双 ACK、保护及 ID 961 的删除缺口。
+- [PR1/PR2 原始回归](evidence/pr3/final7/regression.log) 与 [自动检查](evidence/pr3/final7/monitor.txt) 通过至 POWER_CYCLE_REQUIRED，覆盖 5298 B Blob 往返、NVS 故障和回滚、RF Gate、异步控制、CSI 及监测。注入的故障信息保留。未独立制造指定真实设备变化，拒收类型与请求期限边界由确定性主机测试验证。
+- 前置 16 MiB 备份确认原 history 全 FF。结束核对同一设备、隔离代次和 5 个非空控制快照 CRC，擦除测试历史后写回原 4 MiB ota_0 并通过哈希校验。未擦 NVS，测试命名空间可能保留状态。物理断电、冷启动和长期磨损 NOT RUN，独立 802.15.4 MAC 信号源 BLOCKED。[校验清单](evidence/pr3/final7/SHA256SUMS)。

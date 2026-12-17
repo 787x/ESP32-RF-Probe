@@ -81,3 +81,25 @@ with tempfile.TemporaryDirectory() as folder:
         require(all(len(r) == 38 for r in rows), "CSV columns")
         require([decode(bytes.fromhex(row[-1])) for row in rows] == reference, "CSV mismatch")
     print("PASS independent HR3 v1 / CBOR / JSONL / CSV cross-check")
+
+    # Fail for each semantic reason before checking the archive hash.
+    check = root / "tests/check_history_device.py"
+    original = (root / "docs/evidence/pr3/close/soak.log").read_bytes()
+    bad = work / "bad.log"
+    for old, new, reason in (
+        (b"PR3 STATS_ONLY", b"missing", "missing PR3 STATS_ONLY"),
+        (b"commits=309", b"commits=0", "STATS_ONLY coverage"),
+        (b"ap=616", b"ap=0", "missing device sample"),
+        (b"ble=491", b"ble=0", "missing device sample"),
+        (b"ticket=18", b"ticket=0", "STOP did not complete"),
+        (b"STOP PASS", b"STOP BUSY", "missing PR3 STOP PASS"),
+        (b"control=527644", b"control=527643", "wear totals"),
+        (b"erases=111/2025", b"erases=110/2025", "wear totals"),
+        (b"purged=2", b"purged=0", "configuration evidence"),
+    ):
+        require(old in original, "missing fixture")
+        bad.write_bytes(original.replace(old, new))
+        result = subprocess.run([sys.executable, check, bad, "--closeout"],
+                                capture_output=True, text=True)
+        require(result.returncode and reason in result.stderr, (old, result.stderr))
+    print("PASS nine negative closeout cases")

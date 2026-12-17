@@ -38,6 +38,8 @@ static inline bool history_source_valid(const history_record_t *r)
 {
     return r->event.meta.boot_id && (!history_snapshot(r) || r->snapshot_us);
 }
+// Instantaneous dBm only, including CSI with or without IQ. Zero is valid.
+// ED uses event.dbm. Aggregated signal and noise belong to the stats payload.
 static inline bool history_rssi_valid(const history_record_t *r)
 {
     unsigned t = r->event.meta.type;

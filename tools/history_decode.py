@@ -1,4 +1,8 @@
-"""Decode a binary HR3 stream, or a PR3 test log with --log. Standard library only."""
+"""Decode a binary HR3 stream, or a PR3 test log with --log. Standard library only.
+
+rssi is signed dBm for Wi-Fi, AP, CSI, BLE and 802.15.4, or None if invalid.
+Use payload.dbm for ED and the payload distributions for statistics. Legacy
+snapshots have untrusted provenance. Never infer validity from rssi != 0."""
 import argparse
 import json
 import math
@@ -160,7 +164,7 @@ def decode(data):
     out["snapshot"] = snap
     out["snapshot_us"] = out["first_window"] if snap else None
     out["source_valid"] = bool(out["boot_id"] and (not snap or out["snapshot_us"]))
-    out["rssi_valid"] = t in (0, 1, 3, 4) and out["source_valid"] and out["rssi"] != 127
+    out["rssi_valid"] = t in (0, 1, 2, 3, 4) and out["source_valid"] and out["rssi"] != 127
     if not out["rssi_valid"]:
         out["rssi"] = None
     out["provisional"] = bool(out["token"])

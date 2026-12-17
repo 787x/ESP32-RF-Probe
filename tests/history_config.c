@@ -5,9 +5,22 @@
 int main(void)
 {
     size_t bound = 1;
+    unsigned policy_fields = 0;
     for (size_t i = 0; i < probe_schema_count(); i++) {
         probe_field_t f;
         assert(!probe_schema_field(i, &f));
+        if (!strcmp(f.name, "storage.compensate") || !strcmp(f.name, "storage.retry_s") ||
+            !strcmp(f.name, "storage.retry_ttl_s")) {
+            assert(f.dependency && strstr(f.dependency, "changes") &&
+                   !strcmp(f.apply, "storage-commit"));
+            if (f.type == FIELD_BOOL)
+                assert(f.initial.number == 1 && f.max == 1 && !f.min);
+            else
+                assert(!strcmp(f.unit, "s") && f.min == 1 &&
+                       ((f.initial.number == 5 && f.max == 3600) ||
+                        (f.initial.number == 60 && f.max == 86400)));
+            policy_fields++;
+        }
         unsigned n = f.max;
         if (f.type != FIELD_STRING) {
             n = 1;
@@ -20,7 +33,7 @@ int main(void)
     }
     printf("schema maximum %zu bytes cfg=%zu\n", bound, sizeof(probe_config_t));
     fflush(stdout);
-    assert(bound <= PROBE_TEXT_MAX);
+    assert(bound <= PROBE_TEXT_MAX && policy_fields == 3);
     probe_config_t c, d;
     char text[PROBE_TEXT_MAX];
     for (int v = 1; v <= 6; v++) {
@@ -35,6 +48,9 @@ int main(void)
         assert(!probe_decode(text, &d));
         assert(!memcmp(&c, &d, sizeof(c)));
     }
+    assert(!probe_decode("version=6\nstorage.enabled=1\nstorage.snapshot_s=73\nstorage.changes=0", &c));
+    assert(c.version == 7 && c.storage.enabled && c.storage.snapshot_s == 73 &&
+           !c.storage.changes && c.storage.compensate && c.storage.retry_s == 5);
     assert(!probe_decode("version=5\nstorage.enabled=1", &c) && c.storage.enabled);
     assert(probe_decode("version=6\nstorage.compensate=1", &c) == ESP_ERR_INVALID_VERSION);
     assert(probe_decode("version=7\nstorage.retry_s=0", &c) == ESP_ERR_INVALID_ARG);

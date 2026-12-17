@@ -6,14 +6,14 @@
 
 1. probe_start 加载 NVS 后在启动监测之前挂载 history。待命和手动模式同样可查历史。首次挂载顺序读取全部 8064 KiB，空白时先生成临时随机代次，首次写入才提交。存储失败保留诊断，不用它替代无线驱动状态。FEATURE_STORAGE 表示记录路径，FEATURE_HISTORY_READ、FEATURE_HISTORY_SYNC 和 FEATURE_HISTORY_EXPORT 单独查询。FEATURE_RAW_FRAMES 为 CAP_NO_BUILD。
 2. history.c 使用 readers.c 的共享订阅实现。统计、信道和状态单独使用 DROP_LOW，容量取 min(256, 16 + monitor_estimate.records × (1 + ceil(stall_ms / 统计周期毫秒)))。详细流 DROP_NEW，仅订阅已选类型，容量为 min(256, 8 + floor(各类限速之和 × stall_ms / 1000))，不限速类型按 256 Hz 估算。每路按 monitor_event_t 大小给字节上限，PR2 以所选最大类型对齐分配。硬上限、状态洪峰和超预算停顿均可导致丢失。
-3. 内部栈 5120 B、优先级 3 的任务每次休眠一 tick，再通过 monitor_read 先处理至多 256 条统计流和 32 条详细流。统计和原始事件不会进入 Flash 回调。monitor_queue 读投递计数。快照每轮最多读四个 monitor_snapshot 的 AP 或 BLE 槽，只读隐私处理后的内容。快照以最近观测时间为准，reader、sequence、capture 为 0，不能当作新接收。AP 变化依赖 128 个直接映射的声明指纹槽，比较 SSID、信道、带宽、PHY 和主要安全声明，碰撞会影响去重。隐藏地址时保守保留。BLE 按隐私过滤后的地址、地址类型、SID 和响应类别比较声明，排除次数、RSSI 和时间。两者仅在入池成功时更新指纹，限速或满池拒绝允许后续重试。缓存淘汰或放弃提交相关类型时保守清空指纹表，可能多记。变化补偿与定期快照共享类型限速，繁忙时会推迟。每条独立解码。
+3. 内部栈 5120 B、优先级 3 的任务每次休眠一 tick，再通过 monitor_read 先处理至多 256 条统计流和 32 条详细流。统计和原始事件不会进入 Flash 回调。monitor_queue 读投递计数。快照每轮最多读四个 monitor_snapshot 的 AP 或 BLE 槽，只读隐私处理后的内容。快照以最近观测时间为准，reader、sequence、capture 为 0，不能当作新接收。AP 变化依赖 128 个直接映射的声明指纹槽，比较 SSID、信道、带宽、PHY 和主要安全声明，碰撞会影响去重。隐藏地址时保守保留。BLE 按隐私过滤后的地址、地址类型、SID 和响应类别比较声明，排除次数、RSSI 和时间。两者仅在入池成功时更新指纹，限速或满池拒绝允许后续重试。待写项淘汰或放弃时仅使相应最新 token 的基线失效。变化补偿与定期快照共享类型限速，繁忙时会推迟。每条独立解码。
 4. history_cache.c 使用 PSRAM 固定记录池，容量 min(records, floor(cache_kib × 1024 / sizeof(history_record_t)))，cache、pending、peak 按槽占用计。RAM 模式读取 token，永远不分配持久 ID。混合模式可同时放 RAM 项和待提交项。仅 Flash 模式下一轮即尝试写入。其他模式依照最早待写时间、待写槽字节数或记录高水位启动排空。容量触发时允许在低水位且低于批量阈值后暂停，超时继续排空。每轮最多 writes 条，维护最多 maintenance 次尝试。队列与缓存均无逐事件堆分配。
 5. 单个服务互斥量串行化索引、缓存和 Flash 操作。调用使用内部栈，普通入口最多等锁 500 ms，持锁期间不调用客户端 sink。只有明确的 stop-monitor 策略在释放锁后提交 STOP。请求带产生时的调度计划代次。调度器在同一临界区比较代次、检查忙状态并发布命令。成功完成计划命令才推进代次。忙时在同一计划内退避重试，旧请求不向新计划重发。stop_result 表示命令结果，提交后未完成时保留 stop_ticket，任务轮询终态。超时取消和未完成均不能证明已停扫，实际状态查询 monitor_status。Flash 分区操作经 512 B 内部缓冲分段，未修改 SPI1 或 PSRAM 配置。单核共享缓存下写擦仍可能暂停执行。吞吐受实际介质及无线负载影响。
 6. history_flush 在进入时固定待提交 token 上界，按预算释放锁让出运行时间，新到记录不扩大承诺范围。成功代表范围内所有 Flash 项已提交并读回，RAM 项仍然易失。PR2 队列中尚未被读取的事件不属于本次 flush。需完整尾窗时先 monitor_stop，再等待订阅排空。停止、暂停和恢复由 PR2 结窗，消费者仍然运行。未提交数据可能因配置切换、溢出或断电消失。RAM 满触发 stopped 时仍读取订阅并结算拒收，已有 Flash 项可后台排空或手动提交。Flash 停止策略、限写、I/O 失败会保留未完成项并使 flush 报错。满载丢新策略下后台放弃的项计入 write_loss。停止状态可通过切换存储策略或关闭再启用复位。
 
 ### 事务和隐私
 
-v1–v5 沿用旧迁移，保留显式 storage.enabled、mode、quota_bytes、batch_s、retention_days、overflow 和 compression。缺省记录关闭。v6 新字段不能写入低版本文本。普通导出沿用字段白名单，历史另行读取。默认 NETWORK_STANDBY 无扫描。RF Gate、OTA、网络和 Beacon 行为未变。
+v1–v5 沿用旧迁移，保留显式 storage.enabled、mode、quota_bytes、batch_s、retention_days、overflow 和 compression。缺省记录关闭。v6 的全部存储配置照旧读取，v1–v6 均补齐新增的三项 v7 默认值，保存时写入 v7。新字段不能写入低版本文本。旧固件不支持直接读取 v7。普通导出沿用字段白名单，历史另行读取。默认 NETWORK_STANDBY 无扫描。RF Gate、OTA、网络和 Beacon 行为未变。
 
 运行中保存先验证并申请候选缓存和订阅，再写 NVS 双槽及选择键。候选读者暂停收件，旧读者保留至提交。替换时复用原有读者位置，可与两个外部订阅者共存。调度器在旧尾窗与新 revision 间切换已准备的队列。存储任务在事务中暂停消费，使用新策略要等 manager.c 真正采用配置。失败释放候选，恢复旧路径。加载共用此流程，跳过 NVS 写入。ESP_ERR_NOT_FINISHED 时立即取 probe_apply_ticket()，SAVE_COMMITTED 期间 probe_get 仍为旧值。查询 monitor_command 及 SAVE_EFFECTIVE、SAVE_DIVERGED 和 synchronized。CONFIG_SAVED 仅作通知。沿用 PR2 的断电限制，选择键提交后运行采用前复位可能加载候选。
 
@@ -21,7 +21,7 @@ v1–v5 沿用旧迁移，保留显式 storage.enabled、mode、quota_bytes、ba
 
 切换实例时更新 epoch。继续启用且隐私一致时，在正式采用边界消费有限的旧队列，按原槽序迁移目的地和详细度仍兼容的记录，最多填到新容量。有迁移项时原有 token 和待提交属性随记录迁移，无迁移项的新 epoch 从 token 1 开始，新策略负责后续写入。过滤变更只影响新收件。关闭类型、改变详细度、实际目的地变化、容量不足时丢弃不兼容或多余项。关闭记录、隐私改变、运行快照失效时清空旧实例。purged 统计丢弃缓存和撤销队列，缓存另按类型计入 cache_loss。继续启用且有空槽时尽力记录切换损失。需保留不兼容的待提交数据应先 flush。隐私修改不追溯既有 Flash 记录。已返回的副本归调用者管理。历史内容可能有标识符和设备声明，PR4 需独立鉴权。逻辑删除、回收和整区格式化均不承诺取证级安全擦除。
 
-## 配置 Schema 6
+## 配置 Schema 7
 
 以下键均以 storage. 开头，由 probe_schema_field 枚举。数值为十进制，布尔为 0 或 1。除申请资源失败外，保存并采用后生效。KiB 为 1024 B。原始统计周期 scheduler.stats_s、保存周期、批量提交周期和未来 reporting.period_s 分别独立。
 
@@ -40,6 +40,9 @@ v1–v5 沿用旧迁移，保留显式 storage.enabled、mode、quota_bytes、ba
 |soft_mask|0|0–4095，按类型位允许超出非零 maxKiB 借用，压力下优先返还|
 |stats_s / snapshot_s|0 / 0|各 0–86400 秒。0 分别为不跨窗合并、关闭定期快照|
 |changes|1|开启 AP、BLE 变化筛选。周期快照独立|
+|compensate|1|布尔，需启用记录、changes 和对应 AP 或 BLE 类型|
+|retry_s|5|1–3600 秒，补偿巡检完成到下一轮的最短间隔|
+|retry_ttl_s|60|1–86400 秒，从首次拒收或失去待提交项开始，必须 ≥ retry_s|
 |protocols / bands / channel|0 / 0 / 0|0 全部。协议位 1 Wi-Fi、2 BLE、4 MAC、8 ED，合计 0–15。频段位 1 低频、2 高频，合计 0–3。信道 1–177 精确相等。总表全局，状态不按信道排除|
 |compression|1|开启零游程压缩，仅缩小时采用|
 |age_s / rollup_s|0 / 0|0–315360000 秒和 0–86400 秒，均零关闭或均正。源段最新记录最小年龄和一次合并最大跨度|
@@ -77,7 +80,7 @@ history 位于 [0x820000, 0x1000000)，数据 subtype 0x40。2016 个 4096 B 扇
 
 ### 回收事务和恢复顺序
 
-1. 读取所有有效控制快照，选最大序号。兼容原 HM3 v1，无回收意图。新快照写 v2，偏移 188 存 32 位目标数据页号，零表示无回收。CRC 覆盖前 248 字节。旧 PR3 无法理解 v2 和扩展提交字，升级后不支持直接降级。HR3、配置版本及分区不变。
+1. 读取所有有效控制快照，选最大序号。兼容原 HM3 v1，无回收意图。新快照写 v2，偏移 188 存 32 位目标数据页号，零表示无回收。CRC 覆盖前 248 字节。旧 PR3 无法理解 v2 和扩展提交字，升级后不支持直接降级。HR3 和分区不变。
 2. 控制页轮换前，在上一个有效快照的 COM1 字中清 bit 1，读回后才可擦相邻下一页。核验全 FF 后清 bit 6 并读回。已有空白页直接使用。仅当最新快照具有未完成轮换标志且其后没有可用同页槽时，恢复才重擦该目标。未完成的快照不参与 ACK、保护和高水位选择。无法解释的控制损坏停止写入。
 3. 普通淘汰、空页回收和替换源页都先持久化包含目标及高水位的快照。此时淘汰已获授权。启动先完成最新未结回收，再扫描数据。已空白直接完成，部分擦除可重试。若检查到已提交的更新页则拒绝擦除。核验全 FF 后清该快照提交字的 bit 0，读回后才允许复用。每次回收编程 260 B，非空控制页轮换另需 8 B。恢复必需的事务收尾发生在加载运行限额之前。
 4. HR3 正文后单独编程 COM1。可识别的头部前缀、尾部半写、未完成提交字只封存该页，读回失败时持久化结果以重挂载为准。完整提交仍须通过 CRC 和代次校验。显式删除仅全零删除字生效，部分删除保持有效，可重试。未知损坏不按普通垃圾回收。此协议针对顺序编程前缀中断及独立 NOR 位清零，任意介质损坏不保证自动修复。
@@ -133,10 +136,44 @@ monitor_snapshot 在 PR2 同一个互斥区读取已过滤设备缓存、boot_id
 
 HR3 v1 字节布局不变。AP/BLE 的 reader 和 sequence 同为零表示快照，timestamp_us 为最近观测，原未使用的 first_window 槽通过 snapshot_us 别名存放生成时的单调微秒。旧快照该值为零，来源与 RSSI 均按未验证处理，不能用于来源筛选。固件使用 history_snapshot、history_source_valid、history_rssi_valid，不能直接将零初始化的旧信号当作 0 dBm。Binary 与 CBOR 携带 HR3，tools/history_decode.py 输出同名标记。JSONL 以 null、CSV 以空列表示无效 RSSI。CSV 现为 38 列，旧 33 列读者须按列数区分，最后一列仍为 HR3。
 
-changes=1 时，限速或缓存拒收的可识别声明保留至多 128 个直接映射键。每轮最多检查四个设备槽，一轮结束后间隔 5 秒，过期键在巡检结束时清理（60 秒期限）。仅补当前仍可取得且不同于已接受指纹的声明，不恢复中间变化。地址被移除、碰撞、设备过期或会话切换可能无法补偿。changes=0 关闭该补偿，snapshot_s=0 只关闭全量定期快照。两者均服从目的地、隐私、过滤、限速和详细度。
+### 信号字段
+
+|事件|瞬时 RSSI|其他物理量|
+|---|---|---|
+|OBS_WIFI、OBS_AP、OBS_CSI、OBS_BLE、OBS_154|可信来源且值非 127 时使用有符号 dBm，包含零值|CSI 元数据、摘要、IQ 共享此规则，BLE 最值与累加值单独保留|
+|OBS_ED|无|能量检测使用 event.dbm|
+|OBS_CHANNEL、OBS_STATS|无|按对应负载解读统计、噪声和能量，不用统计平均值补瞬时值|
+|OBS_STATE、HIST_LOSS、HIST_ARCHIVE、HIST_DIAGNOSTIC|无|不提供瞬时信号|
+
+历史查询、Binary、CBOR 均保留 HR3 公共字段。旧 AP/BLE 快照即使 RSSI 字节为零也须先检查来源有效性。JSONL、CSV 和 Python 的标记与固件一致。
+
+### 周期快照和补偿
+
+AP、BLE 各有周期和补偿两个进度。每次工作任务最多检查四个设备槽，每路至多一个。成功后下次优先另一种巡检。每种设备的实时、周期和补偿记录共用同一 Hz 限制，空槽或限速时前移，不阻塞另一表。下一轮起点轮转。首次周期巡检等待 snapshot_s 秒，每轮完成后重新等待该间隔，过载时跳过受限槽，不排队追赶。一次巡检不能保证每台设备都有快照。snapshot_s=0 只关闭周期巡检。
+
+changes 控制设备声明去重。changes 和 compensate 都开时，针对可识别的拒收变化或未提交变化执行补偿。首次有请求即可巡检，完成一轮后至少间隔 retry_s。关闭任一开关不影响已配置的完整快照。关闭变化筛选时，实时记录仍受类型限速。STATS_ONLY 默认关闭设备记录，不读设备槽。
+
+补偿键和已接受指纹各 128 个直接映射槽，按已隐私处理的身份和来源计算，重试匹配还核对类型、会话和 revision。仅保存摘要、token、期限等，不复制原始地址。元数据模式下，待写项的 token 仍可定位最新基线。限速、拒收、缓存淘汰和明确放弃写入可触发补偿。临时不可写仍持有待写项时不重复入池。同一请求失败或补偿后再被淘汰不延长期限。已过期请求不能命中，每次后台最多另清理四个过期键，pending 可能短暂包含尚未清扫的项。进入停止状态暂停巡检。正常 RAM 轮转、Flash 淘汰、归档和显式删除不触发补偿。补偿不会撤销原损失。
+
+补偿只能恢复当前设备表中的最新声明。地址隐藏、直接映射冲突、设备离表、上一会话、过期或连续限速均可能无法补偿。成功切换实例时清除旧请求和指纹，兼容迁移的旧记录不跨实例重建补偿身份。申请失败仍沿用原策略与缓存。隐私切换不迁移旧缓存。修改示例（保留其他设置）：
+
+```c
+esp_err_t configure_recovery(probe_config_t *cfg)
+{
+    esp_err_t err = probe_get(cfg);
+    if (err) return err;
+    cfg->storage.changes = cfg->storage.compensate = 1;
+    cfg->storage.snapshot_s = 0;
+    cfg->storage.retry_s = 3;
+    cfg->storage.retry_ttl_s = 90;
+    return probe_save(cfg);
+}
+```
+
+调用者仍需处理异步 APPLY。history_status 的 retry_pending 为当前键数，retry_accepted 为补偿入池次数，retry_committed 为其中完成 Flash 提交的次数。retry_expired、retry_replaced、retry_cancelled 分别统计到期、冲突替换、实例切换取消。retry_missed 是没有命中且未遇限速的完整补偿轮数，不证明设备永久消失。retry_deferred 统计限速槽和入池失败次数。snapshot_accepted、snapshot_committed、snapshot_skipped、snapshot_rounds、snapshot_overruns 与 snapshot_position 按 [AP, BLE] 返回周期入池、提交、限速跳过、完成轮次、耗时达到间隔的轮次和当前进度。除瞬时量外均为启动期饱和计数，不额外写 Flash。compensated 只供 RAM 记账，不属于 HR3 持久字段。
 
 ### 低数据量与磨损
 
-STATS_ONLY 追加在原预设枚举尾部，Schema v6 和既有配置不变。默认关闭 0–5 类详情，保留综合、信道、状态、损失、归档和诊断。storage.stats_s=120，age_s=3600，rollup_s=900，order=12345。仅合并兼容连续窗口。可修改 protocols、bands 和 channel 限定信道统计，总表仍按 PR2 全局口径。仅切换记录策略时先 probe_get 取当前配置，再从 probe_preset(STATS_ONLY, &preset) 复制 storage 组并 probe_save，不改变无线计划或开机模式。
+STATS_ONLY 追加在原预设枚举尾部，既有预设编号不变。默认关闭 0–5 类详情，保留综合、信道、状态、损失、归档和诊断。storage.stats_s=120，age_s=3600，rollup_s=900，order=12345。仅合并兼容连续窗口。可修改 protocols、bands 和 channel 限定信道统计，总表仍按 PR2 全局口径。仅切换记录策略时先 probe_get 取当前配置，再从 probe_preset(STATS_ONLY, &preset) 复制 storage 组并 probe_save，不改变无线计划或开机模式。
 
 history_status 的 control_program/data_program 为自本次挂载以来成功的分区编程字节，control_erases/data_erases 为成功擦除扇区数。显式格式化重挂载后重新计数。retirement_program 与 rotation_program 是控制编程的子集，普通回收 256 B 意图和 4 B 完成标记，非空控制页轮换另需 8 B。ACK 前进、保护变更通常各 256 B，显式删除 4 B 数据区标记。logical 统计已验证 HR3 长度，generated 计原记录对齐和标记占用，written 为两区编程之和，仍用于限额。失败调用中可能已改变的字节未知。未计芯片内部写放大，不写 NVS，不提供寿命承诺。

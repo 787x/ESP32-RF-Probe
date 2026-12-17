@@ -710,6 +710,135 @@ static h_cache_t *pool(unsigned n)
     c->capacity = n;
     return c;
 }
+static int64_t test_clock(void) { return s.now; }
+static unsigned visits[2], absent, identity;
+static esp_err_t lookup(unsigned type, unsigned slot, monitor_event_t *out)
+{
+    visits[type == OBS_BLE]++;
+    if (absent || slot) return ESP_ERR_NOT_FOUND;
+    *out = item(type, 1).event;
+    out->sequence = out->window_id = 0;
+    if (type == OBS_AP) {
+        out->wifi.has_bssid = true;
+        out->wifi.bssid[0] = identity;
+    } else
+        out->ble.addr[0] = identity;
+    return ESP_OK;
+}
+static void step_walk(h_cache_t *c, int64_t advance)
+{
+    s.now += advance;
+    unsigned before = visits[0] + visits[1];
+    h_snapshots(&s, c, lookup, test_clock);
+    assert(visits[0] + visits[1] <= before + 4);
+}
+static void walk_tests(void)
+{
+    identity = 23;
+    reset();
+    h_cache_t *c = pool(32);
+    c->ap_slots = c->ble_slots = 1;
+    s.config.snapshot_s = 1;
+    s.rules[OBS_AP].hz = s.rules[OBS_BLE].hz = 1;
+    step_walk(c, 0);
+    for (int j = 0; j < 4; j++) {
+        c->last[OBS_AP] = s.now + 999999;
+        step_walk(c, 1000000);
+    }
+    assert(!visits[0] && visits[1] == 4 && s.status.snapshot_accepted[1] == 4);
+    c->last[OBS_BLE] = s.now + 999999;
+    step_walk(c, 1000000);
+    assert(visits[0] == 1 && visits[1] == 4);
+    c->last[OBS_AP] = c->last[OBS_BLE] = s.now + 999999;
+    step_walk(c, 1000000);
+    assert(visits[0] == 1 && visits[1] == 4);
+    assert(h_drain(&s, c, 32, true) && s.status.snapshot_committed[0] == 1 &&
+           s.status.snapshot_committed[1] == 4);
+    c->ap_slots = 3;
+    s.rules[OBS_BLE].dest = 0;
+    absent = 1;
+    for (unsigned j = 0; j < 3; j++) step_walk(c, 1100000);
+    assert(visits[1] == 4 && s.status.snapshot_overruns[0] == 1 && !s.status.records);
+    free(c);
+    absent = 0;
+    for (int mode = 0; mode < 5; mode++) {
+        reset();
+        c = pool(1);
+        c->ap_slots = 1;
+        s.config.changes = 1;
+        s.config.compensate = mode != 3;
+        s.config.retry_s = 2;
+        s.config.retry_ttl_s = 5;
+        s.config.ram_full = 1;
+        s.rules[OBS_AP].detail = 0;
+        s.config.mode = mode == 2 ? 1 : 0;
+        assert(!lookup(OBS_AP, 0, &c->incoming.event));
+        c->incoming.event.sequence = 123;
+        h_consume(&s, c, false);
+        assert(!c->records[0].event.wifi.has_bssid);
+        if (mode == 1) {
+            s.status.quota = 1;
+            s.config.overflow = 1;
+            assert(!h_drain(&s, c, 1, false) && s.status.write_loss[OBS_AP] == 1);
+            s.status.quota = 65536;
+        } else if (mode == 4) {
+            assert(h_drain(&s, c, 1, true) && h_erase_record(&s, 1));
+            assert(h_maintain(&s));
+        } else {
+            c->incoming = item(OBS_ED, 2);
+            h_consume(&s, c, false);
+        }
+        if (mode >= 2) {
+            assert(!c->retry_count);
+            unsigned before = visits[0];
+            step_walk(c, 3000000);
+            assert(visits[0] == before);
+        } else {
+            assert(c->retry_count == 1);
+            absent = 1;
+            step_walk(c, 0);
+            absent = 0;
+            step_walk(c, 1999999);
+            assert(s.status.retry_missed == 1 && !s.status.retry_accepted);
+            step_walk(c, 1);
+            assert(!c->retry_count && s.status.retry_accepted == 1 && !s.status.retry_committed);
+            assert(c->records[0].storage_missing == 1 && !c->records[0].event.detail);
+            if (mode == 1) {
+                assert(h_drain(&s, c, 1, true) && s.status.retry_committed == 1);
+                assert(get(1).storage_missing == 1);
+            } else {
+                c->incoming = item(OBS_ED, 3);
+                h_consume(&s, c, false);
+                assert(c->retry_count);
+                s.config.ram_full = 0;
+                step_walk(c, 2000000);
+                assert(c->retry_count && s.status.retry_deferred);
+                for (int j = 0; j < 32; j++) step_walk(c, j ? 0 : 1000000);
+                assert(!c->retry_count && s.status.retry_expired == 1);
+            }
+        }
+        free(c);
+    }
+    reset();
+    c = pool(1);
+    c->ap_slots = c->ble_slots = 1;
+    s.config.changes = s.config.compensate = s.config.snapshot_s = 1;
+    s.config.retry_ttl_s = 15;
+    s.config.retry_s = 1;
+    c->incoming = item(OBS_ED, 3);
+    h_consume(&s, c, false);
+    for (identity = 1; identity <= 150; identity++) {
+        c->incoming = (history_record_t){0};
+        assert(!lookup(OBS_AP, 0, &c->incoming.event));
+        h_consume(&s, c, false);
+    }
+    assert(c->retry_count <= 128 && s.status.retry_replaced >= 22);
+    step_walk(c, 0);
+    step_walk(c, 1000000);
+    assert(s.status.snapshot_rounds[0] && s.status.snapshot_rounds[1]);
+    free(c);
+    puts("PASS actual AP/BLE walks, independent Hz, overrun, retry TTL, collisions, metadata loss and deletion");
+}
 static void cache_retries(void)
 {
     for (unsigned type = OBS_AP; type <= OBS_BLE; type += OBS_BLE - OBS_AP) {
@@ -1235,6 +1364,7 @@ int main(void)
     model();
     reuse_recovery();
     boundary_cuts();
+    walk_tests();
     cache_retries();
     ram_cursors();
     pressure();
