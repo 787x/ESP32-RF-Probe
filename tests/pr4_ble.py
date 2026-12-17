@@ -17,7 +17,12 @@ async def main(port, address):
         async with Client("ble:" + matches[0].address) as ble:
             ble.key = key
             for cmd in ("status", "config", "schema", "history"):
-                result = await ble.call(cmd)
+                try:
+                    result = await ble.call(cmd)
+                except Exception:
+                    status = await usb.call("status")
+                    print(cmd, {k: v for k, v in status.items() if k.startswith(("att", "ble"))}, flush=True)
+                    raise
                 assert not result["error"]
                 ref = await usb.call(cmd)
                 assert result["rev"] == ref["rev"]

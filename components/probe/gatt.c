@@ -16,7 +16,13 @@ static bool notify, configured, authorized;
 static char *rx, *tx;
 static unsigned used, offset, remain;
 static int64_t deadline;
-static atomic_uint lost;
+static atomic_uint lost,denied,sent,received,notify_errors;
+void gatt_info(cJSON *o){
+ NUM(o,"attDenied",denied);NUM(o,"attSent",sent);NUM(o,"attReceived",received);NUM(o,"attErrors",notify_errors);
+ if(lock&&xSemaphoreTake(lock,0)){
+ NUM(o,"attNotify",notify);NUM(o,"attUsed",used);NUM(o,"attRemain",remain);NUM(o,"attEpoch",epoch);
+ xSemaphoreGive(lock);}
+}
 unsigned gatt_lost(void) { return lost; }
 void ble_store_config_init(void);
 esp_err_t clear_bonds(void) {
@@ -46,11 +52,12 @@ static const ble_uuid128_t service = UUID(1), pipe_uuid = UUID(2);
 static int access_cb(uint16_t c, uint16_t a, struct ble_gatt_access_ctxt *ctxt, void *arg) {
     if (!lock || !xSemaphoreTake(lock, 0))
         return BLE_ATT_ERR_INSUFFICIENT_RES;
-    int rc = 0;
+    received++;int rc = 0;
     unsigned len = OS_MBUF_PKTLEN(ctxt->om);
     if (!notify || c != conn || remain || !len || used + len > INPUT + 1 ||
         (used && rx[used - 1] == '\n'))
-        rc = BLE_ATT_ERR_UNLIKELY;
+        {denied=!notify?1:c!=conn?2:remain?3:!len?4:used+len>INPUT+1?5:6;
+        rc = BLE_ATT_ERR_UNLIKELY;}
     else if (os_mbuf_copydata(ctxt->om, 0, len, rx + used))
         rc = BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     else {
@@ -221,6 +228,7 @@ void gatt_tick(void) {
             xSemaphoreGive(lock);
             int rc=om?ble_gatts_notify_custom(peer,handle,om):BLE_HS_ENOMEM;
             xSemaphoreTake(lock,portMAX_DELAY);
+            if(rc)notify_errors++;else sent++;
             if (!rc&&generation==epoch) {
                 offset += n;
                 remain -= n;

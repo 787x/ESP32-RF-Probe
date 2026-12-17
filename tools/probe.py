@@ -39,6 +39,10 @@ class Client:
             await self.ble.connect()
             self.q = asyncio.Queue(2048)
             await self.ble.start_notify(PIPE, lambda _, data: self.q.put_nowait(data))
+            if os.name=="nt":
+                await self.ble.stop_notify(PIPE)
+                await asyncio.sleep(.25)
+                await self.ble.start_notify(PIPE, lambda _, data: self.q.put_nowait(data))
         elif not self.address.startswith(("http://", "https://")):
             import serial
             self.port = serial.Serial(timeout=2, write_timeout=4)
@@ -80,7 +84,7 @@ class Client:
                         await self.ble.write_gatt_char(PIPE, data[i:i+20], response=True)
                         break
                     except BleakError as exc:
-                        if getattr(exc, "code", None) != 17 or trial == 5:
+                        if getattr(exc, "code", None) not in (14,17) or trial == 5:
                             raise
                         await asyncio.sleep(.04 * (trial + 1))
             reply = bytearray()

@@ -152,7 +152,7 @@ void link_request(char *input, char *out, bool usb) {
 }
 void link_info(cJSON *o) {
     extern unsigned gatt_lost(void);
-    NUM(o, "gattDrops", gatt_lost());
+    extern void gatt_info(cJSON *);gatt_info(o);NUM(o, "gattDrops", gatt_lost());
     NUM(o, "usbDrops", usb_drops);
     NUM(o, "queued", uxQueueMessagesWaiting(queue));
     NUM(o, "usbStack", uxTaskGetStackHighWaterMark(serial_handle));
