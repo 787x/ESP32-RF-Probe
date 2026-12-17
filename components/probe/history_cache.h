@@ -8,21 +8,36 @@ typedef struct {
     monitor_queue_t queue[2];
     h_batch_t batch;
     uint32_t stop_epoch;
-    uint32_t retry_keys[128];
-    int64_t retry_until[128];
-    unsigned retry_count;
+    struct {
+        uint32_t key;
+        int64_t until;
+        uint32_t session, revision;
+        unsigned type;
+    } requests[128];
+    unsigned retry_count, pending_type[2], expire_cursor;
     bool compensating;
-    unsigned capacity, ap_slots, ble_slots, snapshot_index, allocated;
-    int64_t stop_at, retry_at, snapshot_at, deadline, last[STORAGE_TYPES];
+    struct {
+        int64_t due, start;
+        unsigned position, offset;
+        bool matched, deferred;
+    } walk[4]; // periodic AP/BLE, compensation AP/BLE
+    bool prefer_retry[2];
+    unsigned capacity, ap_slots, ble_slots, allocated;
+    int64_t stop_at, deadline, last[STORAGE_TYPES];
     uint64_t serial, flush_to;
     bool stop_sent, draining, flushing, stop_requested;
     history_record_t incoming, trial;
     probe_record_meta_t source;
     struct {
         uint32_t key, value;
+        uint64_t token;
+        int64_t until;
     } changes[128];
     history_record_t records[];
 } h_cache_t;
+void h_snapshots(h_store_t *s, h_cache_t *c,
+                 esp_err_t (*read_slot)(unsigned, unsigned, monitor_event_t *),
+                 int64_t (*clock_us)(void));
 void h_consume(h_store_t *s, h_cache_t *c, bool snapshot);
 void h_queue(h_store_t *s, h_cache_t *c, unsigned ix, const monitor_queue_t *q);
 bool h_drain(h_store_t *s, h_cache_t *c, unsigned budget, bool force);

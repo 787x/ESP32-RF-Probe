@@ -1,6 +1,7 @@
 // Explicitly enabled integration test. Run after history_device on the isolated C5 only.
 #include "history.h"
 #include "probe.h"
+#include "nvs.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -115,6 +116,92 @@ static bool check_stop(probe_config_t *c, history_status_t *h)
     CHECK(!probe_restore());
     return true;
 }
+static bool print_wire(void *ctx, const void *data, size_t n)
+{
+    const uint8_t *bytes = data;
+    for (size_t i = 0; i < n; i++)
+        printf("%02x", bytes[i]);
+    return true;
+}
+
+// On a blank disposable partition run the targeted test before the usual
+// restart/ACK checks. Keep the existing post-soak entry path intact.
+static bool device_walks(probe_config_t *c, history_status_t *h, history_record_t *r)
+{
+    CHECK(!probe_preset(LONG_TERM, c));
+    c->privacy.address = 1;
+    c->privacy.name = c->privacy.ssid = c->privacy.service = c->privacy.manufacturer = 0;
+    strcpy(c->wifi_monitor.channels, "1,6,11,36,40,44,48");
+    c->wifi_monitor.dwell_ms = 170;
+    c->wifi_monitor.csi = 1;
+    c->scheduler.scan_s = c->scheduler.stats_s = 2;
+    c->ble_monitor.scan_duration_ms = 500;
+    c->ble_monitor.deduplicate = 1;
+    c->storage.snapshot_s = 2;
+    c->storage.retry_s = 1;
+    c->storage.retry_ttl_s = 8;
+    c->storage.batch_s = 2;
+    strcpy(c->storage.rule[OBS_CSI], "2,1,2,5,0,0,0");
+    strcpy(c->storage.rule[OBS_AP], "2,1,3,6,0,0,0");
+    strcpy(c->storage.rule[OBS_BLE], "2,1,2,6,0,0,0");
+    CHECK(!probe_save(c) && !probe_load() && !probe_get(c) && c->storage.compensate &&
+          c->storage.retry_s == 1 && c->storage.retry_ttl_s == 8);
+    CHECK(!monitor_init() && !monitor_start(MON_ALL));
+    for (unsigned i = 0; i < 6; i++) {
+        vTaskDelay(pdMS_TO_TICKS(5000));
+        CHECK(!history_status(h) && h->index_state == H_INDEX_COMPLETE);
+        printf("PR3 walks generation=%llu high=%llu rounds=%lu/%lu saved=%lu/%lu "
+               "pending=%lu accepted=%lu durable=%lu expired=%lu replaced=%lu deferred=%lu missed=%lu\n",
+               h->generation, h->high_id, h->snapshot_rounds[0], h->snapshot_rounds[1],
+               h->snapshot_committed[0], h->snapshot_committed[1], h->retry_pending,
+               h->retry_accepted, h->retry_committed, h->retry_expired, h->retry_replaced,
+               h->retry_deferred, h->retry_missed);
+    }
+    CHECK(!monitor_stop());
+    vTaskDelay(pdMS_TO_TICKS(500));
+    CHECK(!history_flush() && !history_status(h));
+    CHECK(h->snapshot_rounds[0] >= 3 && h->snapshot_rounds[1] >= 3 &&
+          h->retry_committed <= h->retry_accepted);
+    if (!h->snapshot_committed[0] || !h->snapshot_committed[1])
+        printf("PR3 BLOCKED no periodic AP/BLE sample\n");
+    CHECK(h->snapshot_committed[0] && h->snapshot_committed[1]);
+    printf("PR3 resources heap=%lu ext=%lu stack=%lu alloc=%lu capacity=%lu written=%llu peak=%lu\n",
+           h->internal_min, h->external_min, h->stack, h->allocated, h->cache_capacity,
+           h->written, h->peak);
+    history_cursor_t cursor = {0};
+    history_range_t gap;
+    history_filter_t f = {.types = 1u << OBS_CSI};
+    history_result_t rc;
+    do {
+        rc = history_next(&f, &cursor, r, &gap);
+    } while (rc == H_MORE);
+    if (rc == H_END) printf("PR3 BLOCKED no CSI sample\n");
+    CHECK(rc == H_RECORD && history_rssi_valid(r) && r->event.csi.summary);
+    f.from = f.to = r->event.meta.id;
+    cursor = (history_cursor_t){0};
+    printf("PR3 CSI rssi=%d hr3=", r->event.rssi);
+    rc = history_export(&f, &cursor, H_BINARY, 64, print_wire, NULL);
+    printf("\n");
+    CHECK(rc == H_RECORD);
+    uint32_t accepted = h->retry_accepted, ap = h->snapshot_rounds[0], ble = h->snapshot_rounds[1];
+    c->storage.compensate = 0;
+    c->privacy.address = 2;
+    CHECK(!probe_save(c) && !probe_load() && !probe_get(c) && !c->storage.compensate);
+    CHECK(!monitor_start(MON_ALL));
+    vTaskDelay(pdMS_TO_TICKS(12000));
+    CHECK(!monitor_stop());
+    vTaskDelay(pdMS_TO_TICKS(500));
+    CHECK(!history_flush() && !history_status(h) && !h->retry_pending &&
+          h->retry_accepted == accepted && h->snapshot_rounds[0] > ap &&
+          h->snapshot_rounds[1] > ble);
+    nvs_stats_t stats;
+    CHECK(!nvs_get_stats(NULL, &stats));
+    printf("PR3 snapshot switch PASS schema=%u NVS free=%u total=%u\n",
+           PROBE_SCHEMA, (unsigned)stats.free_entries, (unsigned)stats.total_entries);
+    CHECK(!probe_restore() && !probe_get(c) && !history_status(h));
+    return true;
+}
+
 static bool verify(void)
 {
     CHECK(!probe_start());
@@ -122,7 +209,10 @@ static bool verify(void)
     monitor_event_t *e = heap_caps_malloc(sizeof(*e), MALLOC_CAP_SPIRAM);
     history_status_t *h = heap_caps_malloc(sizeof(*h), MALLOC_CAP_SPIRAM);
     history_record_t *r = heap_caps_malloc(sizeof(*r), MALLOC_CAP_SPIRAM);
-    CHECK(c && h && r && e && !probe_get(c) && !history_status(h) && h->state == H_READY);
+    CHECK(c && h && r && e && !probe_get(c) && !history_status(h));
+    if (h->state == H_BLANK)
+        CHECK(device_walks(c, h, r));
+    CHECK(h->state == H_READY);
     history_filter_t last = {.reverse = true};
     history_cursor_t cursor = {0};
     history_range_t gap;

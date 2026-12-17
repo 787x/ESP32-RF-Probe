@@ -122,6 +122,9 @@ static const field_t fields[] = {
     STR(storage.rule[10],13,NULL),
     STR(storage.rule[11],13,NULL),
 #undef FIELD_VERSION
+#define FIELD_VERSION 7
+    OPT(storage.compensate), SEC(storage.retry_s,1,3600), SEC(storage.retry_ttl_s,1,86400),
+#undef FIELD_VERSION
 #define FIELD_VERSION 1
     FLAG(reporting.push), FLAG(reporting.pull), SEC(reporting.period_s,1,86400),
     ENUM(reporting.format,2,true), FLAG(transport.usb), FLAG(transport.ble), FLAG(transport.wifi),
@@ -146,7 +149,7 @@ static const probe_config_t defaults = {
     .privacy={.ssid=1,.name=1,.manufacturer=1,.service=1},
     .storage = {.batch_s = 30, .quota_bytes = PROBE_HISTORY_BYTES, .retention_days = 30, .compression=1,
         .cache_kib=768,.records=512,.batch_kib=64,.high=80,.low=40,.ram_full=2,.internal_kib=24,
-        .reserve_kib=2048,.writes=8,.maintenance=2,.ack_mask=1,.changes=1,.stall_ms=1500,
+        .reserve_kib=2048,.writes=8,.maintenance=2,.ack_mask=1,.changes=1,.compensate=1,.retry_s=5,.retry_ttl_s=60,.stall_ms=1500,
         .query_budget=16,.export_chunk=512,.order="1235",.cleanup=1,.rule={
         "0,1,1,0,0,0,0","2,1,3,5,0,0,0","0,1,1,0,0,0,0","2,1,2,5,0,0,0",
         "0,1,1,0,0,0,0","0,1,2,0,0,0,0","2,1,8,0,0,0,0","2,1,8,1,0,0,0",
@@ -411,7 +414,7 @@ static esp_err_t decode_into(const char *text, probe_config_t *out)
         out->wifi_monitor.csi_raw=1;
 #endif
     }
-    if(out->version>=2 && out->version<=5) out->version=PROBE_SCHEMA;
+    if(out->version>=2 && out->version<=6) out->version=PROBE_SCHEMA;
     esp_err_t err = probe_validate(out);
 
     return err;

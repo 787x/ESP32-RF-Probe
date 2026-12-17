@@ -23,10 +23,11 @@ int main(void)
     assert(bound <= PROBE_TEXT_MAX);
     probe_config_t c, d;
     char text[PROBE_TEXT_MAX];
-    for (int v = 1; v <= 5; v++) {
+    for (int v = 1; v <= 6; v++) {
         sprintf(text, "version=%d\nbeacon_test.rf_gate=0", v);
         assert(!probe_decode(text, &c) && !c.storage.enabled && !c.beacon_test.rf_gate &&
-               c.version == 6);
+               c.version == 7 && c.storage.compensate && c.storage.retry_s == 5 &&
+               c.storage.retry_ttl_s == 60);
     }
     for (int i = 0; i <= STATS_ONLY; i++) {
         assert(!probe_preset(i, &c));
@@ -35,6 +36,13 @@ int main(void)
         assert(!memcmp(&c, &d, sizeof(c)));
     }
     assert(!probe_decode("version=5\nstorage.enabled=1", &c) && c.storage.enabled);
+    assert(probe_decode("version=6\nstorage.compensate=1", &c) == ESP_ERR_INVALID_VERSION);
+    assert(probe_decode("version=7\nstorage.retry_s=0", &c) == ESP_ERR_INVALID_ARG);
+    assert(probe_decode("version=7\nstorage.retry_s=10\nstorage.retry_ttl_s=9", &c) == ESP_ERR_INVALID_ARG);
+    assert(probe_decode("version=7\nstorage.retry_ttl_s=86401", &c) == ESP_ERR_INVALID_ARG);
+    assert(!probe_decode("version=7\nstorage.compensate=0\nstorage.retry_s=3600\nstorage.retry_ttl_s=86400", &c));
+    assert(!probe_encode(&c, text, sizeof(text)) && !probe_decode(text, &d));
+    assert(!memcmp(&c,&d,sizeof(c)));
     c.storage.high = c.storage.low;
     assert(probe_validate(&c));
     c.storage.high = 90;

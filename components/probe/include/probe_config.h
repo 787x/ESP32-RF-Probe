@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "esp_err.h"
 
-#define PROBE_SCHEMA 6
+#define PROBE_SCHEMA 7
 typedef enum { SAVE_IDLE, SAVE_VALIDATED, SAVE_WRITING, SAVE_APPLYING, SAVE_COMMITTED,
                SAVE_EFFECTIVE, SAVE_FAILED, SAVE_ROLLBACK, SAVE_DIVERGED } probe_save_phase_t;
 probe_save_phase_t probe_save_phase(void);
@@ -24,7 +24,7 @@ typedef struct {
     uint32_t enabled, mode, batch_s, quota_bytes, retention_days, overflow, compression;
     uint32_t cache_kib, records, batch_kib, high, low, ram_full, internal_kib, reserve_kib,
         writes, maintenance, free_kib, stats_s, protocols, bands, channel, snapshot_s,
-        ack_mask, warn_kib, limit_kib, age_s, rollup_s, cleanup, changes, stall_ms,
+        ack_mask, warn_kib, limit_kib, age_s, rollup_s, cleanup, changes, compensate, retry_s, retry_ttl_s, stall_ms,
         soft_mask, query_budget, export_chunk;
     char order[6], rule[STORAGE_TYPES][35];
 } storage_config_t;

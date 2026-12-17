@@ -20,7 +20,7 @@ bool history_rule(const char *s, history_rule_t *out)
 }
 bool history_valid(const storage_config_t *s)
 {
-    if (s->high <= s->low || s->batch_kib > s->cache_kib || s->cache_kib + s->reserve_kib > 8192 ||
+    if (s->retry_s > s->retry_ttl_s || s->high <= s->low || s->batch_kib > s->cache_kib || s->cache_kib + s->reserve_kib > 8192 ||
         (s->limit_kib && s->warn_kib > s->limit_kib) || (!!s->age_s != !!s->rollup_s))
         return false;
     unsigned total = s->free_kib;
@@ -47,6 +47,12 @@ void history_field(probe_field_t *f)
     f->apply = "storage-commit";
     if (strcmp(k, "enabled"))
         f->dependency = "storage.enabled";
+    if (!strcmp(k, "compensate"))
+        f->dependency = "storage.enabled && storage.changes && (AP or BLE enabled)";
+    if (!strcmp(k, "retry_s") || !strcmp(k, "retry_ttl_s")) {
+        f->dependency = "storage.enabled && storage.changes && storage.compensate";
+        f->format = "retry_s <= retry_ttl_s";
+    }
     if (!strcmp(k, "mode"))
         f->choices = "hybrid|ram|flash";
     if (!strcmp(k, "overflow"))

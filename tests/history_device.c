@@ -144,6 +144,9 @@ void history_test(void)
                 ble++;
             }
         }
+        if (!ap || !ble)
+            printf("PR3 BLOCKED missing snapshot signal ap=%u ble=%u\n", ap, ble);
+        CHECK(ap && ble);
         printf("PR3 snapshots ap=%u ble=%u\n", ap, ble);
         CHECK(!probe_preset(RAM_ONLY, c));
         c->storage.records = 8;
@@ -158,7 +161,7 @@ void history_test(void)
         }
         CHECK(!probe_info(&info) && !info.running.scanning && h.stop_state == H_STOP_DONE &&
               h.stop_ticket && !h.stop_result);
-        printf("PR3 STOP PASS ticket=%lu attempts=%lu\n", h.stop_ticket, h.stop_attempts);
+        printf("PR3 STOP PASS ticket=%lu attempts=%lu result=0 scanning=0\n", h.stop_ticket, h.stop_attempts);
         CHECK(!probe_restore());
         printf("PR3 DONE\n");
         return;
@@ -276,6 +279,7 @@ void history_test(void)
     printf("PR3 wear control=%llu data=%llu retirement=%llu rotation=%llu erases=%lu/%lu\n",
            h.control_program, h.data_program, h.retirement_program, h.rotation_program,
            h.control_erases, h.data_erases);
+    printf("PR3 totals written=%llu erased=%llu\n", h.written, h.erased);
     printf("PR3 SOAK PASS high=%llu\n", h.high_id);
     vTaskDelay(pdMS_TO_TICKS(500));
     esp_restart();

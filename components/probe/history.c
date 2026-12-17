@@ -101,6 +101,7 @@ static void drop(h_cache_t *c, bool count)
             monitor_unsubscribe(c->sub[i]);
         }
     if (count) {
+        h_loss(&ST.retry_cancelled, c->retry_count);
         if (c->stop_requested) {
             ST.stop_state = H_STOP_EXPIRED;
             ST.stop_result = ESP_ERR_INVALID_STATE;
@@ -301,47 +302,6 @@ static void receive(h_cache_t *c, unsigned ix, unsigned budget)
     if (!monitor_queue(c->sub[ix], &q))
         h_queue(store, c, ix, &q);
 }
-static void snapshots(h_cache_t *c)
-{
-    int64_t period = store->config.snapshot_s * 1000000LL;
-    if (!c->snapshot_at && period)
-        c->snapshot_at = store->now + period;
-    if (!c->snapshot_index) {
-        c->compensating = !period || store->now < c->snapshot_at;
-        if (c->compensating && (!c->retry_count || store->now < c->retry_at))
-            return;
-    }
-    for (int j = 0; j < 4; j++) {
-        unsigned i = c->snapshot_index++;
-        if (i >= c->ap_slots + c->ble_slots) {
-            c->snapshot_index = 0;
-            if (!c->compensating)
-                c->snapshot_at = store->now + period;
-            for (unsigned k = 0; k < 128; k++)
-                if (c->retry_keys[k] && store->now >= c->retry_until[k]) {
-                    c->retry_keys[k] = 0;
-                    c->retry_count--;
-                }
-            c->retry_at = store->now + 5000000;
-            break;
-        }
-        unsigned type = i < c->ap_slots ? OBS_AP : OBS_BLE;
-        unsigned hz = store->rules[type].hz;
-        if (hz && c->last[type] && store->now - c->last[type] < 1000000LL / hz) {
-            // A busy type must not starve the other table indefinitely.
-            if (c->compensating)
-                continue;
-            c->snapshot_index--;
-            break;
-        }
-        memset(&c->incoming, 0, sizeof(c->incoming));
-        if (!store->rules[type].dest ||
-            monitor_snapshot(type, type == OBS_AP ? i : i - c->ap_slots, &c->incoming.event))
-            continue;
-        store->now = esp_timer_get_time();
-        h_consume(store, c, true);
-    }
-}
 static void run(void *arg)
 {
     int64_t maintain_at = 0;
@@ -358,7 +318,7 @@ static void run(void *arg)
             receive(active, 0, 256);
             receive(active, 1, 32);
             if (!ST.stopped)
-                snapshots(active);
+                h_snapshots(store, active, monitor_snapshot, esp_timer_get_time);
             store->maintenance = store->config.maintenance;
             if (!active->flushing && !ST.write_limited &&
                 (ST.state == H_READY || ST.state == H_BLANK) && !(ST.stopped && ST.full) &&
@@ -460,6 +420,11 @@ esp_err_t history_status(history_status_t *out)
         return ESP_ERR_INVALID_STATE;
     h_space(store);
     *out = ST;
+    if (active) {
+        out->retry_pending = active->retry_count;
+        for (int i = 0; i < 2; i++)
+            out->snapshot_position[i] = active->walk[i].position;
+    }
     out->internal_free = heap_caps_get_free_size(INTERNAL);
     out->external_free = heap_caps_get_free_size(EXTERNAL);
     out->internal_min = heap_caps_get_minimum_free_size(INTERNAL);

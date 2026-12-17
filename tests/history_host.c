@@ -533,6 +533,28 @@ static void exports(void)
         }
         assert(h_append(&s, &r));
     }
+    for (unsigned i = 0; i < STORAGE_TYPES; i++) {
+        history_record_t row = get(i + 1);
+        bool expected = i == OBS_WIFI || i == OBS_CSI || i == OBS_BLE || i == OBS_154;
+        assert(history_rssi_valid(&row) == expected);
+        if (expected) assert(row.event.rssi == -77);
+    }
+    for (unsigned j = 0; j < 5; j++) {
+        history_record_t row = item(j == 4 ? OBS_AP : OBS_CSI, 50 + j);
+        row.event.detail = j == 0 ? 0 : j == 4 ? 1 : 2;
+        row.event.rssi = j == 2 ? 0 : j == 3 ? 127 : -49;
+        if (j == 4) {
+            row.event.sequence = row.event.window_id = row.first_sequence = 0;
+            row.snapshot_us = 55000000;
+        } else {
+            row.event.csi.summary = true;
+            row.event.csi.size = 0;
+            row.event.csi.raw = false;
+        }
+        assert(h_append(&s, &row));
+        history_record_t copy = get(STORAGE_TYPES + j + 1);
+        assert(history_rssi_valid(&copy) == (j != 3) && copy.event.rssi == row.event.rssi);
+    }
     for (unsigned fmt = 0; fmt < 4; fmt++) {
         char path[32];
         sprintf(path, "export%u", fmt);
@@ -541,7 +563,7 @@ static void exports(void)
         history_cursor_t c = {0};
         history_filter_t f = {0};
         assert(history_export(&f, &c, fmt, 17, collect, &s) == H_ERROR && !c.started);
-        for (unsigned i = 0; i < STORAGE_TYPES; i++) {
+        for (unsigned i = 0; i < STORAGE_TYPES + 5; i++) {
             history_cursor_t before = c;
             unsigned chunks = 0;
             assert(history_export(&f, &c, fmt, 17, cancel_late, &chunks) == H_ERROR && chunks == 3);
@@ -693,7 +715,9 @@ static void cache_retries(void)
     for (unsigned type = OBS_AP; type <= OBS_BLE; type += OBS_BLE - OBS_AP) {
         reset();
         h_cache_t *c = pool(1);
-        s.config.changes = true;
+        s.config.changes = s.config.compensate = true;
+        s.config.retry_ttl_s = 60;
+        s.config.retry_s = 5;
         s.rules[type].hz = 1;
         history_record_t a = item(type, 1);
         if (type == OBS_AP) {
@@ -742,8 +766,13 @@ static void cache_retries(void)
         a.event.meta.session = 7;
         c->incoming = a;
         h_consume(&s, c, true);
+        assert(c->retry_count == 1 && !s.status.records); // new table cannot service old key
+        a.event.meta.revision = 3;
+        a.event.meta.session = 2;
+        c->incoming = a;
+        h_consume(&s, c, true);
         assert(!c->retry_count && s.status.records == 1);
-        assert(c->records[0].event.meta.revision == 10 && c->records[0].event.meta.session == 7 &&
+        assert(c->records[0].event.meta.revision == 3 && c->records[0].event.meta.session == 2 &&
                c->records[0].snapshot_us == s.now && history_snapshot(&c->records[0]));
         assert(h_drain(&s, c, 1, true));
         c->incoming = a;

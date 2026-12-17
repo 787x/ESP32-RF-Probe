@@ -46,7 +46,14 @@ with tempfile.TemporaryDirectory() as folder:
                                ("cache", "codec", "export", "merge", "policy", "store")])
     with (work / "export0").open("rb") as stream:
         reference = list(records(stream))
-    require([r["type"] for r in reference] == list(range(12)), "incorrect type order")
+    require([r["type"] for r in reference] == list(range(12)) + [2, 2, 2, 2, 1], "incorrect type order")
+    # Independent physical expectations, including zero and the unavailable sentinel.
+    signals = [-77, None, -77, -77, -77] + [None] * 7 + [-49, -49, 0, None, -49]
+    def check_signal(rows):
+        require([row["rssi"] for row in rows] == signals, "signal values")
+        require([bool(row["rssi_valid"]) for row in rows] ==
+                [x is not None for x in signals], "signal validity")
+    check_signal(reference)
     require(reference[1]["snapshot"] and not reference[1]["source_valid"] and
             reference[1]["rssi"] is None, "legacy AP must be unverified")
     require(reference[3]["snapshot_us"] == 4500000 and reference[3]["rssi"] == -77,
@@ -62,11 +69,14 @@ with tempfile.TemporaryDirectory() as folder:
         require(not cbor.read(1), "trailing CBOR")
     with (work / "export2").open() as stream:
         rows = [json.loads(line) for line in stream]
+        check_signal(rows)
         require(rows[1]["rssi"] is None and not rows[1]["source_valid"] and
                 rows[3]["rssi"] == -77 and rows[3]["snapshot"], "JSON snapshot validity")
         require([decode(bytes.fromhex(row["hr3"])) for row in rows] == reference, "JSON mismatch")
     with (work / "export3").open(newline="") as stream:
         rows = list(csv.reader(stream))
+        require([int(row[33]) if row[33] else None for row in rows] == signals and
+                [int(row[32]) for row in rows] == [x is not None for x in signals], "CSV signal")
         require(rows[1][33] == "" and rows[3][33] == "-77", "CSV RSSI")
         require(all(len(r) == 38 for r in rows), "CSV columns")
         require([decode(bytes.fromhex(row[-1])) for row in rows] == reference, "CSV mismatch")

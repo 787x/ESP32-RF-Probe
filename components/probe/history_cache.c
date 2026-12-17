@@ -32,10 +32,63 @@ static uint32_t losses(h_store_t *s, unsigned t)
     uint64_t n = (uint64_t)ST.write_loss[t] + ST.cache_loss[t];
     return n > UINT32_MAX ? UINT32_MAX : (uint32_t)n;
 }
-static void invalidate(h_cache_t *c, unsigned type)
+static bool enabled(const h_store_t *s)
 {
-    if (type == OBS_AP || type == OBS_BLE)
-        memset(c->changes, 0, sizeof(c->changes));
+    return CFG.changes && CFG.compensate;
+}
+static void remove_request(h_cache_t *c, unsigned i)
+{
+    if (!c->requests[i].key)
+        return;
+    c->pending_type[c->requests[i].type == OBS_BLE]--;
+    c->requests[i].key = 0;
+    c->retry_count--;
+}
+static void expire(h_store_t *s, h_cache_t *c, unsigned i)
+{
+    if (c->requests[i].key && s->now >= c->requests[i].until) {
+        remove_request(c, i);
+        h_loss(&ST.retry_expired, 1);
+    }
+}
+static void request(h_store_t *s, h_cache_t *c, const monitor_event_t *e, unsigned key, int64_t until)
+{
+    if (!key || !enabled(s) || ST.stopped)
+        return;
+    unsigned i = key % 128;
+    if (c->requests[i].key == key)
+        return; // Repeated refusal never moves the original deadline.
+    if (until && until <= s->now) {
+        h_loss(&ST.retry_expired, 1);
+        return;
+    }
+    if (c->requests[i].key) {
+        h_loss(&ST.retry_replaced, 1);
+        remove_request(c, i);
+    }
+    unsigned type = e->meta.type;
+    unsigned group = type == OBS_BLE;
+    c->requests[i].key = key;
+    c->requests[i].type = type;
+    c->requests[i].until = until ? until : s->now + CFG.retry_ttl_s * 1000000LL;
+    c->requests[i].session = e->meta.session;
+    c->requests[i].revision = e->meta.revision;
+    c->pending_type[group]++;
+    c->retry_count++;
+}
+static void invalidate(h_store_t *s, h_cache_t *c, const history_record_t *r)
+{
+    unsigned type = r->event.meta.type;
+    if (!r->pending || (type != OBS_AP && type != OBS_BLE))
+        return;
+    // Metadata-only rows have no address. The latest accepted token owns
+    // the baseline. Losing an older superseded row cannot undo it.
+    for (unsigned i = 0; i < 128; i++)
+        if (c->changes[i].token == r->token) {
+            request(s, c, &r->event, c->changes[i].key, c->changes[i].until);
+            memset(&c->changes[i], 0, sizeof(c->changes[i]));
+            break;
+        }
 }
 static bool cache(h_store_t *s, h_cache_t *c, history_record_t *r)
 {
@@ -73,7 +126,7 @@ static bool cache(h_store_t *s, h_cache_t *c, history_record_t *r)
             return false;
         }
         h_loss(&ST.cache_loss[c->records[i].event.meta.type], 1);
-        invalidate(c, c->records[i].event.meta.type);
+        invalidate(s, c, c->records + i);
         discard(s, c->records + i);
     }
     r->generation = ST.generation;
@@ -181,11 +234,14 @@ void h_queue(h_store_t *s, h_cache_t *c, unsigned ix, const monitor_queue_t *q)
 }
 static bool changed(h_cache_t *c, monitor_event_t *e, unsigned *key_out, unsigned *value_out)
 {
+    // Scope both fingerprints and retry keys to the PR2 device table lifetime.
+    unsigned scope = h_crc(&e->meta.boot_id, sizeof(e->meta.boot_id)) ^
+                     e->meta.session * 0x9e3779b1u ^ e->meta.revision * 0x85ebca77u;
     if (e->meta.type == OBS_BLE) {
         ble_obs_t *b = &e->ble;
         if (!memcmp(b->addr, "\0\0\0\0\0", 6))
             return true;
-        *key_out = h_crc(b->addr, 6) ^ 0xb1e00000u ^ b->sid ^ ((unsigned)b->response << 16) ^
+        *key_out = scope ^ h_crc(b->addr, 6) ^ 0xb1e00000u ^ b->sid ^ ((unsigned)b->response << 16) ^
                    ((unsigned)b->addr_type << 8);
         *value_out = h_crc(b, offsetof(ble_obs_t, changed)) ^
                      h_crc(&b->tx, offsetof(ble_obs_t, first_us) - offsetof(ble_obs_t, tx)) ^
@@ -197,7 +253,7 @@ static bool changed(h_cache_t *c, monitor_event_t *e, unsigned *key_out, unsigne
     wifi_obs_t *a = &e->wifi;
     if (!a->has_bssid || !memcmp(a->bssid, "\0\0\0\0\0", 6))
         return true;
-    uint32_t key = h_crc(a->bssid, 6), slot = key % 128;
+    uint32_t key = scope ^ h_crc(a->bssid, 6), slot = key % 128;
     uint8_t desc[] = {a->primary, a->width_mhz, a->center0, a->center1,      a->ht,
                       a->he,      a->vht,       a->rsn,     a->wpa,          a->sae,
                       a->privacy, a->pmf,       a->owe,     a->pmf_required, e->channel};
@@ -231,13 +287,19 @@ void h_consume(h_store_t *s, h_cache_t *c, bool snapshot)
     bool device = t == OBS_AP || t == OBS_BLE;
     bool different = !CFG.changes || !device || changed(c, e, &key, &value);
     unsigned slot = key % 128;
-    if (snapshot && c->compensating &&
-        (!key || c->retry_keys[slot] != key || !CFG.changes))
+    bool retry = snapshot && c->compensating;
+    if (key)
+        expire(s, c, slot);
+    bool requested = key && c->requests[slot].key == key &&
+                     c->requests[slot].session == e->meta.session &&
+                     c->requests[slot].revision == e->meta.revision &&
+                     c->requests[slot].type == t;
+    if (retry && (!enabled(s) || !requested))
         return;
-    if (key && c->retry_keys[slot] == key) {
-        c->retry_keys[slot] = 0;
-        c->retry_count--;
-    }
+    if (retry)
+        c->walk[2 + (t == OBS_BLE)].matched = true;
+    if (requested && !different)
+        remove_request(c, slot);
     if (!rule.dest ||
         (r->protocol && CFG.protocols && !(CFG.protocols & (1u << (r->protocol - 1)))) ||
         (r->band && CFG.bands && !(CFG.bands & (r->band == 5 ? 2 : 1))) ||
@@ -246,16 +308,14 @@ void h_consume(h_store_t *s, h_cache_t *c, bool snapshot)
         h_loss(&ST.filtered[t], 1);
         return;
     }
-    if (key && different) {
-        if (!c->retry_keys[slot])
-            c->retry_count++;
-        c->retry_keys[slot] = key;
-        if (!snapshot || !c->compensating)
-            c->retry_until[slot] = s->now + 60000000;
-    }
+    int64_t until = requested ? c->requests[slot].until : 0;
     if (rule.hz &&
          !(t == OBS_STATE && (e->state.error || e->state.phase == MON_FAULT)) && c->last[t] &&
          (snapshot ? s->now : e->meta.timestamp_us) - c->last[t] < 1000000LL / rule.hz) {
+        if (different)
+            request(s, c, e, key, until);
+        if (retry)
+            h_loss(&ST.retry_deferred, 1);
         h_loss(&ST.filtered[t], 1);
         return;
     }
@@ -295,18 +355,93 @@ void h_consume(h_store_t *s, h_cache_t *c, bool snapshot)
             }
         }
     }
-    if (cache(s, c, r)) {
-        c->last[t] = snapshot ? s->now : e->meta.timestamp_us;
-        if (key) {
-            if (c->retry_keys[slot] == key) {
-                c->retry_keys[slot] = 0;
-                c->retry_count--;
+    r->compensated = retry;
+    if (!cache(s, c, r)) {
+        if (different)
+            request(s, c, e, key, until);
+        if (retry)
+            h_loss(&ST.retry_deferred, 1);
+        return;
+    }
+    c->last[t] = snapshot ? s->now : e->meta.timestamp_us;
+    if (retry)
+        h_loss(&ST.retry_accepted, 1);
+    else if (snapshot)
+        h_loss(&ST.snapshot_accepted[t == OBS_BLE], 1);
+    if (key) {
+        if (c->requests[slot].key == key)
+            remove_request(c, slot);
+        c->changes[slot].key = key;
+        c->changes[slot].value = value;
+        c->changes[slot].token = different ? r->token : 0;
+        c->changes[slot].until = until;
+    }
+}
+
+// Four independent walks. Each gets at most one device read per invocation.
+// Rotate the first walk so a periodic snapshot cannot always take the last Hz slot.
+void h_snapshots(h_store_t *s, h_cache_t *c,
+                 esp_err_t (*read_slot)(unsigned, unsigned, monitor_event_t *),
+                 int64_t (*clock_us)(void))
+{
+    if (ST.stopped || (!CFG.snapshot_s && !c->retry_count))
+        return;
+    if (c->retry_count)
+        for (unsigned k = 0; k < 4; k++)
+            expire(s, c, c->expire_cursor++ % 128);
+    bool first[2] = {c->prefer_retry[0], c->prefer_retry[1]};
+    for (unsigned k = 0; k < 4 && !ST.stopped; k++) {
+        unsigned group = k % 2, lane = k ^ (first[group] ? 2 : 0);
+        bool retry = lane >= 2;
+        unsigned type = group ? OBS_BLE : OBS_AP;
+        unsigned slots = group ? c->ble_slots : c->ap_slots;
+        if (!slots || !s->rules[type].dest ||
+            (retry ? (!enabled(s) || !c->pending_type[group]) : !CFG.snapshot_s))
+            continue;
+        int64_t period = (retry ? CFG.retry_s : CFG.snapshot_s) * 1000000LL;
+        if (!c->walk[lane].due)
+            c->walk[lane].due = s->now + (retry ? 0 : period);
+        if (s->now < c->walk[lane].due)
+            continue;
+        unsigned i = (c->walk[lane].position + c->walk[lane].offset) % slots;
+        if (!c->walk[lane].position) {
+            c->walk[lane].deferred = false;
+            c->walk[lane].start = s->now;
+            c->walk[lane].matched = false;
+        }
+        unsigned hz = s->rules[type].hz;
+        if (hz && c->last[type] && s->now - c->last[type] < 1000000LL / hz) {
+            c->walk[lane].deferred = true;
+            if (retry)
+                h_loss(&ST.retry_deferred, 1);
+            else
+                h_loss(&ST.snapshot_skipped[group], 1);
+        } else {
+            memset(&c->incoming, 0, sizeof(c->incoming));
+            if (!read_slot(type, i, &c->incoming.event)) {
+                s->now = clock_us();
+                c->compensating = retry;
+                uint64_t before = c->serial;
+                h_consume(s, c, true);
+                if (before != c->serial)
+                    c->prefer_retry[group] = !retry;
+                c->compensating = false;
             }
-            c->changes[key % 128].key = key;
-            c->changes[key % 128].value = value;
+        }
+        if (++c->walk[lane].position == slots) {
+            c->walk[lane].position = 0;
+            c->walk[lane].offset = (c->walk[lane].offset + 1) % slots;
+            if (!retry) {
+                h_loss(&ST.snapshot_rounds[group], 1);
+                if (s->now - c->walk[lane].start >= period)
+                    h_loss(&ST.snapshot_overruns[group], 1);
+            } else if (!c->walk[lane].matched && !c->walk[lane].deferred)
+                h_loss(&ST.retry_missed, 1);
+            c->walk[lane].due = s->now + period;
         }
     }
 }
+
 bool h_drain(h_store_t *s, h_cache_t *c, unsigned budget, bool force)
 {
     if (!ST.pending)
@@ -347,10 +482,13 @@ bool h_drain(h_store_t *s, h_cache_t *c, unsigned budget, bool force)
             if (force || ST.stopped || ST.write_limited || ST.state == H_IO ||
                 ST.state == H_CORRUPT)
                 return false; // Caller still owns a retryable pending item.
-            invalidate(c, t);
+            invalidate(s, c, r);
             h_loss(&ST.write_loss[t], 1);
             ok = false;
-        }
+        } else if (r->compensated)
+            h_loss(&ST.retry_committed, 1);
+        else if (history_snapshot(r))
+            h_loss(&ST.snapshot_committed[t == OBS_BLE], 1);
         discard(s, r);
         if (!force && s->now < c->deadline && ST.records * 100 <= CFG.low * c->capacity &&
             ST.pending < CFG.batch_kib * 1024u) {

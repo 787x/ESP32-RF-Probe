@@ -24,6 +24,7 @@ typedef struct {
     uint16_t raw_bytes, encoded_bytes;
     uint8_t codec, protocol, band;
     bool persistent, pending, protected_record, archived, rolled;
+    bool compensated; // RAM bookkeeping only, never part of HR3.
     // System events: reason, affected type/reader, count/range.
     uint32_t reason, subject;
     uint64_t value, end;
@@ -40,7 +41,7 @@ static inline bool history_source_valid(const history_record_t *r)
 static inline bool history_rssi_valid(const history_record_t *r)
 {
     unsigned t = r->event.meta.type;
-    return (t == OBS_AP || t == OBS_BLE || t == OBS_WIFI || t == OBS_154) &&
+    return (t == OBS_AP || t == OBS_BLE || t == OBS_WIFI || t == OBS_CSI || t == OBS_154) &&
            history_source_valid(r) && r->event.rssi != 127;
 }
 typedef enum { H_INDEX_NONE, H_INDEX_SCANNING, H_INDEX_PARTIAL, H_INDEX_COMPLETE } history_index_t;
@@ -50,6 +51,12 @@ typedef enum {
 } history_stop_t;
 typedef struct {
     history_state_t state;
+    // Boot-local saturating counters. Arrays are [AP, BLE]. Misses are
+    // completed searches without a match, not confirmed permanent loss.
+    uint32_t retry_pending, retry_accepted, retry_committed, retry_expired,
+        retry_replaced, retry_missed, retry_deferred, retry_cancelled;
+    uint32_t snapshot_accepted[2], snapshot_committed[2], snapshot_skipped[2],
+        snapshot_rounds[2], snapshot_overruns[2], snapshot_position[2];
     history_index_t index_state;
     history_stop_t stop_state;
     uint32_t stop_attempts, stop_plan;
