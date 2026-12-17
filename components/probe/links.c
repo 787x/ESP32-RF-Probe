@@ -157,6 +157,10 @@ void link_info(cJSON *o) {
     NUM(o, "queued", uxQueueMessagesWaiting(queue));
     NUM(o, "usbStack", uxTaskGetStackHighWaterMark(serial_handle));
     NUM(o, "admission", memory_available(0));
+#ifdef PROBE_LINK_TEST
+    extern void loopback_status(cJSON *);
+    loopback_status(o);
+#endif
 }
 void link_purge(void) {
     xSemaphoreTake(mutex, portMAX_DELAY);
@@ -353,5 +357,9 @@ esp_err_t management_start(void) {
     if (xTaskCreate(executor, "rpc", 14336, NULL, 3, NULL) != pdPASS)
         return ESP_ERR_NO_MEM;
     management_ready = true;
+#ifdef PROBE_LINK_TEST
+    extern void loopback_start(void);
+    loopback_start();
+#endif
     return ESP_OK;
 }

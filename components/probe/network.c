@@ -268,13 +268,13 @@ esp_err_t survey_scan(cJSON *p, cJSON *out) {
         for (int i = 0; i < count; i++) {
             if (*str(p, "ssid") && strcmp(str(p, "ssid"), (char *)a[i].ssid))
                 continue;
-            cJSON *r = cJSON_CreateObject();
-            cJSON_AddItemToArray(rows, r);
             char mac[13];
             for (int j = 0; j < 6; j++)
                 sprintf(mac + 2 * j, "%02x", a[i].bssid[j]);
             if (*str(p, "bssid") && strcasecmp(str(p, "bssid"), mac))
                 continue;
+            cJSON *r = cJSON_CreateObject();
+            cJSON_AddItemToArray(rows, r);
             if (!effective->privacy.address)
                 STR(r, "bssid", mac);
             if (effective->privacy.ssid)

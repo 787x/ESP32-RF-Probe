@@ -705,6 +705,11 @@
           this.receive(e.target.value),
         );
         await this.pipe.startNotifications();
+        if(navigator.platform?.startsWith("Win")){
+          await this.pipe.stopNotifications();
+          await sleep(250);
+          await this.pipe.startNotifications();
+        }
       }
       async write(s) {
         let d = enc.encode(s + "\n");
