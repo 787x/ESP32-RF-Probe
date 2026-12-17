@@ -7,14 +7,21 @@ import ssl
 import struct
 import threading
 
-from receiver import ingest
+from receiver import ingest, verify_prefix
 
 
 def archive(db, packet, device, client):
     if len(packet) > 16512:
         raise ValueError("oversize")
     header, raw = packet.split(b"\n", 1)
-    version, source, generation, logical, tx = header.decode("ascii").split(" ")
+    parts = header.decode("ascii").split(" ")
+    if len(parts) == 6 and parts[0] == "RP1-VERIFY":
+        _, source, generation, logical, tx, expected = parts
+        if (source, logical) != (device, str(client)):
+            raise ValueError("wrong device or client")
+        result = verify_prefix(db, device, generation, client, tx, expected)
+        return json.dumps(result, separators=(",", ":")).encode()
+    version, source, generation, logical, tx = parts
     if (version, source, logical) != ("RP1", device, str(client)):
         raise ValueError("wrong device or client")
     result = ingest(db, raw, device, client, tx=tx, expected_generation=generation)

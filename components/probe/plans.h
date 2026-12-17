@@ -7,6 +7,8 @@
 #define PLAN_NS "pr4"
 #endif
 
+typedef enum { PLAN_UNLOADED, PLAN_LOADED, PLAN_QUARANTINED } plan_state_t;
+
 // Existing blob layout: magic, CRC32, fixed array. Absence alone means empty.
 static esp_err_t read_plan(const char *key, uint32_t magic, void *items, size_t bytes) {
     nvs_handle_t h;
@@ -41,10 +43,41 @@ static esp_err_t read_plan(const char *key, uint32_t magic, void *items, size_t 
     return e;
 }
 
+// Reload into a staging buffer before adopting. If recovering from a quarantined
+// ambiguous commit and Flash actually changed, bump Revision exactly once.
+static esp_err_t reload_plan(const char *key, uint32_t magic, void *items, size_t bytes,
+                             plan_state_t *state, uint32_t *adopted_crc, bool *changed) {
+    if (changed)
+        *changed = false;
+    if (*state == PLAN_LOADED)
+        return ESP_OK;
+    void *check = EXT(bytes);
+    if (!check)
+        return ESP_ERR_NO_MEM;
+    esp_err_t e = read_plan(key, magic, check, bytes);
+    if (e) {
+        free(check);
+        return e;
+    }
+    uint32_t crc = esp_rom_crc32_le(0, (const uint8_t *)check, bytes);
+    bool was_quarantined = (*state == PLAN_QUARANTINED);
+    bool diff = !was_quarantined || crc != *adopted_crc;
+    memcpy(items, check, bytes);
+    free(check);
+    *adopted_crc = crc;
+    *state = PLAN_LOADED;
+    if (was_quarantined && diff)
+        bump_revision();
+    if (changed)
+        *changed = diff;
+    return ESP_OK;
+}
+
 // Reopen and verify even on a commit error. A confirmed write with an SDK
 // error is quarantined until reload; never publish a speculative array.
 static esp_err_t save_plan(const char *key, uint32_t magic, void *items, size_t bytes, unsigned id,
-                           const void *next, size_t stride, bool *loaded) {
+                           const void *next, size_t stride, plan_state_t *state,
+                           uint32_t *adopted_crc) {
 #ifdef PROBE_MANAGEMENT_TEST
     extern atomic_uint fail_plan;
     unsigned fault = atomic_exchange(&fail_plan, 0);
@@ -79,10 +112,12 @@ static esp_err_t save_plan(const char *key, uint32_t magic, void *items, size_t 
         if (r || memcmp(check, data, bytes))
             e = e ?: (r ?: ESP_ERR_INVALID_RESPONSE);
         if (e && (r || memcmp(check, items, bytes)))
-            *loaded = false;
+            *state = PLAN_QUARANTINED;
     }
     if (!e) {
         memcpy(items, data, bytes);
+        *adopted_crc = buf[1];
+        *state = PLAN_LOADED;
         bump_revision();
     }
     free(check);

@@ -123,6 +123,36 @@ def ingest(path, raw, device="default", client=0, *, tx=None, expected_generatio
     return result
 
 
+def verify_prefix(path, device, generation, client, tx, expected_through):
+    if (not re.fullmatch("[0-9a-f]{12}", device) or not re.fullmatch("[0-9a-f]{32}", tx)
+            or not generation):
+        raise ValueError("invalid verify-prefix request")
+    client = int(client)
+    expected = int(expected_through)
+    if not 0 <= client <= 3 or expected <= 0:
+        raise ValueError("invalid client or watermark")
+    with _DB_LOCK:
+        db = sqlite3.connect(path)
+        try:
+            with db:
+                _init_db(db)
+                durable = _advance_contiguous_prefix(db, device, str(generation), client)
+        finally:
+            db.close()
+    if durable < expected:
+        raise ValueError(f"incomplete durable prefix: have {durable}, need {expected}")
+    return {
+        "ack": {
+            "generation": str(generation),
+            "client": client,
+            "through": str(durable),
+            "device": device,
+            "tx": tx,
+            "confirm": "MIGRATE PREFIX",
+        }
+    }
+
+
 def store(path, raw):
     """Backward-compatible helper returning the stored key string."""
     return ingest(path, raw)["stored"]
@@ -184,19 +214,29 @@ class Post(BaseHTTPRequestHandler):
         if not self._authorized():
             return self.send_error(401)
         try:
-            n = int(self.headers["Content-Length"])
-            if not 0 < n <= 16384:
-                raise ValueError("invalid length")
             device = self.headers.get("X-Probe-Device", "default")
             if getattr(self.server, "device", "") and self.server.device != device:
                 raise ValueError("unexpected device")
             client = int(self.headers.get("X-Probe-Client", "0"))
-            raw = self.rfile.read(n)
-            if len(raw) != n:
-                raise ValueError("truncated request")
-            res = ingest(self.server.path, raw, device=device, client=client,
-                         tx=self.headers.get("X-Probe-Tx"),
-                         expected_generation=self.headers.get("X-Probe-Generation"))
+            if self.headers.get("X-Probe-Action") == "verify-prefix":
+                res = verify_prefix(
+                    self.server.path,
+                    device,
+                    self.headers.get("X-Probe-Generation"),
+                    client,
+                    self.headers.get("X-Probe-Tx", ""),
+                    self.headers.get("X-Probe-Expected-Through", "0"),
+                )
+            else:
+                n = int(self.headers["Content-Length"])
+                if not 0 < n <= 16384:
+                    raise ValueError("invalid length")
+                raw = self.rfile.read(n)
+                if len(raw) != n:
+                    raise ValueError("truncated request")
+                res = ingest(self.server.path, raw, device=device, client=client,
+                             tx=self.headers.get("X-Probe-Tx"),
+                             expected_generation=self.headers.get("X-Probe-Generation"))
             answer = json.dumps(res).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

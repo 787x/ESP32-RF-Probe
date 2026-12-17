@@ -55,17 +55,23 @@ bool memory_available(unsigned extra) {
 // One outstanding lease, including queue transit and completion delivery.
 // Only executor grants/releases it. While leased configuration and RF mode are pinned.
 static bool surveying;
-static atomic_bool io_done;
+static atomic_bool io_done, io_cancel_flag;
 static io_item_t completed;
 static esp_err_t io_result;
 bool io_busy(void) { return io_running; }
 bool io_owner(void) { return xTaskGetCurrentTaskHandle() == io_handle; }
 bool io_survey(void) { return surveying; }
+void io_request_cancel(void) {
+    if (io_running)
+        io_cancel_flag = true;
+}
+bool io_cancel_pending(void) { return io_cancel_flag; }
 static bool enqueue(io_item_t item) {
     if (io_busy() || pending_command() || !config_operational() || ota_mutating_blocked() ||
         restart_at || !io_queue)
         return false;
     surveying = item.slot && !strcmp(item.slot->cmd, "survey");
+    io_cancel_flag = false;
     report_prepare();
     io_running = true;
     if (xQueueSend(io_queue, &item, 0))
@@ -355,6 +361,7 @@ static void executor(void *arg) {
         heartbeat = NOW;
         if (io_done) {
             io_done = false;
+            io_cancel_flag = false;
             report_complete();
             surveying = false;
             io_running = false;
@@ -417,12 +424,14 @@ static void executor(void *arg) {
         if (restart_at && NOW >= restart_at)
             esp_restart();
         ota_tick();
-        if (!pending_command() && !io_busy() && !restart_at && config_operational() &&
-            !ota_mutating_blocked()) {
-            network_tick();
-            jobs_tick();
-            if (!pending_command() && !io_busy())
-                report_tick();
+        if (!pending_command() && !restart_at && config_operational() && !ota_mutating_blocked()) {
+            jobs_urgent_tick();
+            if (!pending_command() && !io_busy()) {
+                network_tick();
+                jobs_tick();
+                if (!pending_command() && !io_busy())
+                    report_tick();
+            }
         }
         if (!pending_command() && config_operational())
             live_tick();

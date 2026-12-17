@@ -28,7 +28,10 @@ with tempfile.TemporaryDirectory() as tmp:
             .replace("e ?: (r ?: ESP_ERR_INVALID_RESPONSE)", "e ? e : (r ? r : ESP_ERR_INVALID_RESPONSE)")
             + source("report.c", "#define MAX_TARGETS", "static target_rt_t target_rt")
             + source("report.c", "static bool parse_ack_json", "static const char *content_type")
-            + source("report.c", "typedef struct {\n    char data[12288]", "static esp_err_t run_one_target"))
+            + source("report.c", "typedef struct {\n    char data[12288]", "static esp_err_t run_one_target")
+            + "\n#define OTA_HOST_TEST\n"
+            + source("update.c", "#define OTA_HDR_NEED", "static esp_err_t abort_write")
+            + source("update.c", "static esp_err_t validate_header", "static esp_err_t finish"))
     (work/"firmware.inc").write_text(code,encoding="utf8")
     flags = (["/nologo","/std:clatest","/Zi","/fsanitize=address","/D_CRT_SECURE_NO_WARNINGS","/Fe:review.exe"]
              if msvc else ["-std=gnu17","-g","-fsanitize=address,undefined","-o","review.exe"])

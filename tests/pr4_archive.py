@@ -90,9 +90,25 @@ def exercise(work):
                     assert ack["tx"]==tx and ack["through"]=="1"
                 msg = f"RP1 {DEVICE} {GEN} 1 {tx}\n".encode()+one
                 assert json.loads(archive(db,msg,DEVICE,1))["ack"]==ack
+            # Verify-prefix migration succeeds when contiguous prefix exists, fails when incomplete.
+            vreq = Request("http://127.0.0.1:%d/" % server.server_port, b"", {
+                "X-Probe-Action": "verify-prefix", "X-Probe-Device": DEVICE,
+                "X-Probe-Client": "1", "X-Probe-Generation": str(GEN),
+                "X-Probe-Tx": "e"*32, "X-Probe-Expected-Through": "3"})
+            with urlopen(vreq, timeout=4) as response:
+                mack = json.load(response)["ack"]
+                assert mack["confirm"] == "MIGRATE PREFIX" and mack["through"] == "3" and mack["tx"] == "e"*32
+            vmsg = f"RP1-VERIFY {DEVICE} {GEN} 1 {'f'*32} 3\n".encode()
+            assert json.loads(archive(db, vmsg, DEVICE, 1))["ack"]["confirm"] == "MIGRATE PREFIX"
+            try:
+                archive(db, f"RP1-VERIFY {DEVICE} {GEN} 1 {'f'*32} 4\n".encode(), DEVICE, 1)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("incomplete prefix accepted for migration")
         finally:
             server.shutdown()
-    print("PASS HTTP socket, MQTT envelope and four C export formats")
+    print("PASS HTTP socket, MQTT envelope, verify-prefix migration and four C export formats")
     if os.environ.get("PR4_MQTT_PYTHON"):
         subprocess.run([os.environ["PR4_MQTT_PYTHON"], Path(__file__).with_name("pr4_broker.py"),
                         work / "export0"], check=True)

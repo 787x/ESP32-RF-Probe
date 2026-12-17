@@ -36,7 +36,8 @@ static bool needs_restart(const probe_config_t *c) {
            memcmp(&c->limits, &startup->limits, sizeof c->limits) != 0 ||
            c->reporting.summary != startup->reporting.summary ||
            memcmp(&c->clock, &startup->clock, sizeof c->clock) != 0 ||
-           memcmp(&c->system, &startup->system, sizeof c->system) != 0;
+           memcmp(&c->system, &startup->system, sizeof c->system) != 0 ||
+           network_region_mismatch();
 }
 
 static esp_err_t adopt(esp_err_t result) {
@@ -51,6 +52,7 @@ static esp_err_t adopt(esp_err_t result) {
     probe_config_t *cur = EXT(sizeof(*cur));
     esp_err_t e = cur ? probe_get(cur) : ESP_ERR_NO_MEM;
     if (!e) {
+        bool region_changed = strcmp(cur->region.country, effective->region.country) != 0;
         if (memcmp(&cur->privacy, &effective->privacy, sizeof cur->privacy)) {
             live_reset();
             link_purge();
@@ -59,6 +61,8 @@ static esp_err_t adopt(esp_err_t result) {
             jobs_changed();
         *effective = *cur;
         bump_revision();
+        if (region_changed)
+            network_region_changed();
     }
     degraded_config = e != ESP_OK;
     free(cur);
@@ -236,6 +240,7 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
         NUM(o, "startupNetMode", startup ? startup->net.mode : 0);
         NUM(o, "startupPolicy", startup ? startup->net.policy : 0);
         NUM(o, "startupWifiPort", startup ? startup->transport.wifi_port : 80);
+        STR(o, "startupCountry", startup ? startup->region.country : "");
         return ESP_OK;
     }
     if (IS("preset")) {
@@ -290,6 +295,8 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
         (inet_addr(c->net.ip) == INADDR_NONE || inet_addr(c->net.mask) == INADDR_NONE ||
          inet_addr(c->net.gateway) == INADDR_NONE || inet_addr(c->net.dns) == INADDR_NONE))
         return ESP_ERR_INVALID_ARG;
+    if (!reload)
+        CHECK_RPC(report_validate_primary(c));
     if (IS("validate") || IS("validateImport"))
         return probe_validate(c);
     monitor_status_t m;
@@ -312,7 +319,7 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
 
 bool rpc_is_io_cmd(const char *cmd) {
     return !strcmp(cmd, "ota.url") || !strcmp(cmd, "report") || !strcmp(cmd, "survey") ||
-           !strcmp(cmd, "net.test");
+           !strcmp(cmd, "net.test") || !strcmp(cmd, "targets.migrate");
 }
 
 static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
@@ -334,7 +341,12 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
     if (!read && ota_mutating_blocked() && !IS("ota.cancel") && !IS("ota.write") &&
         !IS("ota.end") && !IS("history") && !(IS("reboot") && upgrade_selected()))
         return ESP_ERR_INVALID_STATE;
-    if ((IS("jobs.set") || IS("jobs.delete") || IS("targets.set") || IS("targets.delete")) &&
+    if (IS("jobs.set") || IS("jobs.delete"))
+        CHECK_RPC(jobs_ensure_loaded());
+    if (IS("targets.set") || IS("targets.delete") || IS("targets.migrate"))
+        CHECK_RPC(targets_ensure_loaded());
+    if ((IS("jobs.set") || IS("jobs.delete") || IS("targets.set") || IS("targets.delete") ||
+         IS("targets.migrate")) &&
         (!ITEM(p, "rev") || number(p, "rev", 0) != revision))
         return ESP_ERR_INVALID_VERSION;
 #ifdef PROBE_MANAGEMENT_TEST
@@ -400,8 +412,9 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
             "status cap schema task config patch import validate validateImport reload "
             "defaults preset plan start pause resume stop cancel survey net.test table live "
             "history flush format ack protect unprotect preview clear time report "
-            "targets.list targets.set targets.delete jobs.list jobs.set jobs.delete jobs.run "
-            "ota.begin ota.write ota.end ota.cancel ota.url reboot tls.install");
+            "targets.list targets.set targets.delete targets.migrate jobs.list jobs.set "
+            "jobs.delete jobs.run jobs.cancel ota.begin ota.write ota.end ota.cancel ota.url "
+            "reboot tls.install");
         NUM(o, "input", INPUT);
         NUM(o, "output", OUTPUT);
 #ifdef CONFIG_ESP_HTTPS_SERVER_ENABLE

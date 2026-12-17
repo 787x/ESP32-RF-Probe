@@ -48,6 +48,11 @@ bool ota_mutating_blocked(void) { return updating || selected || pending_verific
 
 static char expected_hash[65];
 static mbedtls_sha256_context sha;
+#define OTA_HDR_NEED                                                                               \
+    (sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t))
+static uint8_t hdr_buf[OTA_HDR_NEED];
+static size_t hdr_len;
+static bool hdr_verified;
 
 static esp_err_t abort_write(esp_err_t e) {
     if (handle)
@@ -56,6 +61,8 @@ static esp_err_t abort_write(esp_err_t e) {
     last_cancelled = atomic_exchange(&stage, CLOSED) == CANCEL_REQUESTED;
     downloading = false;
     updating = false;
+    hdr_len = 0;
+    hdr_verified = false;
 
     last_chunk_len = 0;
     radio_grant(RF_MANAGEMENT);
@@ -93,6 +100,8 @@ static esp_err_t begin(cJSON *p, cJSON *o) {
     }
     expected = n;
     offset = 0;
+    hdr_len = 0;
+    hdr_verified = false;
     last_chunk_offset = 0;
     last_chunk_len = 0;
     result = 0;
@@ -112,27 +121,48 @@ static esp_err_t begin(cJSON *p, cJSON *o) {
     return ESP_OK;
 }
 
+static esp_err_t validate_header(const uint8_t *buf) {
+    esp_image_header_t header;
+    esp_app_desc_t desc;
+    unsigned pos = sizeof(header) + sizeof(esp_image_segment_header_t);
+    memcpy(&header, buf, sizeof header);
+    memcpy(&desc, buf + pos, sizeof desc);
+    if (header.magic != ESP_IMAGE_HEADER_MAGIC ||
+        header.chip_id != CONFIG_IDF_FIRMWARE_CHIP_ID ||
+        desc.magic_word != ESP_APP_DESC_MAGIC_WORD ||
+        strncmp(desc.project_name, esp_app_get_description()->project_name,
+                sizeof desc.project_name))
+        return ESP_ERR_INVALID_VERSION;
+    return ESP_OK;
+}
+
 static esp_err_t append(const uint8_t *data, size_t n) {
     if (!n || n > expected - offset)
         return abort_write(ESP_ERR_INVALID_SIZE);
-    if (!offset) {
-        esp_image_header_t header;
-        esp_app_desc_t desc;
-        unsigned pos = sizeof(header) + sizeof(esp_image_segment_header_t);
-        if (n < pos + sizeof desc)
-            return abort_write(ESP_ERR_INVALID_SIZE);
-        memcpy(&header, data, sizeof header);
-        memcpy(&desc, data + pos, sizeof desc);
-        if (header.magic != ESP_IMAGE_HEADER_MAGIC ||
-            header.chip_id != CONFIG_IDF_FIRMWARE_CHIP_ID ||
-            desc.magic_word != ESP_APP_DESC_MAGIC_WORD ||
-            strncmp(desc.project_name, esp_app_get_description()->project_name,
-                    sizeof desc.project_name))
-            return abort_write(ESP_ERR_INVALID_VERSION);
+    if (!hdr_verified) {
+        size_t need = OTA_HDR_NEED - hdr_len;
+        size_t take = n < need ? n : need;
+        memcpy(hdr_buf + hdr_len, data, take);
+        hdr_len += take;
+        if (hdr_len == OTA_HDR_NEED) {
+            esp_err_t ve = validate_header(hdr_buf);
+            if (ve)
+                return abort_write(ve);
+            esp_err_t we = esp_ota_write(handle, hdr_buf, OTA_HDR_NEED);
+            if (we)
+                return abort_write(we);
+            hdr_verified = true;
+            if (n > take) {
+                we = esp_ota_write(handle, data + take, n - take);
+                if (we)
+                    return abort_write(we);
+            }
+        }
+    } else {
+        esp_err_t e = esp_ota_write(handle, data, n);
+        if (e)
+            return abort_write(e);
     }
-    esp_err_t e = esp_ota_write(handle, data, n);
-    if (e)
-        return abort_write(e);
     if (mbedtls_sha256_update(&sha, data, n))
         return abort_write(ESP_FAIL);
     last_chunk_offset = offset;
@@ -147,8 +177,8 @@ static esp_err_t append(const uint8_t *data, size_t n) {
 static esp_err_t finish(void) {
     uint8_t hash[32];
     char actual[65];
-    if (offset != expected)
-        return ESP_ERR_INVALID_SIZE;
+    if (!hdr_verified || offset != expected)
+        return abort_write(ESP_ERR_INVALID_SIZE);
     int writing = WRITING;
     if (!atomic_compare_exchange_strong(&stage, &writing, COMMITTING))
         return abort_write(ESP_ERR_INVALID_STATE);

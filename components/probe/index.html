@@ -1841,30 +1841,46 @@
           ) +
           section(
             "多任务管理（最多 " + (caps.maxJobs || 8) + " 个）",
-            table(
-              ["ID", "名称", "启用", "触发", "动作", "协议掩码", "执行/失败", "操作"],
-              jobList.map((j) => [
-                j.id,
-                j.name,
-                j.enabled ? "是" : "否",
-                ["手动", "周期", "日历", "低空间", "写错"][j.trigger] || j.trigger,
-                j.action ? "上报" : "监测",
-                j.mask,
-                j.runs + "/" + j.failures,
-                raw(
-                  btn("runJob:" + j.id, "运行") +
-                    (j.id > 0 ? " " + btn("delJob:" + j.id, "删除", "danger") : ""),
-                ),
-              ]),
-            ) +
+            "<p>任务表状态：" +
+              (["未加载", "已加载", "隔离待重载"][state.jobsState] || state.jobsState || 0) +
+              " · 截止超期 " +
+              (state.deadlineOverruns || 0) +
+              " 次 · 窗口顺延 " +
+              (state.windowDefers || 0) +
+              " 次 · 排队任务 " +
+              (state.queuedJob >= 0 ? state.queuedJob : "无") +
+              "</p>" +
+              table(
+                ["ID", "名称", "启用", "触发", "动作", "协议掩码", "执行/失败", "操作"],
+                jobList.map((j) => [
+                  j.id,
+                  j.name,
+                  j.enabled ? "是" : "否",
+                  ["手动", "周期", "日历", "低空间", "写错", "活跃度"][j.trigger] || j.trigger,
+                  j.action ? "上报" : "监测",
+                  j.mask,
+                  j.runs + "/" + j.failures + (j.retryCount ? " (重试" + j.retryCount + ")" : ""),
+                  raw(
+                    btn("runJob:" + j.id, "运行") +
+                      " " +
+                      btn("cancelJob:" + j.id, "取消") +
+                      (j.id > 0 ? " " + btn("delJob:" + j.id, "删除", "danger") : ""),
+                  ),
+                ]),
+              ) +
               '<div class="grid"><label>槽位 ID (1-7)<input id="jId" type="number" min="1" max="7" value="1"></label>' +
               '<label>名称<input id="jName" value="job-1"></label>' +
-              '<label>触发<select id="jTrig"><option value="0">手动</option><option value="1">周期</option><option value="2">日历</option><option value="3">低空间</option><option value="4">写错</option></select></label>' +
+              '<label>触发<select id="jTrig"><option value="0">手动</option><option value="1">周期</option><option value="2">日历</option><option value="3">低空间</option><option value="4">写错</option><option value="5">活跃度</option></select></label>' +
               '<label>动作<select id="jAct"><option value="0">监测</option><option value="1">上报</option></select></label>' +
               '<label>周期(秒)<input id="jPer" type="number" value="300"></label>' +
               '<label>时长(秒)<input id="jDur" type="number" value="60"></label>' +
               '<label>掩码(1-7)<input id="jMask" type="number" min="1" max="7" value="7"></label>' +
-              '<label>冲突策略<select id="jConf"><option value="0">跳过</option><option value="1">抢占</option><option value="2">拒绝</option></select></label></div>' +
+              '<label>冲突策略<select id="jConf"><option value="0">跳过</option><option value="1">抢占</option><option value="2">排队</option></select></label>' +
+              '<label>优先级(0-3)<input id="jPrio" type="number" min="0" max="3" value="1"></label>' +
+              '<label>错过/重试策略<select id="jMiss"><option value="0">至多一次</option><option value="1">窗口内重试</option><option value="2">超时跳过</option></select></label>' +
+              '<label>有效窗口(分)<input id="jGrace" type="number" min="1" max="1440" value="15"></label>' +
+              '<label>最大重试(0-12)<input id="jMaxR" type="number" min="0" max="12" value="3"></label>' +
+              '<label>重试间隔(秒)<input id="jRetS" type="number" min="5" max="3600" value="30"></label></div>' +
               buttonRow("saveJob", "保存任务槽位", "reloadJobs", "刷新任务列表"),
           ) +
           groups("scheduler")
@@ -1889,13 +1905,17 @@
               ],
             ) +
               table(
-                ["信号", "信道", "尝试次数", "断开原因", "已发送游标", "已归档确认", "上报错误"],
+                ["信号", "信道", "尝试次数", "断开原因", "部署/驱动区域", "已发送游标", "已归档确认", "上报错误"],
                 [
                   [
                     state.signal,
                     state.networkChannel,
                     state.attempts,
                     state.reason,
+                    (state.effectiveCountry || "-") +
+                      " / " +
+                      (state.driverCountry || "未启动") +
+                      (state.regionPending ? " (待切换)" : ""),
                     state.sentThrough,
                     state.ackedThrough,
                     state.reportError,
@@ -1917,14 +1937,28 @@
                 t.url,
                 ["状态", "摘要", "历史"][t.source] || t.source,
                 t.client,
-                t.sentThrough + " / " + t.confirmedThrough + " / " + t.ackedThrough + " · 缺口 " + t.gap + " · 重试 " + t.retries + " · ACK 错误 " + t.ackError,
+                t.sentThrough +
+                  " / " +
+                  t.confirmedThrough +
+                  " / " +
+                  t.ackedThrough +
+                  " · 缺口 " +
+                  t.gap +
+                  " · 重试 " +
+                  t.retries +
+                  " · ACK 错误 " +
+                  t.ackError +
+                  (t.bindConflict ? " · 目的地冲突(需迁移)" : ""),
                 raw(
                   btn("runTarget:" + t.id, "触发") +
+                    (t.source === 2 && t.ackMode
+                      ? " " + btn("migrateTarget:" + t.id, "核验迁移")
+                      : "") +
                     (t.id > 0 ? " " + btn("delTarget:" + t.id, "删除", "danger") : ""),
                 ),
               ]),
             ) +
-              '<div class="grid"><label>目标 ID (1-3)<input id="tId" type="number" min="1" max="3" value="1"></label>' +
+              '<div class="grid"><label>目标 ID (0-3)<input id="tId" type="number" min="0" max="3" value="1"></label>' +
               '<label>名称<input id="tName" value="target-1"></label>' +
               '<label>目标 URL<input id="tUrl" placeholder="http://192.168.1.10:9010/"></label>' +
               '<label>来源<select id="tSrc"><option value="0">状态</option><option value="1">摘要</option><option value="2">历史增量</option></select></label>' +
@@ -2397,8 +2431,9 @@
         toast("密钥已轮换，设备即将重启");
         return;
       }
-      if (a === "reloadJobs" || a === "runJob" || a === "delJob" || a === "saveJob") {
+      if (a === "reloadJobs" || a === "runJob" || a === "cancelJob" || a === "delJob" || a === "saveJob") {
         if (a === "runJob") await rpc("jobs.run", { id: +k });
+        if (a === "cancelJob") await rpc("jobs.cancel", { id: +k });
         if (a === "delJob") await rpc("jobs.delete", { id: +k });
         if (a === "saveJob")
           await rpc("jobs.set", {
@@ -2411,6 +2446,11 @@
             durationS: +$("jDur").value,
             mask: +$("jMask").value,
             conflict: +$("jConf").value,
+            priority: +$("jPrio").value,
+            missPolicy: +$("jMiss").value,
+            graceMin: +$("jGrace").value,
+            maxRetries: +$("jMaxR").value,
+            retryS: +$("jRetS").value,
           });
         jobList = (await rpc("jobs.list")).jobs || [];
         await refresh();
@@ -2418,8 +2458,12 @@
         toast("任务已更新");
         return;
       }
-      if (a === "reloadTargets" || a === "runTarget" || a === "delTarget" || a === "saveTarget") {
+      if (a === "reloadTargets" || a === "runTarget" || a === "migrateTarget" || a === "delTarget" || a === "saveTarget") {
         if (a === "runTarget") await rpc("report", { target: +k });
+        if (a === "migrateTarget") {
+          if (prompt("输入 MIGRATE 向新归档端核验完整前缀并迁移绑定") !== "MIGRATE") return;
+          await rpc("targets.migrate", { id: +k, mode: "verify", confirm: "MIGRATE" });
+        }
         if (a === "delTarget") await rpc("targets.delete", { id: +k });
         if (a === "saveTarget") {
           let tp = {

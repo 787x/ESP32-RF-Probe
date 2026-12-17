@@ -21,11 +21,12 @@ typedef struct {
 enum { MQTT_EVENT_CONNECTED, MQTT_EVENT_ERROR, MQTT_EVENT_DISCONNECTED,
        MQTT_EVENT_SUBSCRIBED, MQTT_EVENT_PUBLISHED, MQTT_EVENT_DATA };
 
-static int revision, write_fault, commit_fault, read_fault;
+static int revision, write_fault, commit_fault, read_fault, cancel_io;
 static unsigned char blob[4096];
 static size_t size;
 static const char *device="001122334455", *transaction="abcd";
 static void bump_revision(void) {revision++;}
+static bool io_cancel_pending(void) {return cancel_io != 0;}
 static void xQueueSend(void *queue,const void *data,int wait) {memcpy(queue,data,384);}
 static int nvs_open(const char *space,int mode,int *h) {*h=1;return 0;}
 static int nvs_find_key(int h,const char *k,int *t) {return ESP_ERR_NVS_NOT_FOUND;}
@@ -47,10 +48,36 @@ static unsigned esp_rom_crc32_le(unsigned v,const unsigned char *p,size_t n) {
     while(n--) v=v*31+*p++;
     return v;
 }
-static int mbedtls_sha256(unsigned char *p,int n,unsigned char *out,int mode) {
+static int mbedtls_sha256(const unsigned char *p,size_t n,unsigned char *out,int mode) {
     unsigned hash=esp_rom_crc32_le(0,p,n);
     memset(out,0,32); memcpy(out,&hash,4);return 0;
 }
+typedef struct { uint8_t magic; uint8_t pad[11]; uint16_t chip_id; uint8_t pad2[10]; } esp_image_header_t;
+typedef struct { uint32_t load_addr, data_len; } esp_image_segment_header_t;
+typedef struct { uint32_t magic_word; uint8_t pad[44]; char project_name[32]; uint8_t pad2[176]; } esp_app_desc_t;
+#define ESP_IMAGE_HEADER_MAGIC 0xE9
+#define CONFIG_IDF_FIRMWARE_CHIP_ID 23
+#define ESP_APP_DESC_MAGIC_WORD 0xABCD5432u
+#define ESP_ERR_INVALID_VERSION 0x10a
+typedef int esp_ota_handle_t;
+typedef int mbedtls_sha256_context;
+static esp_ota_handle_t handle=1;
+static mbedtls_sha256_context sha;
+static unsigned expected, offset;
+static size_t last_chunk_offset, last_chunk_len;
+static uint8_t last_digest[32];
+static int64_t deadline;
+static unsigned char ota_written[1024];
+static size_t ota_written_len, ota_aborts;
+static esp_err_t ota_last_abort;
+static const esp_app_desc_t host_desc = {.magic_word=ESP_APP_DESC_MAGIC_WORD,.project_name="rf_probe"};
+static const esp_app_desc_t *esp_app_get_description(void){return &host_desc;}
+static esp_err_t esp_ota_write(esp_ota_handle_t h,const void *d,size_t n){
+    assert(ota_written_len+n<=sizeof ota_written);
+    memcpy(ota_written+ota_written_len,d,n); ota_written_len+=n; return 0;
+}
+static int mbedtls_sha256_update(mbedtls_sha256_context *c,const unsigned char *d,size_t n){return 0;}
+static esp_err_t abort_write(esp_err_t e){ota_aborts++;ota_last_abort=e;return e;}
 static int deliver_target(const void *,const char *,int,int,uint64_t,uint64_t,char *,size_t);
 #include "firmware.inc"
 
@@ -80,24 +107,44 @@ static int deliver_target(const void *t,const char *p,int n,int fmt,uint64_t g,u
     return ESP_OK;
 }
 static void plans(void) {
-    unsigned items[2]={0}, first=33, second=45;
-    bool loaded=true;
-    assert(!save_plan("jobs",1,items,sizeof items,1,&first,4,&loaded));
-    assert(items[1]==first && loaded && revision==1);
+    unsigned items[2]={0}, first=33, second=45, third=99;
+    plan_state_t state=PLAN_LOADED;
+    uint32_t crc=esp_rom_crc32_le(0,(unsigned char *)items,sizeof items);
+    bool changed=false;
+    assert(!save_plan("jobs",1,items,sizeof items,1,&first,4,&state,&crc));
+    assert(items[1]==first && state==PLAN_LOADED && revision==1);
+    // Write fault: Flash still has 'first', remains PLAN_LOADED, revision unchanged.
     write_fault=91;
-    assert(save_plan("jobs",1,items,sizeof items,1,&second,4,&loaded)==91);
-    assert(loaded && items[1]==first);
+    assert(save_plan("jobs",1,items,sizeof items,1,&second,4,&state,&crc)==91);
+    assert(state==PLAN_LOADED && items[1]==first && revision==1);
+    // Commit fault: Flash actually has 'second', quarantined, revision still 1.
     write_fault=0;commit_fault=92;
-    assert(save_plan("jobs",1,items,sizeof items,1,&second,4,&loaded)==92);
-    assert(!loaded && items[1]==first && revision==1);
+    assert(save_plan("jobs",1,items,sizeof items,1,&second,4,&state,&crc)==92);
+    assert(state==PLAN_QUARANTINED && items[1]==first && revision==1);
+    // Temporary read fault: stays quarantined, items untouched, revision still 1.
     commit_fault=0;read_fault=93;
-    assert(read_plan("jobs",1,items,sizeof items)==93 && items[1]==first);
+    assert(reload_plan("jobs",1,items,sizeof items,&state,&crc,&changed)==93);
+    assert(state==PLAN_QUARANTINED && items[1]==first && revision==1);
+    // Read recovers: adopts 'second' and bumps revision ONCE (1 -> 2).
     read_fault=0;
-    assert(!read_plan("jobs",1,items,sizeof items) && items[1]==second);
+    assert(!reload_plan("jobs",1,items,sizeof items,&state,&crc,&changed));
+    assert(state==PLAN_LOADED && changed && items[1]==second && revision==2);
+    // Repeated reload when PLAN_LOADED is a no-op and does NOT bump revision.
+    assert(!reload_plan("jobs",1,items,sizeof items,&state,&crc,&changed));
+    assert(!changed && revision==2);
+    // Quarantined reload when Flash actually still matches adopted_crc does NOT bump revision.
+    state=PLAN_QUARANTINED;
+    assert(!reload_plan("jobs",1,items,sizeof items,&state,&crc,&changed));
+    assert(state==PLAN_LOADED && !changed && revision==2);
+    // Corrupt CRC rejected.
     blob[9]^=1;
     assert(read_plan("jobs",1,items,sizeof items)==ESP_ERR_INVALID_CRC);
-    size=0;
-    puts("PASS plan write/commit ambiguity, quarantine, reload, read failure and corruption");
+    // Initial boot load (PLAN_UNLOADED) does not bump revision.
+    size=0;state=PLAN_UNLOADED;
+    assert(!reload_plan("jobs",1,items,sizeof items,&state,&crc,&changed));
+    assert(state==PLAN_LOADED && items[1]==0 && revision==2);
+    (void)third;
+    puts("PASS plan write/commit ambiguity, quarantine, reload Revision bump, read failure and corruption");
 }
 static void fragments(void) {
     char out[384]={0};
@@ -117,8 +164,38 @@ static void fragments(void) {
     assert(r.sub==9);
     puts("PASS SUBACK, wrong topic, incomplete, discontinuous and complete MQTT fragments");
 }
+static void ota_streaming(void) {
+    unsigned char img[512];
+    memset(img, 0x5A, sizeof img);
+    esp_image_header_t h = {.magic=ESP_IMAGE_HEADER_MAGIC,.chip_id=CONFIG_IDF_FIRMWARE_CHIP_ID};
+    esp_app_desc_t d = {.magic_word=ESP_APP_DESC_MAGIC_WORD,.project_name="rf_probe"};
+    memcpy(img, &h, sizeof h);
+    memcpy(img + sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t), &d, sizeof d);
+    // 1. Valid image delivered in tiny split chunks (17 B, 31 B, 64 B, rest).
+    expected=sizeof img; offset=0; hdr_len=0; hdr_verified=false; ota_written_len=0; ota_aborts=0;
+    size_t cuts[] = {17, 31, 64, 190, sizeof img - 302};
+    size_t pos = 0;
+    for (unsigned i = 0; i < 5; i++) {
+        assert(append(img + pos, cuts[i]) == ESP_OK);
+        pos += cuts[i];
+    }
+    assert(hdr_verified && offset == sizeof img && ota_written_len == sizeof img);
+    assert(!memcmp(ota_written, img, sizeof img) && ota_aborts == 0);
+    // 2. Truncated header (< OTA_HDR_NEED bytes): nothing written to Flash, hdr_verified stays false.
+    expected=sizeof img; offset=0; hdr_len=0; hdr_verified=false; ota_written_len=0; ota_aborts=0;
+    assert(append(img, 40) == ESP_OK);
+    assert(!hdr_verified && ota_written_len == 0 && offset == 40);
+    // 3. Invalid chip_id split across chunks: rejected at header boundary with zero bytes written.
+    h.chip_id = 99;
+    memcpy(img, &h, sizeof h);
+    expected=sizeof img; offset=0; hdr_len=0; hdr_verified=false; ota_written_len=0; ota_aborts=0;
+    assert(append(img, 50) == ESP_OK);
+    assert(append(img + 50, OTA_HDR_NEED - 50) == ESP_ERR_INVALID_VERSION);
+    assert(!hdr_verified && ota_written_len == 0 && ota_aborts == 1);
+    puts("PASS URL OTA streaming header across split chunks, truncation and wrong chip rejection");
+}
 int main(void) {
-    plans();fragments();
+    plans();fragments();ota_streaming();
     target_cfg_t *t=targets;
     *t=(target_cfg_t){.used=true,.client=1,.source=2,.ack_mode=1,.batch=1,.timeout_ms=500};
     strcpy(t->url,"https://first/");
@@ -151,6 +228,19 @@ int main(void) {
     assert(!parse_ack_json(answer,7,1,2));
     device="other";assert(!parse_ack_json(answer,7,1,1));
     device="001122334455";answer[strlen(answer)-1]=0;assert(!parse_ack_json(answer,7,1,1));
-    puts("PASS ACK loss/replay, local ACK failure, generation reset, receiver and client binding, gap and partial index");
+    // Verify migration prefix JSON validation.
+    char mig[384];
+    snprintf(mig,sizeof mig,"{\"ack\":{\"device\":\"%s\",\"tx\":\"%s\",\"generation\":\"7\","
+             "\"client\":1,\"through\":\"10\",\"confirm\":\"MIGRATE PREFIX\"}}",device,transaction);
+    assert(parse_migrate_json(mig,7,1,10));
+    assert(parse_migrate_json(mig,7,1,5));
+    assert(!parse_migrate_json(mig,7,1,11));
+    assert(!parse_migrate_json(mig,8,1,10));
+    assert(!parse_migrate_json(mig,7,2,10));
+    // Verify cooperative I/O cancel aborts sync_batch cleanly.
+    h.index_state=H_INDEX_COMPLETE;t->types=0;h.ack[1]=1;durable=1;written=1;cancel_io=1;
+    assert(sync_batch(t,&rt,&h)==ESP_ERR_TIMEOUT && written==1);
+    cancel_io=0;
+    puts("PASS ACK loss/replay, local ACK failure, generation reset, receiver/client binding, migration verify, cooperative cancel, gap and partial index");
     return 0;
 }

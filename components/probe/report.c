@@ -44,7 +44,8 @@ typedef struct {
 
 static target_cfg_t targets[MAX_TARGETS];
 static target_rt_t target_rt[MAX_TARGETS];
-static bool targets_loaded;
+static plan_state_t targets_state;
+static uint32_t targets_crc;
 
 // Control publishes an immutable configuration lease. Progress is private to
 // the worker until its completion mailbox is consumed by the control task.
@@ -85,28 +86,58 @@ static void sync_primary_target(void) {
 static esp_err_t load_error;
 static int64_t retry_load;
 static esp_err_t targets_load(void) {
-    if (targets_loaded)
+    if (targets_state == PLAN_LOADED)
         return ESP_OK;
     if (NOW < retry_load)
         return load_error;
     retry_load = NOW + 5000;
-    load_error = read_plan("targets", TARGETS_MAGIC, targets, sizeof targets);
+    bool changed = false;
+    load_error = reload_plan("targets", TARGETS_MAGIC, targets, sizeof targets, &targets_state,
+                             &targets_crc, &changed);
     if (load_error)
         return load_error;
-    memset(target_rt, 0, sizeof target_rt);
+    if (changed)
+        memset(target_rt, 0, sizeof target_rt);
     sync_primary_target();
-    targets_loaded = true;
     return ESP_OK;
+}
+
+esp_err_t targets_ensure_loaded(void) {
+    if (targets_state == PLAN_LOADED)
+        return ESP_OK;
+    retry_load = 0;
+    return targets_load();
 }
 
 static esp_err_t publish_target(unsigned id, const target_cfg_t *next) {
     esp_err_t e = save_plan("targets", TARGETS_MAGIC, targets, sizeof targets, id, next,
-                            sizeof *next, &targets_loaded);
-    if (!targets_loaded)
+                            sizeof *next, &targets_state, &targets_crc);
+    if (targets_state != PLAN_LOADED)
         load_error = e;
     if (!e)
         memset(&target_rt[id], 0, sizeof target_rt[id]);
     return e;
+}
+
+esp_err_t report_validate_primary(const probe_config_t *c) {
+    if (!c)
+        return ESP_ERR_INVALID_ARG;
+    if (c->reporting.history && !strncmp(c->target.url, "udp://", 6))
+        return ESP_ERR_INVALID_ARG;
+    if (c->reporting.push && c->reporting.history && c->reporting.ack_mode && c->target.url[0]) {
+        if (strncmp(c->target.url, "https://", 8) && strncmp(c->target.url, "mqtts://", 8))
+            return ESP_ERR_NOT_SUPPORTED;
+        if (!io_busy() && targets_state != PLAN_LOADED)
+            targets_ensure_loaded();
+        if (targets_state == PLAN_LOADED) {
+            if (targets[0].types || targets[0].protocol || targets[0].band || targets[0].channel)
+                return ESP_ERR_NOT_SUPPORTED;
+            if (!strncmp(c->target.url, "mqtts://", 8) &&
+                (!targets[0].ack_topic[0] || strpbrk(targets[0].ack_topic, "#+")))
+                return ESP_ERR_NOT_SUPPORTED;
+        }
+    }
+    return ESP_OK;
 }
 
 void report_prepare(void) {
@@ -137,6 +168,25 @@ static bool parse_ack_json(const char *body, uint64_t generation, unsigned clien
               decimal(str(ack, "generation"), &g) && g == generation &&
               decimal(str(ack, "through"), &n) && n == id &&
               !strcmp(str(ack, "confirm"), "DURABLE PREFIX");
+    cJSON *v;
+    cJSON_ArrayForEach(v, root) if (v != ITEM(root, v->string)) ok = false;
+    cJSON_ArrayForEach(v, ack) if (v != ITEM(ack, v->string)) ok = false;
+    cJSON_Delete(root);
+    return ok;
+}
+
+static bool parse_migrate_json(const char *body, uint64_t generation, unsigned client,
+                               uint64_t expected_through) {
+    if (!body || !*body || strstr(body, "\\u0000"))
+        return false;
+    cJSON *root = cJSON_ParseWithOpts(body, NULL, true);
+    cJSON *ack = ITEM(root, "ack");
+    uint64_t g = 0, n = 0;
+    bool ok = cJSON_IsObject(ack) && !strcmp(str(ack, "device"), device) &&
+              !strcmp(str(ack, "tx"), transaction) && number(ack, "client", 99) == client &&
+              decimal(str(ack, "generation"), &g) && g == generation &&
+              decimal(str(ack, "through"), &n) && n >= expected_through &&
+              !strcmp(str(ack, "confirm"), "MIGRATE PREFIX");
     cJSON *v;
     cJSON_ArrayForEach(v, root) if (v != ITEM(root, v->string)) ok = false;
     cJSON_ArrayForEach(v, ack) if (v != ITEM(ack, v->string)) ok = false;
@@ -313,25 +363,25 @@ static esp_err_t deliver_target(const target_cfg_t *t, const char *data, int n, 
     if (!e)
         e = esp_mqtt_client_start(client);
     int64_t deadline = NOW + t->timeout_ms;
-    while (!e && !r.connected && NOW < deadline)
+    while (!e && !r.connected && NOW < deadline && !io_cancel_pending())
         vTaskDelay(1);
     if (!e && r.connected != 1)
         e = ESP_ERR_TIMEOUT;
     if (!e && reliable) {
         int sub = esp_mqtt_client_subscribe(client, t->ack_topic, 1);
-        while (sub > 0 && !r.sub && r.connected == 1 && NOW < deadline)
+        while (sub > 0 && !r.sub && r.connected == 1 && NOW < deadline && !io_cancel_pending())
             vTaskDelay(1);
         if (sub <= 0 || r.sub != sub)
             e = ESP_ERR_TIMEOUT;
     }
     if (!e) {
         int pub = esp_mqtt_client_publish(client, t->topic, data, n, 1, 0);
-        while (pub > 0 && !r.pub && r.connected == 1 && NOW < deadline)
+        while (pub > 0 && !r.pub && r.connected == 1 && NOW < deadline && !io_cancel_pending())
             vTaskDelay(1);
         if (pub <= 0 || r.pub != pub)
             e = ESP_ERR_TIMEOUT;
     }
-    while (!e && reliable && r.connected == 1 && NOW < deadline) {
+    while (!e && reliable && r.connected == 1 && NOW < deadline && !io_cancel_pending()) {
         if (xQueueReceive(r.replies, resp_buf, 1) &&
             parse_ack_json(resp_buf, gen, t->client, record))
             break;
@@ -420,7 +470,7 @@ static esp_err_t sync_batch(const target_cfg_t *t, target_rt_t *rt, history_stat
     uint64_t pending_ack = 0;
     uint8_t fmt = t->format <= 3 ? t->format : 2;
     unsigned batch = t->batch ? t->batch : 4;
-    for (unsigned i = 0; i < batch && NOW < end; i++) {
+    for (unsigned i = 0; i < batch && NOW < end && !io_cancel_pending(); i++) {
         p->used = 0;
         history_result_t rc = history_export(&f, &cursor, fmt, 512, collect, p);
         if (rc == H_END)
@@ -460,6 +510,8 @@ static esp_err_t sync_batch(const target_cfg_t *t, target_rt_t *rt, history_stat
             start_after = cursor.after;
         }
     }
+    if (!result && io_cancel_pending())
+        result = ESP_ERR_TIMEOUT;
     free(p);
     if (pending_ack > h->ack[t->client]) {
         esp_err_t e = history_ack(h->generation, t->client, pending_ack);
@@ -598,6 +650,7 @@ void report_tick(void) {
 
 void delivery_info(cJSON *o) {
     NUM(o, "targetsError", load_error);
+    NUM(o, "targetsState", targets_state);
     BIG(o, "sentThrough", target_rt[0].sent_through);
     BIG(o, "ackedThrough", target_rt[0].acked_through);
     NUM(o, "delivered", target_rt[0].delivered);
@@ -617,6 +670,162 @@ static bool valid_target_url(const char *url) {
     return sep && sep[3] && !strchr(url, ' ') && !strpbrk(url, "@?#");
 }
 
+static bool compute_dest_hash(const target_cfg_t *t, uint64_t gen, uint8_t hash[32]) {
+    if (!device[0]) {
+        uint8_t mac[6];
+        if (esp_efuse_mac_get_default(mac))
+            return false;
+        for (unsigned i = 0; i < 6; i++)
+            sprintf(device + 2 * i, "%02x", mac[i]);
+    }
+    char identity[384];
+    int n = snprintf(identity, sizeof identity, "%s|%llu|%u|%u:%s%u:%s", device,
+                     (unsigned long long)gen, (unsigned)(t - targets), (unsigned)strlen(t->url),
+                     t->url, (unsigned)strlen(t->topic), t->topic);
+    return n > 0 && n < (int)sizeof identity && !mbedtls_sha256((uint8_t *)identity, n, hash, 0);
+}
+
+static void query_dest_bind(const target_cfg_t *t, uint64_t gen, bool *bound, bool *match) {
+    *bound = *match = false;
+    uint8_t hash[32], saved[32];
+    if (!compute_dest_hash(t, gen, hash))
+        return;
+    nvs_handle_t handle;
+    if (nvs_open(PLAN_NS, NVS_READONLY, &handle))
+        return;
+    char key[12];
+    snprintf(key, sizeof key, "dest%u", t->client);
+    size_t size = sizeof saved;
+    esp_err_t e = nvs_get_blob(handle, key, saved, &size);
+    nvs_close(handle);
+    if (!e && size == sizeof saved) {
+        *bound = true;
+        *match = memcmp(saved, hash, sizeof saved) == 0;
+    }
+}
+
+static esp_err_t verify_archive_prefix(const target_cfg_t *t, uint64_t gen, uint64_t through) {
+    if (!online || updating)
+        return ESP_ERR_INVALID_STATE;
+    if (!memory_available(!strncmp(t->url, "mqtt", 4) ? 19000 : 9500))
+        return ESP_ERR_NO_MEM;
+    nonce();
+    char resp[384] = {0};
+    if (!strncmp(t->url, "https://", 8)) {
+        esp_http_client_config_t cfg = {.url = t->url,
+                                        .method = HTTP_METHOD_POST,
+                                        .timeout_ms = (int)t->timeout_ms,
+                                        .disable_auto_redirect = true,
+                                        .crt_bundle_attach = esp_crt_bundle_attach};
+        esp_http_client_handle_t client = esp_http_client_init(&cfg);
+        if (!client)
+            return ESP_ERR_NO_MEM;
+        char gbuf[24], cbuf[8], tbuf[24];
+        snprintf(gbuf, sizeof gbuf, "%llu", (unsigned long long)gen);
+        snprintf(cbuf, sizeof cbuf, "%u", (unsigned)t->client);
+        snprintf(tbuf, sizeof tbuf, "%llu", (unsigned long long)through);
+        esp_err_t e = esp_http_client_set_header(client, "X-Probe-Action", "verify-prefix");
+        if (!e)
+            e = esp_http_client_set_header(client, "X-Probe-Device", device);
+        if (!e)
+            e = esp_http_client_set_header(client, "X-Probe-Generation", gbuf);
+        if (!e)
+            e = esp_http_client_set_header(client, "X-Probe-Client", cbuf);
+        if (!e)
+            e = esp_http_client_set_header(client, "X-Probe-Tx", transaction);
+        if (!e)
+            e = esp_http_client_set_header(client, "X-Probe-Expected-Through", tbuf);
+        if (!e && t->token[0]) {
+            char auth[80];
+            snprintf(auth, sizeof auth, "Bearer %s", t->token);
+            e = esp_http_client_set_header(client, "Authorization", auth);
+        }
+        if (!e)
+            e = esp_http_client_open(client, 0);
+        if (!e) {
+            int content_len = esp_http_client_fetch_headers(client);
+            int status_code = esp_http_client_get_status_code(client);
+            if (content_len > 0 && content_len < (int)sizeof resp) {
+                int got = 0;
+                while (got < content_len) {
+                    int r = esp_http_client_read(client, resp + got, content_len - got);
+                    if (r <= 0)
+                        break;
+                    got += r;
+                }
+                if (got != content_len || memchr(resp, 0, got) ||
+                    !esp_http_client_is_complete_data_received(client))
+                    got = 0;
+                resp[got] = 0;
+            }
+            if (status_code / 100 != 2)
+                e = ESP_FAIL;
+        }
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        if (e)
+            return e;
+        return parse_migrate_json(resp, gen, t->client, through) ? ESP_OK
+                                                                 : ESP_ERR_INVALID_RESPONSE;
+    }
+    if (!strncmp(t->url, "mqtts://", 8)) {
+        esp_mqtt_client_config_t cfg = {.broker.address.uri = t->url,
+                                        .broker.verification.crt_bundle_attach =
+                                            esp_crt_bundle_attach,
+                                        .network.timeout_ms = (int)t->timeout_ms,
+                                        .network.disable_auto_reconnect = true};
+        if (t->token[0]) {
+            cfg.credentials.username = device;
+            cfg.credentials.authentication.password = t->token;
+        }
+        esp_mqtt_client_handle_t client = esp_mqtt_client_init(&cfg);
+        if (!client)
+            return ESP_ERR_NO_MEM;
+        mqtt_rx_t r = {.topic = t->ack_topic, .replies = xQueueCreate(2, sizeof r.data)};
+        esp_err_t e = r.replies ? ESP_OK : ESP_ERR_NO_MEM;
+        if (!e)
+            e = esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, mqtt_event, &r);
+        if (!e)
+            e = esp_mqtt_client_start(client);
+        int64_t deadline = NOW + t->timeout_ms;
+        while (!e && !r.connected && NOW < deadline && !io_cancel_pending())
+            vTaskDelay(1);
+        if (!e && r.connected != 1)
+            e = ESP_ERR_TIMEOUT;
+        if (!e) {
+            int sub = esp_mqtt_client_subscribe(client, t->ack_topic, 1);
+            while (sub > 0 && !r.sub && r.connected == 1 && NOW < deadline && !io_cancel_pending())
+                vTaskDelay(1);
+            if (sub <= 0 || r.sub != sub)
+                e = ESP_ERR_TIMEOUT;
+        }
+        if (!e) {
+            char msg[160];
+            int len = snprintf(msg, sizeof msg, "RP1-VERIFY %s %llu %u %s %llu\n", device,
+                               (unsigned long long)gen, t->client, transaction,
+                               (unsigned long long)through);
+            int pub = esp_mqtt_client_publish(client, t->topic, msg, len, 1, 0);
+            while (pub > 0 && !r.pub && r.connected == 1 && NOW < deadline && !io_cancel_pending())
+                vTaskDelay(1);
+            if (pub <= 0 || r.pub != pub)
+                e = ESP_ERR_TIMEOUT;
+        }
+        bool matched = false;
+        while (!e && r.connected == 1 && NOW < deadline && !io_cancel_pending()) {
+            if (xQueueReceive(r.replies, resp, 1) &&
+                parse_migrate_json(resp, gen, t->client, through)) {
+                matched = true;
+                break;
+            }
+        }
+        esp_mqtt_client_destroy(client);
+        if (r.replies)
+            vQueueDelete(r.replies);
+        return e ? e : matched ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+    }
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
 esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
     if (IS("report")) {
         uint32_t id;
@@ -624,15 +833,91 @@ esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
             return ESP_ERR_INVALID_ARG;
         return report_execute(id == UINT32_MAX ? -1 : (int)id, out);
     }
+    if (IS("targets.migrate")) {
+        if (!io_owner() || updating || pending_verification() || upgrade_selected())
+            return ESP_ERR_INVALID_STATE;
+        if (prepared)
+            return prepared;
+        uint32_t id = 0;
+        const char *mode = NULL, *confirm = NULL;
+        if (!ITEM(p, "id") || !opt_u32(p, "id", 0, 0, MAX_TARGETS - 1, &id) ||
+            !opt_str(p, "mode", "", &mode) || !opt_str(p, "confirm", "", &confirm) ||
+            strcmp(confirm, "MIGRATE"))
+            return ESP_ERR_INVALID_ARG;
+        const target_cfg_t *t = &targets[id];
+        if (!t->used || t->source != 2 || !t->ack_mode || !t->url[0])
+            return ESP_ERR_INVALID_STATE;
+        history_status_t h = {0};
+        CHECK_RPC(history_status(&h));
+        if (h.index_state != H_INDEX_COMPLETE)
+            return ESP_ERR_INVALID_STATE;
+        if (!strcmp(mode, "verify")) {
+            if (!h.ack[t->client])
+                return ESP_ERR_INVALID_STATE;
+            if (t->types || t->protocol || t->band || t->channel ||
+                (strncmp(t->url, "https://", 8) && strncmp(t->url, "mqtts://", 8)) ||
+                (!strncmp(t->url, "mqtts:", 6) && (!*t->ack_topic || strpbrk(t->ack_topic, "#+"))))
+                return ESP_ERR_NOT_SUPPORTED;
+            for (unsigned i = 0; i < MAX_TARGETS; i++)
+                if (i != id && targets[i].used && targets[i].source == 2 && targets[i].ack_mode &&
+                    targets[i].client == t->client && targets[i].url[0])
+                    return ESP_ERR_INVALID_STATE;
+            CHECK_RPC(verify_archive_prefix(t, h.generation, h.ack[t->client]));
+            uint8_t hash[32];
+            if (!compute_dest_hash(t, h.generation, hash))
+                return ESP_FAIL;
+            nvs_handle_t handle;
+            CHECK_RPC(nvs_open(PLAN_NS, NVS_READWRITE, &handle));
+            char key[12];
+            snprintf(key, sizeof key, "dest%u", t->client);
+            esp_err_t e = nvs_set_blob(handle, key, hash, sizeof hash);
+            if (!e)
+                e = nvs_commit(handle);
+            nvs_close(handle);
+            if (!e) {
+                work[id].generation = h.generation;
+                work[id].acked_through = h.ack[t->client];
+                work[id].ack_error = 0;
+                NUM(out, "migrated", 1);
+                BIG(out, "ackedThrough", h.ack[t->client]);
+            }
+            return e;
+        }
+        if (!strcmp(mode, "new_client")) {
+            uint32_t nc = 0;
+            if (id == 0)
+                return ESP_ERR_NOT_SUPPORTED;
+            if (!ITEM(p, "newClient") || !opt_u32(p, "newClient", 0, 0, 3, &nc) || nc == t->client)
+                return ESP_ERR_INVALID_ARG;
+            if (h.ack[nc] != 0)
+                return ESP_ERR_INVALID_STATE;
+            for (unsigned i = 0; i < MAX_TARGETS; i++)
+                if (i != id && targets[i].used && targets[i].source == 2 && targets[i].ack_mode &&
+                    targets[i].client == nc && targets[i].url[0])
+                    return ESP_ERR_INVALID_STATE;
+            target_cfg_t next = *t;
+            next.client = (uint8_t)nc;
+            esp_err_t e = publish_target(id, &next);
+            if (!e) {
+                memset(&work[id], 0, sizeof work[id]);
+                NUM(out, "migrated", 1);
+                NUM(out, "client", nc);
+            }
+            return e;
+        }
+        return ESP_ERR_INVALID_ARG;
+    }
     if (!io_busy()) {
         CHECK_RPC(targets_load());
         sync_primary_target();
-    } else if (!targets_loaded)
+    } else if (targets_state != PLAN_LOADED)
         return ESP_ERR_INVALID_STATE;
     if (IS("targets.list")) {
         cJSON *arr = cJSON_AddArrayToObject(out, "targets");
         if (!arr)
             return ESP_ERR_NO_MEM;
+        history_status_t h = {0};
+        bool h_ok = !history_status(&h) && h.index_state == H_INDEX_COMPLETE;
         for (int i = 0; i < MAX_TARGETS; i++) {
             const target_cfg_t *t = &targets[i];
             const target_rt_t *rt = &target_rt[i];
@@ -675,6 +960,13 @@ esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
             NUM(r, "failures", rt->failures);
             NUM(r, "reachable", rt->reachable);
             NUM(r, "lastError", rt->last_error);
+            if (h_ok && t->source == 2 && t->ack_mode && t->client < 4) {
+                bool bound = false, match = false;
+                query_dest_bind(t, h.generation, &bound, &match);
+                NUM(r, "bound", bound);
+                NUM(r, "bindMatch", match);
+                NUM(r, "bindConflict", bound && !match && h.ack[t->client] > 0);
+            }
         }
         return ESP_OK;
     }
@@ -688,7 +980,7 @@ esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
     }
     if (IS("targets.set")) {
         uint32_t id = 0;
-        if (!ITEM(p, "id") || !opt_u32(p, "id", 0, 1, MAX_TARGETS - 1, &id))
+        if (!ITEM(p, "id") || !opt_u32(p, "id", 0, 0, MAX_TARGETS - 1, &id))
             return ESP_ERR_INVALID_ARG;
         target_cfg_t next = targets[id];
         if (!next.used) {
@@ -730,7 +1022,7 @@ esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
             return ESP_ERR_INVALID_ARG;
         if (ITEM(p, "token") && !opt_str(p, "token", "", &token))
             return ESP_ERR_INVALID_ARG;
-        if (!valid_target_url(url) || (source == 2 && !strncmp(url, "udp://", 6)))
+        if ((id > 0 || *url) && (!valid_target_url(url) || (source == 2 && !strncmp(url, "udp://", 6))))
             return ESP_ERR_INVALID_ARG;
         if (strlen(name) >= sizeof next.name || strlen(url) >= sizeof next.url ||
             strlen(topic) >= sizeof next.topic || strlen(ack_topic) >= sizeof next.ack_topic)
@@ -763,7 +1055,7 @@ esp_err_t report_command(const char *cmd, cJSON *p, cJSON *out) {
         next.protocol = (uint8_t)proto;
         next.band = (uint8_t)band;
         next.channel = (uint8_t)ch;
-        if (source == 2 && ack_mode &&
+        if (source == 2 && ack_mode && *url &&
             (types || proto || band || ch ||
              (strncmp(url, "https://", 8) && strncmp(url, "mqtts://", 8)) ||
              (!strncmp(url, "mqtts:", 6) && (!*ack_topic || strpbrk(ack_topic, "+#")))))

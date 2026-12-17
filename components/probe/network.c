@@ -20,7 +20,7 @@ static atomic_uint reason;
 static atomic_bool got_ip, sta_associated, ap_ready;
 static esp_netif_t *sta, *ap;
 static unsigned attempts;
-static int64_t next_try, next_init, connect_deadline;
+static int64_t next_try, next_init, connect_deadline, region_reinit_at;
 static bool registered, sntp, recovery_ap, recovery_offline;
 static esp_err_t last;
 
@@ -28,6 +28,20 @@ static const char *active_country(void) {
     const char *cc = (effective && effective->region.country[0]) ? effective->region.country
                                                                  : startup->region.country;
     return strcmp(cc, "00") ? cc : "01";
+}
+
+bool network_region_mismatch(void) {
+    if (!online || !shared_wifi_is_started())
+        return false;
+    wifi_country_t rc = {0};
+    if (esp_wifi_get_country(&rc))
+        return false;
+    return memcmp(rc.cc, active_country(), 2) != 0;
+}
+
+void network_region_changed(void) {
+    if (online)
+        region_reinit_at = NOW + 1500;
 }
 
 bool network_needs_recovery(void) {
@@ -184,6 +198,8 @@ esp_err_t network_grant(unsigned mask) {
     // Both NETWORK_FIRST (0) and FIXED_CHANNEL (3) keep the management link alive via RF_HOME
     // when online and monitoring Wi-Fi only.
     if ((startup->net.policy == 0 || startup->net.policy == 3) && online) {
+        if (network_region_mismatch())
+            return ESP_ERR_INVALID_STATE;
         if (!(mask & MON_WIFI) || ((mask & MON_BLE) && effective->ble_monitor.enabled) ||
             ((mask & MON_154) && effective->ieee802154.enabled))
             return ESP_ERR_NOT_SUPPORTED;
@@ -234,6 +250,15 @@ void network_tick(void) {
     if (NOW >= next_init && !updating) {
         next_init = NOW + 5000;
         last = net_enable(true);
+    }
+    if (online && network_region_mismatch() && !updating && m.phase == MON_IDLE &&
+        (!region_reinit_at || NOW >= region_reinit_at)) {
+        region_reinit_at = 0;
+        uint32_t mode = recovery_ap ? 2 : startup->net.mode;
+        last = mode ? start_wifi_mode(mode) : ESP_OK;
+        if (last)
+            net_enable(false);
+        return;
     }
     if (!online || recovery_ap || recovery_offline || !(startup->net.mode & 1))
         return;
@@ -309,6 +334,19 @@ void network_info(cJSON *o) {
     NUM(o, "bleConnected", connected);
     NUM(o, "policy", startup->net.policy);
     NUM(o, "sntp", synced);
+    STR(o, "effectiveCountry", effective ? effective->region.country : "");
+    STR(o, "startupCountry", startup ? startup->region.country : "");
+    NUM(o, "regionPending", network_region_mismatch());
+    if (shared_wifi_is_started()) {
+        wifi_country_t rc = {0};
+        if (!esp_wifi_get_country(&rc)) {
+            char cc[3] = {rc.cc[0], rc.cc[1], 0};
+            STR(o, "driverCountry", cc);
+            NUM(o, "driverCh24Start", rc.schan);
+            NUM(o, "driverCh24Count", rc.nchan);
+            NUM(o, "driverMask5g", rc.wifi_5g_channel_mask);
+        }
+    }
     esp_netif_ip_info_t addr;
     char ip[18];
     if (online && ((startup->net.mode & 2) || recovery_ap) && !esp_netif_get_ip_info(ap, &addr)) {
@@ -376,6 +414,8 @@ esp_err_t survey_scan(cJSON *p, cJSON *out) {
         return ESP_ERR_NOT_SUPPORTED;
     if (online && (startup->net.mode == 2 || recovery_ap))
         return ESP_ERR_NOT_SUPPORTED;
+    if (online && network_region_mismatch())
+        return ESP_ERR_INVALID_STATE;
     if (connected || !memory_available(4096))
         return ESP_ERR_INVALID_STATE;
 
