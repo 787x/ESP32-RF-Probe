@@ -447,7 +447,7 @@ esp_err_t report_execute(int target_index, cJSON *out) {
 }
 
 void report_tick(void) {
-    if (!online || updating || restart_at || io_busy())
+    if (!config_operational() || ota_mutating_blocked() || !online || restart_at || io_busy())
         return;
     targets_load();
     sync_primary_target();

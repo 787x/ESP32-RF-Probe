@@ -24,6 +24,19 @@ void gatt_info(cJSON *o){
  NUM(o,"attNotify",notify);NUM(o,"attUsed",used);NUM(o,"attRemain",remain);NUM(o,"attEpoch",epoch);
  xSemaphoreGive(lock);}
 }
+void gatt_on_host_reset(void) {
+    if (!lock)
+        return;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    epoch++;
+    authorized = false;
+    connected = false;
+    advertising = false;
+    notify = false;
+    configured = false;
+    used = remain = 0;
+    xSemaphoreGive(lock);
+}
 unsigned gatt_lost(void) { return lost; }
 void ble_store_config_init(void);
 esp_err_t clear_bonds(void) {
@@ -156,8 +169,15 @@ esp_err_t gatt_enable(bool on) {
             if (connected)
                 return ESP_ERR_TIMEOUT;
         }
-        if (advertising && ble_gap_ext_adv_stop(0))
-            return ESP_FAIL;
+        if (advertising || ble_gap_ext_adv_active(0)) {
+            int rc = ble_gap_ext_adv_stop(0);
+            if (rc && rc != BLE_HS_EALREADY)
+                return ESP_FAIL;
+            for (int i = 0; i < 50 && ble_gap_ext_adv_active(0); i++)
+                vTaskDelay(1);
+            if (ble_gap_ext_adv_active(0))
+                return ESP_ERR_TIMEOUT;
+        }
         advertising = false;
         return connected ? ESP_ERR_INVALID_STATE : ESP_OK;
     }

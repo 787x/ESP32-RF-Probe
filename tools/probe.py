@@ -153,15 +153,21 @@ async def main():
         elif a.download:
             st = await c.call("status")
             dev_gen = st.get("generation", "")
+            dev_id = f"{a.address}|{dev_gen}"
+            fmt = params.get("format", 2)
             checkpoint = a.download.with_suffix(a.download.suffix + ".cursor")
             if checkpoint.exists():
                 saved = json.loads(checkpoint.read_text())
                 if saved["filter"] != params:
                     raise ValueError("filter changed")
+                if saved.get("format", 2) != fmt:
+                    raise ValueError("format changed")
+                if saved.get("device") and saved["device"] != dev_id:
+                    raise ValueError("device or history generation changed")
                 if saved.get("generation") and dev_gen and saved["generation"] != dev_gen:
                     raise ValueError("device history generation changed")
             else:
-                saved = dict(filter=params, generation=dev_gen, cursor={}, size=0)
+                saved = dict(device=dev_id, format=fmt, filter=params, generation=dev_gen, cursor={}, size=0)
             with a.download.open("r+b" if checkpoint.exists() else "xb") as f:
                 if os.fstat(f.fileno()).st_size < saved["size"]:
                     raise ValueError("truncated file")

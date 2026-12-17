@@ -17,7 +17,7 @@ static size_t expected, offset, last_chunk_offset, last_chunk_len;
 static uint32_t last_chunk_crc, ota_session;
 static int64_t deadline;
 static esp_err_t result;
-static bool selected, verified;
+static bool selected, verified, last_cancelled;
 
 bool upgrade_selected(void) { return selected; }
 bool pending_verification(void) {
@@ -26,6 +26,22 @@ bool pending_verification(void) {
     esp_ota_img_states_t state;
     return !esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) &&
            state == ESP_OTA_IMG_PENDING_VERIFY;
+}
+ota_phase_t ota_current_phase(void) {
+    if (updating)
+        return OTA_PHASE_UPLOADING;
+    if (selected)
+        return OTA_PHASE_SELECTED;
+    if (pending_verification())
+        return OTA_PHASE_PENDING_VERIFY;
+    if (last_cancelled)
+        return OTA_PHASE_CANCELLED;
+    if (result)
+        return OTA_PHASE_FAILED;
+    return verified ? OTA_PHASE_CONFIRMED : OTA_PHASE_NORMAL;
+}
+bool ota_mutating_blocked(void) {
+    return updating || selected || pending_verification();
 }
 
 static char expected_hash[65];
@@ -71,6 +87,7 @@ static esp_err_t begin(cJSON *p, cJSON *o) {
     last_chunk_crc = 0;
     ota_session = esp_random() ?: 1;
     ota_cancel_req = false;
+    last_cancelled = false;
     updating = true;
     if (radio_grant(RF_UPGRADE))
         return abort_write(ESP_ERR_INVALID_STATE);
@@ -178,6 +195,7 @@ esp_err_t ota_command(const char *cmd, cJSON *p, cJSON *o) {
         if (!updating)
             return ESP_ERR_INVALID_STATE;
         ota_cancel_req = true;
+        last_cancelled = true;
         if (!io_busy())
             return abort_write(ESP_OK);
         return ESP_OK;
@@ -264,6 +282,7 @@ void ota_info(cJSON *o) {
     NUM(o, "expected", expected);
     NUM(o, "selected", selected);
     NUM(o, "verified", verified);
+    NUM(o, "otaPhase", ota_current_phase());
     NUM(o, "otaError", result);
     esp_ota_img_states_t state;
     if (!esp_ota_get_state_partition(part, &state))

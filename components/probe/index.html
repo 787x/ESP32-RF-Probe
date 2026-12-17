@@ -732,7 +732,9 @@
       caps = {},
       jobList = [],
       targetList = [],
-      surveyMeta = null;
+      surveyMeta = null,
+      lastDeviceKey = "",
+      liveGen = 0;
     function toast(s) {
       $("notice").textContent = s;
       clearTimeout(noticeTimer);
@@ -2141,12 +2143,23 @@
         jobList = (await rpc("jobs.list").catch(() => ({ jobs: [] }))).jobs || [];
         targetList = (await rpc("targets.list").catch(() => ({ targets: [] }))).targets || [];
         await refresh();
-        events = [];
-        rows = [];
-        aps = [];
-        liveAfter = undefined;
-        missing = 0;
-        query = download = pending = null;
+        let nextKey = (base["system.name"] || "") + "|" + (state.generation || "");
+        let sameDevice = Boolean(lastDeviceKey && lastDeviceKey === nextKey);
+        lastDeviceKey = nextKey;
+        if (!sameDevice) {
+          events = [];
+          rows = [];
+          aps = [];
+          liveAfter = undefined;
+          liveGen = 0;
+          missing = 0;
+          query = download = pending = null;
+        } else if (pending) {
+          let p = pending;
+          rpc(p.cmd, {}, p.id)
+            .then(() => toast("已恢复待定请求终态：" + p.cmd))
+            .catch(err);
+        }
         schema = [];
         do {
           let r = await rpc("schema", { offset: schema.length });

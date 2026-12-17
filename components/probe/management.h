@@ -107,6 +107,41 @@ extern atomic_bool ota_cancel_req;
 extern bool updating, credential_ready, degraded_config;
 extern int64_t restart_at;
 extern unsigned revision;
+typedef enum {
+    PAUSE_NONE,
+    PAUSE_USER,
+    PAUSE_AUTO_WINDOW,
+    PAUSE_NET_RECOVERY,
+    PAUSE_OTA
+} pause_reason_t;
+typedef enum {
+    AUTO_NONE,
+    AUTO_WAITING,
+    AUTO_RETRY_WAIT,
+    AUTO_STARTED,
+    AUTO_PERMANENT_FAIL,
+    AUTO_USER_CANCELLED
+} auto_start_state_t;
+typedef enum {
+    OTA_PHASE_NORMAL,
+    OTA_PHASE_UPLOADING,
+    OTA_PHASE_SELECTED,
+    OTA_PHASE_PENDING_VERIFY,
+    OTA_PHASE_CONFIRMED,
+    OTA_PHASE_FAILED,
+    OTA_PHASE_CANCELLED
+} ota_phase_t;
+static inline bool config_operational(void) {
+    return !degraded_config && probe_config_state() == CONFIG_READY &&
+           probe_save_phase() != SAVE_DIVERGED;
+}
+ota_phase_t ota_current_phase(void);
+bool ota_mutating_blocked(void);
+bool network_needs_recovery(void);
+bool network_ready_for_home(void);
+void gatt_on_host_reset(void);
+esp_err_t shared_wifi_start(void);
+bool shared_wifi_is_started(void);
 void rpc_run(char *input, char *out, bool usb);
 bool rpc_is_io_cmd(const char *cmd);
 void link_request(char *input, char *out, bool usb);

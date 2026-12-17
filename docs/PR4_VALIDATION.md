@@ -8,10 +8,10 @@
 
 | 构建变体 | 固件体积 | 4 MiB OTA 槽余量 | 分区检查 | 结果 |
 | --- | --- | --- | --- | --- |
-| `build-p4release`（含 CSI、HTTPS） | 1,974,080 B (`0x1e1f40`) | 2,220,224 B (53%) | `tests/check_layout.py` PASS | **PASS** |
+| `build-p4release`（含 CSI、HTTPS） | 1,977,664 B (`0x1e2d40`) | 2,216,640 B (53%) | `tests/check_layout.py` PASS | **PASS** |
 | `build-p4nocsi`（无 CSI、含 HTTPS） | 1,972,144 B (`0x1e17b0`) | 2,222,160 B (53%) | `tests/check_layout.py` PASS | **PASS** |
 
-实测镜像 SHA-256（`build-p4release/rf_probe.bin`）：`2d9a5f30dc2ea80e5df48f81a8e243f2d5b791d975da66b999d40b77cb074fac`。
+实测镜像 SHA-256（`build-p4release/rf_probe.bin`）：`5e53d037d2ec84742eadbada51a3ea0464d6b0c7223174477bb04629695f67a9`。
 
 ## 2. 主机单元测试与 PR1–PR3 回归
 
@@ -25,7 +25,7 @@
 
 | 测试项 | 命令 / 方式 | 结果与实测数据 |
 | --- | --- | --- |
-| USB RP1 综合集成与参数校验 | `python tests/pr4_device.py COM6` | **PASS**：密文脱敏、过期 `rev`、非法 `band=12`、反转区间 `from>to`、非布尔 `cache`、过滤 `ack` 全部拒绝；噪声/坏 CRC/拆包/粘包/幂等重放/ID 冲突通过；`cap`、`task`、`targets.list/set/delete`、`jobs.list/set/delete/run` 通过；4 格式历史解码与零自动 ACK 通过；`start`/`live`/`pause`/`resume`/`stop`/`flush` 通过 |
+| USB RP1 综合集成与参数校验 | `python tests/pr4_device.py COM6` | **PASS**：密文脱敏、过期 `rev`、非法 `band=12`、反转区间 `from>to`、非布尔 `cache`、过滤 `ack`、`limits.live=257` 全部拒绝；噪声/坏 CRC/拆包/粘包/幂等重放/ID 冲突通过；`cap`、`task`、`targets.*`、`jobs.*` 通过；4 格式历史解码与零自动 ACK 通过；暂停态修改 `job.period_s` 不丢失 `pauseReason` 且恢复正常；`live` `streamGen`/过期游标 `stale=1` 与 PR2 完整性元数据通过；`start`/`pause`/`resume`/`stop`/`flush` 通过 |
 | Web UI 全字段与移动端测试 | `python tests/pr4_web.py COM6` | **PASS**（Headless Edge + `local_ui.py` USB 桥接）：全部 223 个可写已实现 Schema v9 字段渲染（缺失 0）；非法参数拒绝、合法保存回读通过；历史分页查询 12 行；12 个页面 390×844 移动端零横向溢出、零 `pageerror` |
 | OTA 升级与配置/历史保留 | `python tests/pr4_ota.py COM6 build-p4release/rf_probe.bin` | **PASS**：超大镜像、取消、损坏头/芯片 ID 均拒绝；`ota_1` → `ota_0` 槽切换成功；+2.5s `otaState=1`（待验证）、+15.8s `otaState=2`（已确认）；`generation`、`high` 与配置完整保留；实测亦完成从旧版 Schema v8 固件直接 OTA 升至 v9 并自动迁移配置 |
 | 无线 AP 扫描、脱敏回导与双环实时流 | COM6 实机脚本 | **PASS**：`survey` 扫描到 11 个真实 AP（`total=11, returned=11, truncated=0`）；`validateImport keepSecrets=True` 通过；`live priority=True`（32 条统计环）与默认环（128 条）独立可用 |

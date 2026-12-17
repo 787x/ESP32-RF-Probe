@@ -311,7 +311,7 @@ static void executor(void *arg) {
     jobs_boot();
     slot_t *s;
     for (;;) {
-        if (xQueueReceive(queue, &s, pdMS_TO_TICKS(30))) {
+        if (xQueueReceive(queue, &s, pdMS_TO_TICKS(15))) {
             xSemaphoreTake(mutex, portMAX_DELAY);
             s->started = NOW;
             s->state = RUNNING;
@@ -346,6 +346,7 @@ static void executor(void *arg) {
         jobs_tick();
         report_tick();
         live_tick();
+        gatt_tick();
     }
 }
 
@@ -385,12 +386,17 @@ static void serial_task(void *arg) {
                     unsigned chunk_max = startup ? startup->transport.usb_chunk : 512;
                     if (chunk_max < 64 || chunk_max > 4096)
                         chunk_max = 512;
+                    int64_t tx_deadline = NOW + 350;
                     for (unsigned pos = 0; pos < size + 20;) {
                         unsigned chunk = size + 20 - pos;
                         if (chunk > chunk_max)
                             chunk = chunk_max;
+                        if (NOW >= tx_deadline) {
+                            usb_tx_errors++;
+                            break;
+                        }
                         int w = usb_serial_jtag_write_bytes(serial_out + pos, chunk,
-                                                            pdMS_TO_TICKS(150));
+                                                            pdMS_TO_TICKS(50));
                         if (w != (int)chunk) {
                             usb_tx_errors++;
                             break;
@@ -409,7 +415,6 @@ static void serial_task(void *arg) {
                 n = 0;
             }
         }
-        gatt_tick();
     }
 }
 

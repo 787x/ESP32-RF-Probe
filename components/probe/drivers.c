@@ -192,13 +192,21 @@ esp_err_t shared_wifi_stop(void)
     if(!e||e==ESP_ERR_WIFI_NOT_STARTED){wifi_started=false;return ESP_OK;}
     return e;
 }
+esp_err_t shared_wifi_start(void)
+{
+    esp_err_t e=esp_wifi_start();
+    if(!e) wifi_started=true;
+    return e;
+}
+bool shared_wifi_is_started(void)
+{
+    return wifi_started;
+}
 esp_err_t shared_wifi_resume(void)
 {
     if(!wifi_init||wifi_started)return ESP_OK;
     TRY(esp_wifi_set_mode(WIFI_MODE_NULL));
-    TRY(esp_wifi_start());
-    wifi_started=true;
-    return ESP_OK;
+    return shared_wifi_start();
 }
 static esp_err_t prepare_wifi(const probe_config_t *c, uint8_t *out, unsigned *count)
 {

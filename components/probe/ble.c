@@ -14,6 +14,10 @@ static void sync_host(void)
 static void reset_host(int reason)
 {
     atomic_store(&synced, false);
+#if !defined(PROBE_TEST) && !defined(PROBE_HISTORY_TEST)
+    extern void gatt_on_host_reset(void);
+    gatt_on_host_reset();
+#endif
 }
 static void host_task(void *arg)
 {

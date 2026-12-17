@@ -1,3 +1,4 @@
+#include "esp_random.h"
 #include "management.h"
 #include "mbedtls/base64.h"
 #include <sys/param.h>
@@ -7,6 +8,7 @@ static monitor_subscription_t sub;
 static monitor_event_t *events;
 static monitor_event_t *stats_events;
 static unsigned live_cap;
+static uint32_t stream_gen;
 static uint64_t head, floor_id;
 static uint64_t stats_head, stats_floor;
 static unsigned live_detail_drops, live_stats_drops;
@@ -22,6 +24,9 @@ void live_reset(void) {
     sub = 0;
     floor_id = head;
     stats_floor = stats_head;
+    stream_gen++;
+    if (!stream_gen)
+        stream_gen = 1;
 }
 
 void live_tick(void) {
@@ -71,7 +76,11 @@ static bool render(cJSON *r, const monitor_event_t *e, bool include_csi_iq) {
     BIG(r, "sequence", e->sequence);
     BIG(r, "window", e->window_id);
     if (!NUM(r, "partial", e->partial) || !NUM(r, "uncertain", e->attribution_uncertain) ||
-        !NUM(r, "index", e->batch_index) || !NUM(r, "batch", e->batch_count))
+        !NUM(r, "index", e->batch_index) || !NUM(r, "batch", e->batch_count) ||
+        !NUM(r, "captureId", e->capture_id) || !NUM(r, "deliveryWindow", e->delivery_window) ||
+        !NUM(r, "generated", e->generated) || !NUM(r, "length", e->length) ||
+        !NUM(r, "payloadBytes", e->payload_bytes) || !NUM(r, "dumped", e->dumped) ||
+        !NUM(r, "copied", e->copied) || !NUM(r, "detail", e->detail))
         return false;
     if (e->meta.type <= OBS_154 && e->rssi != 127)
         NUM(r, "rssi", e->rssi);
@@ -88,6 +97,7 @@ static bool render(cJSON *r, const monitor_event_t *e, bool include_csi_iq) {
         NUM(r, "phy", w->phy);
         NUM(r, "width", w->width_mhz);
         NUM(r, "retry", w->retry);
+        NUM(r, "truncated", w->truncated);
         NUM(r, "frame", w->type);
         NUM(r, "subtype", w->subtype);
         if (w->has_load) {
@@ -101,6 +111,7 @@ static bool render(cJSON *r, const monitor_event_t *e, bool include_csi_iq) {
         hex(r, "address", b->addr, 6);
         NUM(r, "addressType", b->addr_type);
         NUM(r, "advType", b->adv_type);
+        NUM(r, "truncated", b->truncated);
         if (b->has_tx)
             NUM(r, "txPower", b->tx);
         if (b->appearances)
@@ -221,18 +232,21 @@ esp_err_t live_read(cJSON *p, cJSON *out) {
         live_cap = startup ? startup->limits.live : 128;
         if (live_cap < 16)
             live_cap = 16;
-        if (live_cap > 512)
-            live_cap = 512;
+        if (live_cap > 256)
+            live_cap = 256;
     }
+    if (!stream_gen)
+        stream_gen = esp_random() ?: 1;
     if (!events)
         events = EXT(live_cap * sizeof(*events));
     if (!stats_events)
         stats_events = EXT(LIVE_STATS_CAP * sizeof(*stats_events));
     if (!events || !stats_events)
         return ESP_ERR_NO_MEM;
-    if (!sub)
+    if (!sub) {
         CHECK_RPC(monitor_subscribe_ex(
             &(monitor_options_t){.capacity = live_cap, .overflow = DROP_LOW}, &sub));
+    }
     until = NOW + 30000;
     live_tick();
 
@@ -241,17 +255,38 @@ esp_err_t live_read(cJSON *p, cJSON *out) {
     uint64_t cur_head = priority ? stats_head : head;
     uint64_t cur_floor = priority ? stats_floor : floor_id;
 
+    uint32_t req_gen = 0;
+    if (ITEM(p, "streamGen")) {
+        if (!opt_u32(p, "streamGen", 0, 1, UINT32_MAX, &req_gen))
+            return ESP_ERR_INVALID_ARG;
+        if (req_gen != stream_gen) {
+            NUM(out, "streamSchema", 1);
+            NUM(out, "streamGen", stream_gen);
+            NUM(out, "stale", 1);
+            BIG(out, "after", cur_floor);
+            cJSON_AddArrayToObject(out, "events");
+            return ESP_OK;
+        }
+    }
+
     uint64_t pos = cur_floor;
     if (ITEM(p, "after") && !opt_u64(p, "after", cur_floor, &pos))
         return ESP_ERR_INVALID_ARG;
     if (pos > cur_head)
         return ESP_ERR_INVALID_STATE;
+    NUM(out, "streamSchema", 1);
+    NUM(out, "streamGen", stream_gen);
+    NUM(out, "stale", 0);
     BIG(out, "missing", pos < cur_floor ? cur_floor - pos : 0);
     pos = MAX(pos, cur_floor);
     monitor_queue_t q;
     CHECK_RPC(monitor_queue(sub, &q));
     NUM(out, "drops", q.dropped);
+    NUM(out, "subDrops", q.dropped);
     NUM(out, "ringDrops", priority ? live_stats_drops : live_detail_drops);
+    NUM(out, "privacyPurged", q.privacy_purged);
+    BIG(out, "lostWindow", q.lost_window);
+    NUM(out, "undersized", q.undersized);
     NUM(out, "capacity", cap);
     cJSON *rows = cJSON_AddArrayToObject(out, "events");
     if (!rows)
@@ -382,9 +417,11 @@ esp_err_t history_rpc(const char *cmd, cJSON *p, cJSON *out) {
                 return ESP_ERR_INVALID_ARG;
         }
         unsigned count = 0;
-        CHECK_RPC(history_clear(generation, &f, IS("preview"), &count));
+        esp_err_t ce = history_clear(generation, &f, IS("preview"), &count);
         NUM(out, "count", count);
-        return ESP_OK;
+        if (ce && count > 0)
+            NUM(out, "partial", 1);
+        return ce;
     }
     if (!IS("history"))
         return ESP_ERR_NOT_SUPPORTED;

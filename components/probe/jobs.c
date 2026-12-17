@@ -36,14 +36,16 @@ static job_cfg_t jobs[MAX_JOBS];
 static job_rt_t job_rt[MAX_JOBS];
 static bool jobs_loaded;
 
-static int64_t stop_at, slice_at, paused_at, paused_ms;
-static uint32_t session, paused_session, run_seq, active_run_id;
+static int64_t stop_at, slice_at, paused_at, paused_ms, auto_next_at;
+static uint32_t session, paused_session, run_seq, active_run_id, auto_attempts;
 static int active_job_id = -1;
 static esp_err_t job_result;
-static bool scheduled, window;
+static bool scheduled;
+static pause_reason_t pause_reason;
+static auto_start_state_t auto_state;
 static int64_t usb_at, ble_at;
 static unsigned rounds, round_mask, round_start[RF_COUNT];
-static bool boot_auto;
+#define MAX_AUTO_RETRIES 12
 
 static void sync_primary_job(void) {
     if (!effective)
@@ -160,12 +162,31 @@ void jobs_changed(void) {
     jobs[0].plan_gen++;
     job_rt[0].next_at = job_rt[0].threshold_at = 0;
     scheduled = false;
-    window = false;
+    // Do NOT clear pause_reason / paused_session here: modifying future job plans
+    // must not strand an active auto-management or network-recovery paused scan!
 }
 
 void jobs_boot(void) {
     load_jobs();
-    boot_auto = startup->system.mode == MONITOR_AUTO;
+    auto_state = startup->system.mode == MONITOR_AUTO ? AUTO_WAITING : AUTO_NONE;
+    auto_attempts = 0;
+    auto_next_at = 0;
+}
+
+static unsigned auto_protocol_mask(void) {
+    unsigned m = 0;
+    if (!effective)
+        return 0;
+    if (effective->wifi_monitor.enabled)
+        m |= MON_WIFI;
+    if (effective->ble_monitor.enabled)
+        m |= MON_BLE;
+    if (effective->ieee802154.enabled &&
+        (effective->ieee802154.receive_enabled || effective->ieee802154.energy))
+        m |= MON_154;
+    if ((startup->net.policy == 0 || startup->net.policy == 3) && online)
+        m &= MON_WIFI;
+    return m;
 }
 
 static esp_err_t start(unsigned mask, unsigned duration, unsigned count, int job_id,
@@ -190,7 +211,7 @@ static esp_err_t start(unsigned mask, unsigned duration, unsigned count, int job
         session = m.session;
         stop_at = duration ? NOW + duration * 1000LL : 0;
         slice_at = NOW + startup->net.offline_s * 1000LL;
-        window = false;
+        pause_reason = PAUSE_NONE;
         active_job_id = job_id;
         active_run_id = ++run_seq;
     } else if (e != ESP_ERR_NOT_FINISHED && radio_current() == RF_MONITOR) {
@@ -199,14 +220,17 @@ static esp_err_t start(unsigned mask, unsigned duration, unsigned count, int job
     return e;
 }
 
-static esp_err_t pause_job(bool automatic, uint32_t *out_ticket) {
+static esp_err_t pause_job(pause_reason_t why, uint32_t *out_ticket) {
     CHECK_RPC(finish_command(monitor_pause(), false, out_ticket));
     monitor_status_t m;
     monitor_status(&m);
     paused_session = m.session;
     paused_at = NOW;
-    window = automatic;
-    slice_at = NOW + startup->net.window_s * 1000LL;
+    pause_reason = why;
+    if (why == PAUSE_AUTO_WINDOW)
+        slice_at = NOW + startup->net.window_s * 1000LL;
+    if (why == PAUSE_NET_RECOVERY)
+        radio_grant(RF_MANAGEMENT);
     return ESP_OK;
 }
 
@@ -221,13 +245,14 @@ static esp_err_t resume_job(uint32_t *out_ticket) {
     CHECK_RPC(finish_command(monitor_resume(), false, out_ticket));
     paused_ms += NOW - paused_at;
     paused_at = 0;
-    window = false;
+    pause_reason = PAUSE_NONE;
     slice_at = NOW + startup->net.offline_s * 1000LL;
     return ESP_OK;
 }
 
 static esp_err_t stop_job(uint32_t *out_ticket) {
-    window = false;
+    pause_reason = PAUSE_NONE;
+    paused_session = 0;
     stop_at = 0;
     rounds = 0;
     active_job_id = -1;
@@ -293,19 +318,25 @@ esp_err_t jobs_command(const char *cmd, cJSON *p, cJSON *out) {
             !opt_u32(p, "duration", dur, 0, 604800, &dur) ||
             !opt_u32(p, "rounds", cnt, 0, 100000, &cnt))
             return ESP_ERR_INVALID_ARG;
+        if (auto_state == AUTO_WAITING || auto_state == AUTO_RETRY_WAIT)
+            auto_state = AUTO_USER_CANCELLED;
         esp_err_t e = start(mask, dur, cnt, -1, &ticket);
         if (ticket)
             NUM(out, "ticket", ticket);
         return e;
     }
     if (IS("stop")) {
+        if (auto_state == AUTO_WAITING || auto_state == AUTO_RETRY_WAIT)
+            auto_state = AUTO_USER_CANCELLED;
         esp_err_t e = stop_job(&ticket);
         if (ticket)
             NUM(out, "ticket", ticket);
         return e;
     }
     if (IS("pause")) {
-        esp_err_t e = pause_job(false, &ticket);
+        if (auto_state == AUTO_WAITING || auto_state == AUTO_RETRY_WAIT)
+            auto_state = AUTO_USER_CANCELLED;
+        esp_err_t e = pause_job(PAUSE_USER, &ticket);
         if (ticket)
             NUM(out, "ticket", ticket);
         return e;
@@ -358,6 +389,8 @@ esp_err_t jobs_command(const char *cmd, cJSON *p, cJSON *out) {
         return ESP_OK;
     }
     if (IS("jobs.run")) {
+        if (ota_mutating_blocked() || !config_operational())
+            return ESP_ERR_INVALID_STATE;
         uint32_t id = 0;
         if (!ITEM(p, "id") || !opt_u32(p, "id", 0, 0, MAX_JOBS - 1, &id))
             return ESP_ERR_INVALID_ARG;
@@ -367,7 +400,7 @@ esp_err_t jobs_command(const char *cmd, cJSON *p, cJSON *out) {
         NUM(out, "runId", active_run_id);
         return e;
     }
-    if (updating || pending_verification() || upgrade_selected())
+    if (ota_mutating_blocked())
         return ESP_ERR_INVALID_STATE;
     if (IS("jobs.delete")) {
         uint32_t id = 0;
@@ -511,15 +544,40 @@ static void format_local_push(char *data, size_t cap, uint32_t mode, const monit
 }
 
 void jobs_tick(void) {
-    if (updating || restart_at || upgrade_selected() || pending_verification())
+    if (!config_operational() || ota_mutating_blocked() || restart_at)
         return;
     load_jobs();
     sync_primary_job();
     monitor_status_t m;
     monitor_status(&m);
-    if (boot_auto) {
-        boot_auto = false;
-        job_result = start(MON_ALL, 0, 0, -1, NULL);
+    if ((auto_state == AUTO_WAITING || auto_state == AUTO_RETRY_WAIT) && NOW >= auto_next_at) {
+        if (m.phase != MON_IDLE) {
+            auto_state = AUTO_STARTED;
+        } else if ((startup->net.policy == 0 || startup->net.policy == 3) &&
+                   startup->transport.wifi && !network_ready_for_home()) {
+            // Wait for STA/AP readiness before entering RF_HOME
+            auto_state = AUTO_WAITING;
+            auto_next_at = NOW + 2000;
+        } else {
+            unsigned mask = auto_protocol_mask();
+            if (!mask) {
+                auto_state = AUTO_PERMANENT_FAIL;
+                job_result = ESP_ERR_INVALID_STATE;
+            } else {
+                esp_err_t e = start(mask, 0, 0, -1, NULL);
+                job_result = e;
+                if (!e) {
+                    auto_state = AUTO_STARTED;
+                } else if (e == ESP_ERR_NOT_SUPPORTED || e == ESP_ERR_INVALID_ARG) {
+                    auto_state = AUTO_PERMANENT_FAIL;
+                } else if (++auto_attempts >= MAX_AUTO_RETRIES) {
+                    auto_state = AUTO_PERMANENT_FAIL;
+                } else {
+                    auto_state = AUTO_RETRY_WAIT;
+                    auto_next_at = NOW + 5000LL * (1 << MIN(auto_attempts - 1, 4U));
+                }
+            }
+        }
         return;
     }
     if (m.phase == MON_IDLE) {
@@ -529,7 +587,8 @@ void jobs_tick(void) {
         }
         rounds = 0;
         scheduled = false;
-        window = false;
+        pause_reason = PAUSE_NONE;
+        paused_session = 0;
         stop_at = 0;
         active_job_id = -1;
     }
@@ -537,13 +596,25 @@ void jobs_tick(void) {
         job_result = stop_job(NULL);
         return;
     }
+    // RF_HOME STA disconnect recovery: pause monitoring so network_tick() can reconnect STA,
+    // then resume automatically once IP is restored (unless user stopped it).
+    if ((m.phase == MON_ACTIVE || m.phase == MON_READY) && network_needs_recovery()) {
+        job_result = pause_job(PAUSE_NET_RECOVERY, NULL);
+        return;
+    }
+    if (pause_reason == PAUSE_NET_RECOVERY && m.phase == MON_PAUSED && m.session == paused_session &&
+        network_ready_for_home()) {
+        job_result = resume_job(NULL);
+        return;
+    }
     if (startup->net.policy == 2 && NOW >= slice_at) {
-        if (window && m.phase == MON_PAUSED) {
+        if (pause_reason == PAUSE_AUTO_WINDOW && m.phase == MON_PAUSED &&
+            m.session == paused_session) {
             job_result = resume_job(NULL);
             if (job_result)
                 slice_at = NOW + 5000;
         } else if (m.phase == MON_ACTIVE || m.phase == MON_READY)
-            job_result = pause_job(true, NULL);
+            job_result = pause_job(PAUSE_AUTO_WINDOW, NULL);
     }
     bool usb = effective->reporting.usb_s && NOW >= usb_at;
     bool ble = effective->reporting.ble_s && NOW >= ble_at;
@@ -603,10 +674,13 @@ void jobs_info(cJSON *o) {
     NUM(o, "scheduled", scheduled);
     NUM(o, "activeJob", active_job_id);
     NUM(o, "activeRun", active_run_id);
+    NUM(o, "autoState", auto_state);
+    NUM(o, "autoAttempts", auto_attempts);
+    NUM(o, "pauseReason", pause_reason);
     NUM(o, "jobError", job_result);
     BIG(o, "jobAt", job_rt[0].next_at);
     BIG(o, "stopAt", stop_at);
-    NUM(o, "managementWindow", window);
+    NUM(o, "managementWindow", pause_reason == PAUSE_AUTO_WINDOW);
     BIG(o, "sliceAt", slice_at);
     BIG(o, "pausedMs", paused_ms + (paused_at ? NOW - paused_at : 0));
 }

@@ -318,6 +318,8 @@ bool rpc_is_io_cmd(const char *cmd) {
 
 static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
     if (IS("key.rotate") && usb) {
+        if (ota_mutating_blocked())
+            return ESP_ERR_INVALID_STATE;
         const char *confirm = NULL;
         if (!opt_str(p, "confirm", "", &confirm) || strcmp(confirm, "ROTATE"))
             return ESP_ERR_INVALID_ARG;
@@ -326,8 +328,11 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
         restart_at = NOW + 2500;
         return ESP_OK;
     }
-    if (IS("bonds.clear") && usb)
+    if (IS("bonds.clear") && usb) {
+        if (ota_mutating_blocked())
+            return ESP_ERR_INVALID_STATE;
         return clear_bonds();
+    }
     if (IS("table"))
         return (!usb && effective && !effective->reporting.pull) ? ESP_ERR_NOT_SUPPORTED
                                                                  : table_read(p, o);
@@ -414,8 +419,6 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
         return report_command(cmd, p, o);
     if (!strncmp(cmd, "jobs.", 5))
         return jobs_command(cmd, p, o);
-    if (updating && !IS("history"))
-        return ESP_ERR_INVALID_STATE;
     if (IS("reboot")) {
         monitor_status_t m;
         monitor_status(&m);
@@ -427,8 +430,15 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
         restart_at = NOW + 2500;
         return ESP_OK;
     }
-    if (IS("start") || IS("stop") || IS("pause") || IS("resume") || IS("report") || IS("cancel"))
+    if (IS("stop") || IS("cancel"))
         return jobs_command(cmd, p, o);
+    if (ota_mutating_blocked() && !IS("history") && !IS("preview") && !IS("flush"))
+        return ESP_ERR_INVALID_STATE;
+    if (IS("start") || IS("pause") || IS("resume") || IS("report")) {
+        if (!config_operational())
+            return ESP_ERR_INVALID_STATE;
+        return jobs_command(cmd, p, o);
+    }
     if (IS("history") && !usb && effective && !effective->reporting.pull)
         return ESP_ERR_NOT_SUPPORTED;
     return history_rpc(cmd, p, o);

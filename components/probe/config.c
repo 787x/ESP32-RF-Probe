@@ -152,7 +152,7 @@ static const field_t fields[] = {
     NUM(job.rounds,0,100000,false),ENUM(job.action,1,false),
     NUM(limits.clients,1,5,false),SEC(limits.idle_s,1,10),
     NUMBER(limits.internal_kib,8,128,false,FIELD_UINT,"KiB"),NUMBER(limits.external_kib,64,4096,false,FIELD_UINT,"KiB"),
-    NUM(limits.live,16,512,false), NUM(limits.queue,1,8,false),
+    NUM(limits.live,16,256,false), NUM(limits.queue,1,8,false),
     NUMBER(limits.mtu,20,512,false,FIELD_UINT,"bytes"),
 #undef FIELD_VERSION
 #define FIELD_VERSION 9
@@ -482,6 +482,7 @@ static esp_err_t decode_into(const char *text, probe_config_t *out, bool patch)
     if(out->version<=8){
         if(!out->reporting.pull) out->reporting.pull=defaults.reporting.pull;
         if(!out->reporting.format) out->reporting.format=defaults.reporting.format;
+        if(out->limits.live>256) out->limits.live=256;
     }
     if(out->version>=2 && out->version<PROBE_SCHEMA) out->version=PROBE_SCHEMA;
     esp_err_t err = probe_validate(out);
