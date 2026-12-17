@@ -1,10 +1,22 @@
 # ESP32-C5 RF Probe · PR4 验证报告
 
-本报告严格按源码提交与镜像哈希区分各阶段编译、主机测试及实机验证结果，保留历史旧提交（`910cc2b`、`8de5fdb`、`c27b7dd`、`439eac2`、`18185f0`）与最终合并前收敛提交（`759c690`）的独立证据，不混淆不同提交的验证结论。
+## 调度专项验收 · 固件源码 `cdf52fd`
+
+基线 `e78eb92`，测试脚本 `8bd62d9`，证据位于 [scheduler](evidence/pr4/scheduler/)。本轮仅调整任务调度及诊断，未改变分区、持久格式、RF Gate、存储和 OTA 实现。
+
+- [构建记录](evidence/pr4/scheduler/builds.txt) 记录完整源码提交、三个 sdkconfig 和镜像 SHA-256。ESP-IDF v5.5.4 增量构建及分区检查通过。正式版 2,009,392 B，单槽剩余 2,184,912 B。无 CSI 版 2,007,456 B。以下 COM6 功能测试使用 2,009,744 B 的隔离管理版，配置与计划使用 pr4_test，历史沿用同一测试数据分区。已在测试前备份 16 MiB Flash。
+- [主机 ASan](evidence/pr4/scheduler/host.txt) 运行 `python -B tests/check_pr4.py`，覆盖 200 次重复检查不改变实例与期限、重试耗尽与实际延迟重试、替换、主槽代次与不确定提交重读、25 ms 轮询和驻留切换、无监听、暂停、回绕、跨窗口延迟、掩码切换和未获选资格过期。保留 ACK、MQTT、OTA、NVS 故障替身回归。
+- [pr4_final_checks.py](evidence/pr4/scheduler/final_checks.txt) 通过。自动周期主计划失效、日历等待与取消分别验证。A 的设备单调启动完成时间由 `stopAt - 4000` 得到 8829 ms，停止完成记录为 12966 ms，实际持续 4137 ms，要求 4000–4500 ms。9113 ms 观测到租约，停采后仍在租约内且 B 保持原实例。21683 ms 首次观测空闲，B 在 21669 ms 完成启动。租约时间是约 100 ms 加串口往返时间间隔的轮询观测，释放与启动可以落在同一轮询间隔。B 必须是槽 4、代次 15、实例 3，进入 ACTIVE，运行与会话均由 2 变为 3，队列清空且仅执行一次。
+- [异步事务](evidence/pr4/scheduler/transactions.txt) 与 [Edge 本地 USB 桥](evidence/pr4/scheduler/web.txt) 通过，含迟到终态、停止失败、Revision、223 个 Schema 字段检查及 12 个手机布局。未切换主机 WLAN。
+- 中间版本 `c0dc303` 的计时检查未通过。排查发现 PR2 驻留转换会出现 READY 等中间状态。最终版仅用实际监听增量计入活动，并把日历等待检查与 4 秒验收分开，保留严格的 B 身份与运行态断言。
+- [pr4_lease.py](evidence/pr4/scheduler/lease.txt) 重跑通过。在途操作互斥、目标复用、URL OTA 取消和不匹配的 TLS 密钥拒绝均符合预期。首次运行时 PowerShell 展开字符串参数导致保留选项失效，原脚本写入了测试证书。重启前已从本次 Flash 备份恢复原证书和私钥，回读及重启后指纹均与原值一致。脚本现默认保留证书，只有明确指定 `--replace-tls` 才执行替换。
+- [pr4_schedule_window.py](evidence/pr4/scheduler/window.txt) 通过。周期主任务自动启动，30 秒离线与 10 秒管理窗口轮换，首次暂停时关闭未来触发并将未来时长改为 12 秒。原任务两次恢复均保持同一会话、运行编号和期限，实测 105110 ms 后停采。51 次状态采样，历史 high 增长 317，flush 成功，写入错误为 0。Wi-Fi、BLE、802.15.4 RX、ED 的有效时间分别为 9066011、17131255、7348356、76571 µs，总计 33.622193 秒，结束时各 lost 均为 0。802.15.4 MAC 接收数为 0。内部堆最低 13268 B，轮询观测最大连续块最小 10240 B，PSRAM 最低 4713756 B，RPC、radio、parser 栈最低余量分别为 880、2172、4472 B。此长度覆盖两次完整暂停恢复和限时结束，不验证长期稳定性。RPC 栈和内部堆余量仍需关注。
+- [正式版 USB OTA](evidence/pr4/scheduler/release.json) 已从待验证进入 `ota_1` 已确认状态。与测试前完整备份核对，正式配置导出文本与原选中槽一致，TLS 证书指纹一致，历史 generation 不变，索引完整，high=19747。
+- 外部 STA/AP 客户端、真实 HTTPS/MQTTS 归档、独立 802.15.4 MAC 源、受控无线活动信号本轮 NOT RUN。旧版 1816.86 秒长测、Flash 回收和回滚证据仅对应下列各自的源码。
 
 ---
 
-## 0. 最终合并前收敛验收（提交 `759c690`）
+## 0. 历史验收（提交 `759c690`）
 
 本轮修复并实机验证以下收敛缺陷：
 1. **排队任务遵守 I/O 租约与身份绑定**：`jobs.c` 将单整数 `queued_job_id`/`replacement` 替换为携带 `id`/`plan_gen`/`instance_id`/`trigger`/`manual`/`cal_day`/`expire_at` 的 `pending_job_t` 与 `queueState`；`jobs_complete(STOPPING)` 在活动 I/O 租约期间不再绕过租约启动下一任务，而是保持 `QSTATE_WAITING_RES` 待租约释放后由 `jobs_tick()` 重新验准入再启动；槽位修改/删除/重用、配置重采、`STOP_MONITOR`、用户取消与超时均立即使旧排队请求失效。
@@ -33,7 +45,7 @@
 
 | 测试项 | 证据文件 | 结果与实测数据 |
 | --- | --- | --- |
-| 针对性最终收敛验证 (`pr4_final_checks.py`) | `docs/evidence/pr4/final/targeted-fixes-v2.txt` | **PASS**：(1) AP 在线区域切换 `00→US→00` 与 `driverCountry` 同步；(2) 主目标未设 `ackTopic` 拒保存、`targets.set(id=0)` 拒绝全局字段（`262`）并放行扩展字段与脱敏；(3) 槽位 0 重试配置与 `maxRetries=0` 保留、`jobs.cancel` 返回 `persistent=0`；(4) **4 秒定时任务 A 在 12 秒慢速 HTTP I/O 租约期间于 2.34 秒准时停止（`ioBusy=1`），排队任务 B 保持等待未绕过租约（`queuedJob=4, phase=0`），租约释放后任务 B 自动启动** |
+| 针对性最终收敛验证 (`pr4_final_checks.py`) | `docs/evidence/pr4/final/targeted-fixes-v2.txt` | **PASS**：(1) AP 在线区域切换 `00→US→00` 与 `driverCountry` 同步；(2) 主目标未设 `ackTopic` 拒保存、`targets.set(id=0)` 拒绝全局字段（`262`）并放行扩展字段与脱敏；(3) 槽位 0 重试配置与 `maxRetries=0` 保留、`jobs.cancel` 返回 `persistent=0`；(4) 从发起 I/O 到检测到停采为 2.34 秒，该值无法证明 4 秒任务持续时间，旧断言也不足以证明实际启动的 B 身份。计时和身份以本轮专项验收为准。 |
 | 延迟终态、故障恢复、Web UI 与 I/O 租约 | `transactions-v2.txt`、`recovery-v2.txt`、`web-v2.txt`、`lease-v2.txt` | **PASS**：延迟 `start/pause/resume/APPLY`、`SAVE_DIVERGED` 与两任务抢占、223/223 Schema 字段与 12 移动端页面、在途修改拒绝/URL OTA 取消/TLS 密钥替换全部通过 |
 | **端到端真实 Flash 回收与 `STOP_MONITOR` (`pr4_reclaim.py`)** | `docs/evidence/pr4/final/reclaim-clean.txt` | **PASS（全程零错误）**：初始 `used=2,591,756 B, high=12,936, protected=808 B, internal=67,832 B`；保护 `12933..12936`（`1,032 B`）后紧缩配额+`order=5` 触发真实物理擦除 **`erased=28,672 B`**（7 个 4 KiB 扇区，`used 2,591,756 → 2,569,956 B`，`high 12,936 → 12,964`，`writeErrors=0`）；受保护记录 `id=12933` 回收后**逐字节内容一致**；精确返回 `H_GAP`（`code=1`，缺失区间 `498..716`）；`storage.overflow=2` 触发 `STOP_MONITOR` 干净停采（`phase=0`）；重启后 `index=3, oldest=717, high=12,969` 且受保护记录内容一致；恢复原配置并 `unprotect` 清理回 `protected=808 B, writeErrors=0` |
 | **最终版本 1815 秒综合实机长测 (`pr4_soak.py`)** | `docs/evidence/pr4/final/soak-v2.jsonl`、`soak-summary-v2.txt` | **PASS**：实际设备运行 **1816.86 s**、344 次采样、0 重启、22 次管理窗口（`pausedMs=448,751`）、双频 Wi-Fi（1/6/11/36/44，274 轮 / 9,074 帧 / **0 丢**）+ BLE（274 轮 / 28,153 帧 / **0 丢**）+ 802.15.4 RX（15/20/25，274 轮）+ ED（274 轮 / 1,096 样本 / **0 丢**），历史新增 **5,225 条**（写入 862,626 B，0 写错，`ackUnchanged=true`），最低内部堆 **12,348 B**、最小连续块 **10,240 B**、最低 PSRAM **4,247,848 B**，`rpcStack=2448 / radioStack=2164 / parserStack=4436 / historyStack=4108 / usbStack=1072 / ioStack=5832`，`subscriberDrops=24`，USB/GATT 传输丢包均为 0 |

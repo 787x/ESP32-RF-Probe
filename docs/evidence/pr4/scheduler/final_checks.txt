@@ -1,0 +1,9 @@
+PASS 1: Live region change while AP online updated driverCountry 01 -> US
+PASS 2: Primary MQTTS rejected without ackTopic, slot 0 ownership enforced, extended fields saved and redacted
+PASS 3: Slot 0 retry config, maxRetries=0 preserved, runtime-only jobs.cancel verified
+PASS primary adoption invalidated queued instance 1
+PASS calendar wait, no retries or failures, cancelled instance (14, 2)
+A start, B queued ms 8829 9008 (15, 3)
+A running under lease 8829 9113 3 (15, 3)
+PASS device ms A=8829 busyObserved=9113 stop=12966 duration=4137 freeObserved=21683 B=21669 queuedGen/instance=(15, 3) runs=2->3 sessions=2->3
+ALL TARGETED PR4 FINAL CHECKS PASSED

@@ -1,0 +1,12 @@
+PASS plan write/commit ambiguity, quarantine, reload Revision bump, read failure and corruption
+PASS SUBACK, wrong topic, incomplete, discontinuous and complete MQTT fragments
+PASS URL OTA streaming header across split chunks, truncation and wrong chip rejection
+PASS primary target preflight error propagation, quarantined Revision bump and validation
+PASS ACK loss/replay, local ACK failure, generation reset, receiver/client binding, migration verify, cooperative cancel, gap and partial index
+PASS primary epoch, queue cancellation, pause preservation and uncertain commit reload
+PASS 25ms polls, burst, silence, cooldown, missed windows, no listen, wrap, irregular cadence
+PASS queued job waits for I/O lease release after timed stop
+PASS queued job plan_gen, slot reuse, priority replacement and expiry
+PASS calendar retry queuing defers reservation, maxRetries=0 and NVS error reporting
+PASS wireless activity trigger session reset, pause, holdS and priority preservation
+PASS unselected activity expires on a silent window

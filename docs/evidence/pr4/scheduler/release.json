@@ -1,0 +1,20 @@
+{
+  "slot": "ota_1",
+  "verified": 1,
+  "otaState": 2,
+  "policy": 1,
+  "phase": 0,
+  "apReady": 0,
+  "activeJob": -1,
+  "bootMode": 0,
+  "high": "19747",
+  "minInternal": 121076,
+  "generation": "16889829041972310639",
+  "writeErrors": 0,
+  "index": 3,
+  "internalLargest": 102400,
+  "minPsram": 5950656,
+  "activeFromQueue": 0,
+  "tlsMatchesBackup": true,
+  "configMatchesBackup": true
+}

@@ -100,3 +100,7 @@ tls.install 只接受 USB 管理域，参数为 cert、key 两个 PEM 字符串�
 - `jobs.set(id=0)` 仅接受主任务/自动启动扩展字段（`name`、`endMinute`、`cooldownS`、`conflict`、`priority`、`missPolicy`、`graceMin`、`maxRetries`、`retryS`）；传入 `job.*` 管理的字段时返回 `ESP_ERR_NOT_SUPPORTED`（262）。`maxRetries` 范围 `0..12`，`0` 表示首次尝试后不重试。
 - `jobs.cancel` 返回 `{"cancelled": 1, "persistent": 0}`，明确仅取消当前启动内的排队与重试状态；持久禁用任务须通过 `jobs.set` 设置 `enabled: false`。
 - `status` 新增 `queuedGen`、`queuedInstance`、`queuedState`、`replaceJob`；`jobs.list` 新增 `queueState`（0=无、1=等待执行、2=等待资源/I/O租约、3=已启动、4=被更高优先级替换、5=已取消、6=已过期、7=启动失败、8=已完成）与 `primaryManaged`。
+
+- `planGen` 和 `queuedGen` 在同一次启动内比较。主槽的全局配置和扩展配置都参与代次。每个自动计划最多有一个待执行实例，重复调度不会增加失败或重试次数。
+- `status.activeFromQueue` 是当前扫描来自的 `queuedInstance` 或替换实例编号，直接启动或空闲为 0。`lastStoppedAt` 是最近一次已登记运行结束的设备单调毫秒（十进制字符串，初始为 "0"）。限时任务的 `stopAt` 由启动完成时间加配置时长计算。
+- 扩展任务 `trigger=5` 的 `threshold` 单位为每个完整观测窗口新增接收事件数，`holdS` 为所需连续达标窗口数。窗口从基线到首次满 1000 ms 的检查，间隔不足 2000 ms 只算一次，更长则丢弃并重建。只累计所选协议中监听时间有增长的计数器。未采样和有采样但零事件均不能延续达标状态。获选执行或入队后重新累计。

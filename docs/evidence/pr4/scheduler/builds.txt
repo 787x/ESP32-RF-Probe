@@ -1,0 +1,11 @@
+cdf52fd1fadb83bd57d0dcb5ee7721b25750a028
+ESP-IDF v5.5.4 ESP32-C5; app slots 4194304 bytes; history 8257536 bytes
+build-p4release\rf_probe.bin 2009392 B SHA256 cb0285c687d7f33639ed064c3237e7a01f06e7e5b9fc9c8bfd62d6ceae44ab47
+sdkconfig_p4release SHA256 95fab37d7ea355cc21141ed2c21adb13cd0c058df37904910d1d453cf522bf89
+rf_probe.bin binary size 0x1ea930 bytes. Smallest app partition is 0x400000 bytes. 0x2156d0 bytes (52%) free.
+build-p4nocsi\rf_probe.bin 2007456 B SHA256 79568e462dba602534803626f38f48d2e0a297360321513bcb3a7916675e21e3
+sdkconfig_p4nocsi SHA256 49cc5e08420565e921b008daf218bb35c1813371a2b12ddd93da0c0ac011a8c9
+rf_probe.bin binary size 0x1ea1a0 bytes. Smallest app partition is 0x400000 bytes. 0x215e60 bytes (52%) free.
+build-mgmt\rf_probe.bin 2009744 B SHA256 0dbad0bb94cf866b1462023de62c79841b688485b390eda3f2c35562a7973a5e
+sdkconfig_mgmt SHA256 95fab37d7ea355cc21141ed2c21adb13cd0c058df37904910d1d453cf522bf89
+rf_probe.bin binary size 0x1eaa90 bytes. Smallest app partition is 0x400000 bytes. 0x215570 bytes (52%) free.

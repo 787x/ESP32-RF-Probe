@@ -1,0 +1,4 @@
+strict destructive parameter scope PASS
+manual disabled target, in-flight exclusion, progress reset on reuse PASS
+URL ownership, cooperative abort during TCP open, resource release PASS
+TLS mismatched key rejected. Certificate replacement NOT RUN (requires --replace-tls)
