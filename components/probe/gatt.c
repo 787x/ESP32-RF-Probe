@@ -9,7 +9,9 @@
 esp_err_t ble_prepare(void);
 atomic_bool advertising, connected;
 static SemaphoreHandle_t lock;
-static uint16_t conn, handle;
+static atomic_uint conn;
+static uint16_t handle;
+static unsigned epoch;
 static bool notify, configured, authorized;
 static char *rx, *tx;
 static unsigned used, offset, remain;
@@ -97,7 +99,11 @@ esp_err_t gatt_register(void) {
     return ESP_OK;
 }
 static int gap(struct ble_gap_event *e, void *arg) {
+    // NOTIFY_TX can be delivered synchronously by the caller of notify_custom.
+    if(e->type!=BLE_GAP_EVENT_CONNECT&&e->type!=BLE_GAP_EVENT_DISCONNECT&&
+       e->type!=BLE_GAP_EVENT_SUBSCRIBE&&e->type!=BLE_GAP_EVENT_ADV_COMPLETE)return 0;
     xSemaphoreTake(lock, portMAX_DELAY);
+    epoch++;
     switch (e->type) {
     case BLE_GAP_EVENT_CONNECT:
         advertising = false;
@@ -201,12 +207,21 @@ void gatt_tick(void) {
         remain = strlen(tx);
         tx[remain++] = '\n';
     }
-    if (remain && notify) {
-        unsigned mtu = ble_att_mtu(conn);
+    unsigned generation=epoch;
+    uint16_t peer=conn;
+    bool ready=remain&&notify;
+    xSemaphoreGive(lock);
+    if(!ready)return;
+    unsigned mtu=ble_att_mtu(peer);
+    if(!xSemaphoreTake(lock,0))return;
+    if (epoch==generation&&remain && notify) {
         if (mtu >= 23) {
             unsigned n = MIN(startup->limits.mtu, MIN(remain, mtu - 3));
             struct os_mbuf *om = ble_hs_mbuf_from_flat(tx + offset, n);
-            if (om && !ble_gatts_notify_custom(conn, handle, om)) {
+            xSemaphoreGive(lock);
+            int rc=om?ble_gatts_notify_custom(peer,handle,om):BLE_HS_ENOMEM;
+            xSemaphoreTake(lock,portMAX_DELAY);
+            if (!rc&&generation==epoch) {
                 offset += n;
                 remain -= n;
                 deadline = NOW + 10000;

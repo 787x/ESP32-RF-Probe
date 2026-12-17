@@ -74,7 +74,15 @@ class Client:
         if self.ble:
             data += b"\n"
             for i in range(0, len(data), 20):
-                await self.ble.write_gatt_char(PIPE, data[i:i+20], response=True)
+                from bleak.exc import BleakError
+                for trial in range(6):
+                    try:
+                        await self.ble.write_gatt_char(PIPE, data[i:i+20], response=True)
+                        break
+                    except BleakError as exc:
+                        if getattr(exc, "code", None) != 17 or trial == 5:
+                            raise
+                        await asyncio.sleep(.04 * (trial + 1))
             reply = bytearray()
             while not reply.endswith(b"\n"):
                 reply.extend(await asyncio.wait_for(self.q.get(), 10))

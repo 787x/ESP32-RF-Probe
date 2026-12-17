@@ -158,7 +158,7 @@ static void test_failed_reload(void)
     } cases[] = {
         {"version=2\nsystem.mode=99", ESP_ERR_INVALID_ARG, CONFIG_INVALID},
         {"version=2\ntransport.usb=1", ESP_ERR_NOT_SUPPORTED, CONFIG_UNSUPPORTED},
-        {"version=8", ESP_ERR_INVALID_VERSION, CONFIG_SCHEMA_MISMATCH},
+        {"version=9", ESP_ERR_INVALID_VERSION, CONFIG_SCHEMA_MISMATCH},
         {"version=2", ESP_ERR_NVS_INVALID_HANDLE, CONFIG_IO_FAILED},
         {"version=2", ESP_ERR_NVS_NOT_FOUND, CONFIG_MISSING}
     };
@@ -378,7 +378,7 @@ static void run_tests(void)
     CHECK(probe_select(SCHEDULED) == STANDBY && probe_select(BEACON_AUTO) == MODE_UNAVAILABLE);
     CHECK(probe_export(text,PROBE_TEXT_MAX) == ESP_OK && probe_decode(text,&work[1]) == ESP_OK);
     CHECK(work[1].system.mode == work[0].system.mode && work[1].beacon_test.rf_gate == work[0].beacon_test.rf_gate);
-    CHECK(probe_import("version=8") == ESP_ERR_INVALID_VERSION);
+    CHECK(probe_import("version=9") == ESP_ERR_INVALID_VERSION);
     CHECK(probe_import("version=2\ntransport.usb=1") == ESP_ERR_NOT_SUPPORTED);
     CHECK(probe_import("version=2\nsystem.mode=7") == ESP_ERR_INVALID_ARG);
     CHECK(probe_import("version=2\nsystem.mode=2\nsystem.mode=3") == ESP_ERR_INVALID_ARG);
