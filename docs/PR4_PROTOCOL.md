@@ -51,3 +51,21 @@ RP1 ab01 - ?
 过滤参数 from、to、boot、since、until 为十进制字符串。ID 闭区间，时间为微秒左闭右开。utc、reverse、cache 为布尔值。types 位图，protocol 数值 1–4，band 为 24 或 5，channel、session、revision 为数字。零表示不限。format 0–3 依次为 Binary、CBOR、JSONL、CSV。data 为一条完整 PR3 记录的 Base64。保持原始 HR3 CRC。
 
 首次查询省略游标。后续原样带回 generation、epoch、limit、after 四个字符串和数字 hash，保留原过滤条件。新一轮 Flash 正向增量从 generation、after 启动。RAM 还要带 epoch，其 token 不能归档。code 0 为记录，1 为缺口，2 为结束，3 为过期需重新协商，4 为错误不得推进，5 为预算耗尽可继续。done 表示快照完成。部分索引仅可指定相同且非零的 from、to 抢救。断线时丢弃不完整消息。下游未解决缺口、过滤遗漏、索引不完整、只收到 HTTP 2xx、PUBACK 或 UDP 发送成功均不能自行推进归档。
+
+
+## RP1 兼容扩展（Schema v9 / 完整 PR4）
+
+- **异步与任务查询**：
+  - `{"cmd":"task"}`：返回当前 12 个 RP1 槽位状态（`id`/`cmd`/`state`/`usb`/`accepted`/`started`/`completed`）与 `ioBusy`。
+  - `{"cmd":"task","ticket":N}`：查询调度器底层票据终态（`id`/`commandState`/`result`/`submitted`/`finished`）。
+  - 异步配置或监测控制超预算时返回 `ESP_ERR_NOT_FINISHED` 与 `ticket`，不假报失败，客户端应轮询 `task` 而非盲目重发。
+- **慢速 I/O 隔离**：`ota.url`、`report`、`survey`、`net.test` 在独立 `io-rpc` 任务执行，不阻塞 `status`、`stop`、`cancel`、`ota.cancel` 等控制面命令。
+- **多目标上报（4 槽）**：`targets.list`、`targets.set`（`id` 1–3、`enabled`、`name`、`url`、`topic`、`ackTopic`、`token`、`port`、`timeoutMs`、`periodS`、`retryS`、`batch`、`format`、`source`、`client`、`ackMode`、`types`、`protocol`、`band`、`channel`）、`targets.delete`（`id` 1–3）。槽位 0 与 `target.*`/`reporting.*` 双向同步。
+- **多任务调度（8 槽）**：`jobs.list`、`jobs.set`（`id` 1–7、`enabled`、`name`、`trigger`、`action`、`mask`、`durationS`、`periodS`、`minute`、`endMinute`、`days`、`threshold`、`holdS`、`cooldownS`、`rounds`、`conflict`、`priority`、`targetId`）、`jobs.delete`（`id` 1–7）、`jobs.run`（`id` 0–7）。槽位 0 与 `job.*` 双向同步。
+- **网络测试与扫描**：
+  - `{"cmd":"net.test","url":"http://...","timeout":3000}`：返回 `reachable`、`httpCode`、`latencyMs`、`testError`。
+  - `survey` 新增 `channel`、`band`、`dwell`、`max` 参数，并在返回中明确报告 `total`、`returned`、`truncated`。
+- **实时流优先级与 CSI IQ**：`live` 新增 `priority: true`（读取独立 32 条高优先级统计环 `OBS_STATS`/`OBS_CHANNEL`/`OBS_ED`）、`limit`（1–32）与 `iq: true`（按配置附带 CSI IQ Base64）。
+- **脱敏配置回导**：`import` / `validateImport` 支持 `keepSecrets: true`，在回导脱敏导出文本时保留现有 `net.key`/`net.key2`/`net.apkey`。
+- **OTA 会话与幂等重试**：`ota.begin` 返回 `otaSession`；`ota.write` 可携带 `otaSession`，对上一分块的精确重复重试（相同 `offset`、长度和 CRC32）返回幂等成功。
+- **端到端归档确认协议**：HTTP/HTTPS 响应体或 MQTT `ackTopic` 仅当包含 `{"ack":{"generation":"<u64>","client":<0..3>,"through":"<u64>","confirm":"DURABLE PREFIX"}}` 且请求无过滤条件、`ackMode=1` 时，设备才合并推进 `history_ack`。普通 HTTP 2xx、MQTT PUBACK、UDP 发送成功仅推进 `sentThrough`。

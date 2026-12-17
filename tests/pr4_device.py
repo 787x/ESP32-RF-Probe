@@ -30,7 +30,25 @@ async def check(port):
         assert (await c.call("unknown"))["error"]
         assert (await c.call("format"))["error"]
         assert (await c.call("ack", cache=True, through="1", client=0, confirm="DURABLE PREFIX", generation=s["generation"]))["error"]
-        print("redaction, stale revision, unknown, destructive scope and RAM ACK rejection PASS", flush=True)
+        # PR4 strict parameter validation: illegal band, reversed range, non-bool, filtered ACK
+        assert (await c.call("history", band=12))["error"], "illegal band=12 must be rejected"
+        assert (await c.call("history", **{"from": "10", "to": "5"}))["error"], "from > to must be rejected"
+        assert (await c.call("history", cache="yes"))["error"], "non-bool cache must be rejected"
+        assert (await c.call("ack", band=24, through="1", client=0, confirm="DURABLE PREFIX", generation=s["generation"]))["error"], "filtered ACK must be rejected"
+        cap = await call("cap")
+        assert cap["maxTargets"] == 4 and cap["maxJobs"] == 8 and cap["beacon"] == 0
+        # Multi-target & multi-job CRUD
+        await call("targets.set", id=1, name="t-test", enabled=False, url="http://127.0.0.1:9010/", source=2, client=1, periodS=60)
+        tlist = (await call("targets.list"))["targets"]
+        assert any(t["id"] == 1 and t["name"] == "t-test" for t in tlist)
+        await call("targets.delete", id=1)
+        await call("jobs.set", id=1, name="j-test", enabled=False, trigger=1, periodS=300, durationS=30, mask=7, action=0)
+        jlist = (await call("jobs.list"))["jobs"]
+        assert any(j["id"] == 1 and j["name"] == "j-test" for j in jlist)
+        await call("jobs.delete", id=1)
+        tasks = await call("task")
+        assert "tasks" in tasks
+        print("redaction, stale revision, strict filter/band, cap, multi-target/job CRUD PASS", flush=True)
         ident = secrets.token_hex(10)
         request = "RP1 " + ident + " - " + json.dumps(dict(cmd="patch", rev=config["rev"], text="reporting.period_s=72"))
         packet = frame(request.encode())

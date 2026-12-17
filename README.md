@@ -1,6 +1,6 @@
 # ESP32-C5 RF Probe · PR4
 
-固件 0.4.0 开发版，ESP32-C5、ESP-IDF v5.5.4，配置 v8。保留 16 MiB 分区布局、HR3/HM3 和 RF Gate。默认 USB 恢复管理可用，网络、监测、记录和推送关闭。Beacon 发射尚未实现。
+固件 0.4.0，ESP32-C5、ESP-IDF v5.5.4，配置 Schema v9（无损兼容 v1–v8 迁移）。保留 16 MiB 分区布局、HR3/HM3 和 RF Gate。默认 USB 恢复管理可用（即使配置异常降级仍保留 USB 恢复入口），网络、监测、记录和推送默认关闭。Beacon 发射留至 PR5。
 
 - [上手与配网](docs/PR4_USAGE.md) · [协议](docs/PR4_PROTOCOL.md) · [架构与限制](docs/PR4_ARCHITECTURE.md) · [验证证据](docs/PR4_VALIDATION.md)
 - [内置与离线共用管理页面](components/probe/index.html) · [主机客户端](tools/probe.py) · [接收示例](tools/receiver.py)

@@ -211,9 +211,8 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
         if (probe_config_state() == CONFIG_READY) {
             CHECK_RPC(probe_export(buf, PROBE_TEXT_MAX));
         } else {
-            probe_config_t redacted = *effective;
-            redacted.net.key[0] = redacted.net.key2[0] = redacted.net.apkey[0] = 0;
-            CHECK_RPC(probe_encode(&redacted, buf, PROBE_TEXT_MAX));
+            c->net.key[0] = c->net.key2[0] = c->net.apkey[0] = 0;
+            CHECK_RPC(probe_encode(c, buf, PROBE_TEXT_MAX));
         }
         if (!STR(o, "text", buf))
             return ESP_ERR_NO_MEM;

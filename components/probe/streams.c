@@ -31,19 +31,18 @@ void live_tick(void) {
         live_reset();
         return;
     }
-    monitor_event_t tmp;
     for (int i = 0; i < 64; i++) {
-        if (monitor_read(sub, &tmp))
+        monitor_event_t *slot = events + head % live_cap;
+        if (monitor_read(sub, slot))
             break;
-        if (is_high_prio_event(tmp.meta.type) && stats_events) {
-            stats_events[stats_head % LIVE_STATS_CAP] = tmp;
+        if (is_high_prio_event(slot->meta.type) && stats_events) {
+            stats_events[stats_head % LIVE_STATS_CAP] = *slot;
             stats_head++;
             if (stats_head - stats_floor > LIVE_STATS_CAP) {
                 stats_floor++;
                 live_stats_drops++;
             }
         }
-        events[head % live_cap] = tmp;
         head++;
         if (head - floor_id > live_cap) {
             floor_id++;
