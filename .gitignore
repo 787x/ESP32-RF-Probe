@@ -4,3 +4,4 @@
 *.log
 *.obj
 *.exe
+__pycache__/

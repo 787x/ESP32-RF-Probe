@@ -476,6 +476,8 @@ esp_err_t monitor_init(void)
     atomic_store(&initializing, false);
     return err;
 }
+static _Thread_local uint32_t last_submission;
+uint32_t submitted_ticket(void){return last_submission;}
 static esp_err_t submit(operation_t op, const probe_config_t *c, unsigned mask, uint32_t *ticket, uint32_t expected)
 {
     if (!atomic_load(&initialized)) return ESP_ERR_INVALID_STATE;
@@ -489,6 +491,7 @@ static esp_err_t submit(operation_t op, const probe_config_t *c, unsigned mask, 
     }
     xSemaphoreTake(done, 0);
     if (!++serial) serial++;
+    last_submission=serial;
     *current() = (monitor_command_t){.id = serial,
                                      .state = CMD_PENDING,
                                      .submitted_us = esp_timer_get_time(),

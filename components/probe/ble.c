@@ -24,6 +24,10 @@ esp_err_t ble_prepare(void)
 {
     if (!initialized) {
         TRY(nimble_port_init());
+#if !defined(PROBE_TEST) && !defined(PROBE_HISTORY_TEST)
+        extern esp_err_t gatt_register(void);
+        TRY(gatt_register());
+#endif
         ble_hs_cfg.sync_cb = sync_host;
         ble_hs_cfg.reset_cb = reset_host;
         nimble_port_freertos_init(host_task);

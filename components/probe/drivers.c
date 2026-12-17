@@ -171,7 +171,7 @@ static void csi_rx(void *ctx, wifi_csi_info_t *b)
     }
 }
 #endif
-static esp_err_t prepare_wifi(const probe_config_t *c, uint8_t *out, unsigned *count)
+esp_err_t shared_wifi_init(void)
 {
     if (!wifi_init) {
         TRY(esp_netif_init());
@@ -183,6 +183,25 @@ static esp_err_t prepare_wifi(const probe_config_t *c, uint8_t *out, unsigned *c
         wifi_init = true;
         atomic_fetch_or(&initialized_mask, MON_WIFI);
     }
+    return ESP_OK;
+}
+esp_err_t shared_wifi_stop(void)
+{
+    esp_err_t e=esp_wifi_stop();
+    if(!e||e==ESP_ERR_WIFI_NOT_STARTED){wifi_started=false;return ESP_OK;}
+    return e;
+}
+esp_err_t shared_wifi_resume(void)
+{
+    if(!wifi_init||wifi_started)return ESP_OK;
+    TRY(esp_wifi_set_mode(WIFI_MODE_NULL));
+    TRY(esp_wifi_start());
+    wifi_started=true;
+    return ESP_OK;
+}
+static esp_err_t prepare_wifi(const probe_config_t *c, uint8_t *out, unsigned *count)
+{
+    TRY(shared_wifi_init());
     if (!wifi_started) {
         TRY(esp_wifi_set_storage(WIFI_STORAGE_RAM));
         TRY(esp_wifi_set_mode(WIFI_MODE_NULL));

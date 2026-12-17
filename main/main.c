@@ -27,6 +27,8 @@ void app_main(void)
     esp_err_t err = test_start();
 #else
     esp_err_t err = probe_start();
+    extern esp_err_t management_start(void);
+    if (!err) err = management_start();
 #endif
     if (err) ESP_LOGE(PROBE_TAG,"degraded: %s",esp_err_to_name(err));
     int64_t interval = health_interval();
