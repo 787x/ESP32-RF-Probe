@@ -121,10 +121,10 @@ async def run(port):
                      url="http://192.168.4.99:9010/", source=0, timeoutMs=12000)
         r = await ok("jobs.set", rev=r["rev"], id=3, name="timed-a", enabled=False,
                      trigger=0, mask=1, durationS=4, conflict=0, priority=1)
-        r = await ok("jobs.set", rev=r["rev"], id=4, name="queued-b", enabled=True,
+        r = await ok("jobs.set", rev=r["rev"], id=4, name="queued-b", enabled=False,
                      trigger=1, periodS=2, mask=1, durationS=6, conflict=2, priority=2)
         r = await ok("patch", rev=r["rev"],
-                     text="system.mode=3\nnet.policy=0\ntransport.ble=0\nble_monitor.enabled=0\nieee802154.enabled=0\n")
+                     text="system.mode=3\nsystem.timezone=UTC0\njob.trigger=0\nwifi_monitor.scan_s=1\nwifi_monitor.dwell24_ms=700\nnet.policy=0\ntransport.ble=0\nble_monitor.enabled=0\nieee802154.enabled=0\n")
         await ok("reboot")
 
     # Wait for reboot into SCHEDULED + NETWORK_FIRST (policy=0) with AP ready
@@ -142,52 +142,103 @@ async def run(port):
             await ok("stop")
             st = await ok("status")
         assert st["policy"] == 0 and st["apReady"] == 1
-        # Run 4-second timed Job A in RF_HOME; Job B (periodic 2s, conflict=2) will queue behind it!
-        await ok("jobs.run", id=3)
-        st_scan = await ok("status")
-        assert st_scan["phase"] in (2, 3) and st_scan["grant"] == 2 and st_scan["activeJob"] == 3, st_scan
-        # Wait briefly for Job B to enqueue while Job A is active
-        for _ in range(12):
+        async def job(i):
+            return next(j for j in (await ok("jobs.list"))["jobs"] if j["id"] == i)
+
+        async def wait_queue(i):
+            for _ in range(20):
+                state = await ok("status")
+                if state["queuedJob"] == i:
+                    assert state["queuedInstance"]
+                    return state
+                await asyncio.sleep(.05)
+            raise AssertionError(("not queued", i))
+
+        # Adopt a periodic plan while a separate scan owns the radio.
+        primary = await job(0)
+        r = await ok("jobs.set", id=0, rev=st["rev"], conflict=2)
+        await ok("start", mask=1, duration=30)
+        r = await ok("patch", rev=r["rev"], text="job.trigger=1\njob.period_s=2\njob.mask=1")
+        old = await wait_queue(0)
+        r = await ok("patch", rev=r["rev"], text="job.trigger=0\njob.duration_s=11")
+        new = await ok("status")
+        assert new["queuedJob"] == -1 and new["activeRun"] == old["activeRun"]
+        assert (await job(0))["planGen"] != old["queuedGen"]
+        print("PASS primary adoption invalidated queued instance", old["queuedInstance"])
+
+        # Set the isolated clock to noon to avoid calendar-day boundary races.
+        await ok("time", utc=str(int(time.time()) // 86400 * 86400 + 43200))
+        r = await ok("jobs.set", rev=r["rev"], id=4, enabled=True, trigger=2,
+                     minute=720, days=127, missPolicy=1, graceMin=15, retryS=5, maxRetries=2)
+        q = await wait_queue(4)
+        identity = q["queuedGen"], q["queuedInstance"]
+        before = await job(4)
+        assert before["planGen"] == identity[0] and before["runs"] == 0
+        for _ in range(5):
+            await asyncio.sleep(.08)
             s = await ok("status")
-            if s.get("queuedJob") == 4:
-                break
-            await asyncio.sleep(0.25)
-        assert s.get("queuedJob") == 4, ("expected job 4 queued behind job 3", s)
-        # Fire slow 12s HTTP report to hold the I/O lease across Job A's 4s deadline
-        t_fire = time.monotonic()
+            assert (s["queuedGen"], s["queuedInstance"]) == identity and s["activeRun"] == old["activeRun"]
+            j = await job(4)
+            assert j["failures"] == j["retryCount"] == j["runs"] == 0 and j["nextAt"] == "0"
+        await ok("jobs.cancel", id=4)
+        assert (await job(4))["queueState"] == 5
+        print("PASS calendar wait, no retries or failures, cancelled instance", identity)
+        await ok("stop")
+        r = await ok("jobs.set", id=0, rev=r["rev"], conflict=primary["conflict"])
+        r = await ok("jobs.set", id=4, rev=r["rev"], minute=730)
+        before = await job(4)
+        assert before["runs"] == 0
+        await ok("jobs.run", id=3)
+        a = await ok("status")
+        assert a["phase"] == 3 and a["grant"] == 2 and a["activeJob"] == 3
+        start = int(a["stopAt"]) - 4000  # firmware START completion, milliseconds
+        assert 0 < start <= int(a["uptime"]) // 1000
+        await ok("time", utc=str(int(time.time()) // 86400 * 86400 + 43800))
+        q = await wait_queue(4)
+        identity = q["queuedGen"], q["queuedInstance"]
+        assert before["planGen"] == identity[0] and q["activeRun"] == a["activeRun"]
+        print("A start, B queued ms", start, int(q["uptime"]) // 1000, identity, flush=True)
         raw = await c.exchange("slowrep4", '{"cmd":"report","target":1}')
         assert raw.get("state") in ("accepted", "running"), raw
-        await asyncio.sleep(0.4)
-        st_during = await ok("status")
-        assert st_during["ioBusy"] == 1, st_during
-        # Poll until Job A stops; MUST stop while ioBusy==1 AND Job B MUST wait for lease release!
-        stopped_while_busy = False
-        b_waited_during_lease = False
-        dt_stop = None
-        for _ in range(28):
+        busy = release = stop = None
+        deadline = time.monotonic() + 21
+        while time.monotonic() < deadline:
             s = await ok("status")
-            if s["phase"] == 0:
-                dt_stop = time.monotonic() - t_fire
-                stopped_while_busy = bool(s["ioBusy"])
-                b_waited_during_lease = (s.get("queuedJob") == 4 and s.get("activeJob") == -1)
-                break
-            await asyncio.sleep(0.35)
-        assert dt_stop is not None and dt_stop < 8.0 and stopped_while_busy, (dt_stop, stopped_while_busy)
-        assert b_waited_during_lease, ("queued job B bypassed active I/O lease!", s)
-        print(
-            f"PASS 4a: 4s timed Job A stopped in {dt_stop:.2f}s while slow HTTP I/O lease active "
-            f"(ioBusy=1), queued Job B waited (queuedJob=4, phase=0)"
-        )
-        # Wait for slow I/O lease to finish, then confirm Job B launches!
-        b_started = False
-        for _ in range(40):
-            s = await ok("status")
-            if not s["ioBusy"] and (s.get("activeJob") == 4 or s["phase"] in (2, 3)):
-                b_started = True
-                break
-            await asyncio.sleep(0.4)
-        assert b_started, ("queued job B did not launch after I/O lease release", s)
-        print("PASS 4b: Queued Job B launched cleanly after I/O lease released")
+            now = int(s["uptime"]) // 1000
+            if s["ioBusy"]:
+                assert release is None and s["queuedJob"] == 4
+                assert (s["queuedGen"], s["queuedInstance"]) == identity
+                if busy is None:
+                    assert s["activeRun"] == a["activeRun"] and s["activeJob"] == 3
+                    assert s["session"] == a["session"] and s["phase"] in (1, 2, 3, 4), (now,s["phase"])
+                    busy = now
+                    print("A running under lease", start, busy, s["phase"], identity, flush=True)
+                if s["phase"] == 0 and not s["activeRun"]:
+                    assert s["activeJob"] == -1
+                    stop = int(s["lastStoppedAt"])
+                    assert start <= busy < stop <= now and 4000 <= stop - start <= 4500, (start,busy,stop,now)
+            elif busy is not None:
+                assert stop is not None
+                release = release or now
+                if s["phase"] == 3:
+                    assert s["activeJob"] == 4 and s["activeFromQueue"] == identity[1]
+                    assert s["queuedJob"] == -1 and not s["queuedInstance"]
+                    assert s["activeRun"] and s["activeRun"] != a["activeRun"] and s["session"] != a["session"]
+                    b_start = int(s["stopAt"]) - 6000
+                    assert stop < b_start <= now
+                    break
+            await asyncio.sleep(.1)
+        else:
+            raise AssertionError("no matching queued launch after lease release")
+        for _ in range(4):
+            j = await job(4)
+            assert j["planGen"] == identity[0] and j["runs"] == 1 and not j["failures"]
+            check = await ok("status")
+            assert check["activeRun"] == s["activeRun"] and check["queuedJob"] == -1
+            await asyncio.sleep(.15)
+        print(f"PASS device ms A={start} busyObserved={busy} stop={stop} duration={stop-start} "
+              f"freeObserved={release} B={b_start} queuedGen/instance={identity} "
+              f"runs={a['activeRun']}->{s['activeRun']} sessions={a['session']}->{s['session']}")
         await ok("stop")
         s = await ok("status")
         r = await ok("jobs.delete", rev=s["rev"], id=3)

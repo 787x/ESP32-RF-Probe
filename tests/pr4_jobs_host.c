@@ -324,7 +324,7 @@ static void test_calendar_and_max_retries_zero(void) {
 }
 
 // 4. Wireless activity trigger (trigger=5): session reset, pause, zero listen delta, priority contention.
-static void test_wireless_activity_trigger(void) {
+static void test_wireless_activity_trigger(bool expired) {
     reset_env();
     // Job 2 (prio 1, Wi-Fi mask=1) and Job 3 (prio 3, Wi-Fi mask=1), both trigger=5, threshold=5, hold_s=2.
     jobs[2] = (job_cfg_t){.used = true, .enabled = true, .plan_gen = 1, .mask = 1, .action = 1,
@@ -345,7 +345,7 @@ static void test_wireless_activity_trigger(void) {
     mock_mon.phase = MON_PAUSED; mock_mon.counts[RF_WIFI].received = 50; mock_mon.radio[RF_WIFI].actual_us = 150000;
     mock_now += 1000;
     jobs_tick();
-    assert(delivery_job == -1 && job_rt[2].threshold_at == 0);
+    assert(delivery_job == -1 && !job_rt[2].act_session && !job_rt[2].act_windows);
     // Active with new valid listen time & rx delta >= 5 for 2s continuous holdS:
     mock_mon.phase = MON_ACTIVE;
     mock_mon.counts[RF_WIFI].received = 10; mock_mon.radio[RF_WIFI].actual_us = 200000;
@@ -362,11 +362,15 @@ static void test_wireless_activity_trigger(void) {
     assert(delivery_job == 3);
     assert(job_rt[3].rx_base[RF_WIFI] == 30);
     assert(job_rt[2].act_windows == 2 && !job_rt[3].act_windows);
-    // Next tick after delivery completes: Job 2 still fires!
+    // A short wait preserves eligibility. A full silent window revokes it.
     job_delivery_done(ESP_OK);
+    mock_now += expired ? 1000 : 50;
+    mock_mon.radio[RF_WIFI].actual_us += 1000;
     jobs_tick();
-    assert(delivery_job == 2);
-    puts("PASS wireless activity trigger session reset, pause, holdS and priority preservation");
+    assert(delivery_job == (expired ? -1 : 2));
+    assert(!job_rt[2].act_windows);
+    puts(expired ? "PASS unselected activity expires on a silent window" :
+                   "PASS wireless activity trigger session reset, pause, holdS and priority preservation");
 }
 
 static void test_primary(void) {
@@ -441,6 +445,20 @@ static void test_windows(void) {
         assert(job_rt[2].act_windows == windows[i]);
         assert(delivery_job == (i == 9 ? 2 : -1));
     }
+    job_delivery_done(ESP_OK);
+    mock_now += 3000;
+    jobs_tick();
+    mock_now += 1000;
+    mock_mon.radio[RF_WIFI].actual_us += 100;
+    mock_mon.counts[RF_WIFI].received += 10;
+    jobs_tick();
+    assert(job_rt[2].act_windows == 1);
+    jobs[2].mask = MON_BLE;
+    mock_now += 1000;
+    mock_mon.radio[RF_BLE].actual_us = 5000;
+    mock_mon.counts[RF_BLE].received = 100;
+    jobs_tick();
+    assert(!job_rt[2].act_windows && delivery_job == -1);
     puts("PASS 25ms polls, burst, silence, cooldown, missed windows, no listen, wrap, irregular cadence");
 }
 
@@ -450,6 +468,7 @@ int main(void) {
     test_queue_respects_io_lease();
     test_queue_identity_and_lifecycle();
     test_calendar_and_max_retries_zero();
-    test_wireless_activity_trigger();
+    test_wireless_activity_trigger(false);
+    test_wireless_activity_trigger(true);
     return 0;
 }

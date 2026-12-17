@@ -77,6 +77,9 @@ async def test(port):
         bad=generate("probe.test")[1]
         assert (await c.call("tls.install",cert=cert,key=bad,confirm="REPLACE TLS"))["error"]
         assert (await ok("status"))["tlsSHA256"]==s["tlsSHA256"]
+        if sys.argv[2:] != ["--replace-tls"]:
+            print("TLS mismatched key rejected. Certificate replacement NOT RUN (requires --replace-tls)")
+            return
         r=await ok("tls.install",cert=cert,key=key,confirm="REPLACE TLS")
         assert s["tlsSHA256"]!=r["nextSHA256"]
         for cmd in ("config","status","targets.list","task"):
