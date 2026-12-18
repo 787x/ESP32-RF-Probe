@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <inttypes.h>
+#include <math.h>
 #include <string.h>
 unsigned history_export_limit(void);
 void history_exported(void);
@@ -10,11 +11,26 @@ void history_exported(void);
 typedef struct {
     history_codec_t codec;
     history_record_t r;
-    char line[1536];
+    char line[2048];
     history_sink_t sink;
     void *ctx;
     unsigned chunk;
 } stream_t;
+static bool append_hex(stream_t *s, int *len, const char *key, const uint8_t *data, unsigned n)
+{
+    static const char hx[] = "0123456789abcdef";
+    int z = snprintf(s->line + *len, sizeof(s->line) - *len, "\"%s\":\"", key);
+    if (z < 0 || (unsigned)z + 2 * n + 3 >= sizeof(s->line) - *len)
+        return false;
+    *len += z;
+    for (unsigned i = 0; i < n; i++) {
+        s->line[(*len)++] = hx[data[i] >> 4];
+        s->line[(*len)++] = hx[data[i] & 15];
+    }
+    s->line[(*len)++] = '"';
+    s->line[(*len)++] = ',';
+    return true;
+}
 static bool send_bytes(stream_t *s, const void *data, unsigned n)
 {
     const uint8_t *p = data;
@@ -171,6 +187,59 @@ static bool render(stream_t *s, history_format_t format, bool gap)
         BIG(a, a);
         BIG(b, b);
         BIG(c, d);
+    }
+    if (json && !gap && has) {
+        if (t == OBS_AP || t == OBS_WIFI) {
+            const wifi_obs_t *w = &e->wifi;
+            if (!append_hex(s, &len, "ssid", w->ssid, w->ssid_len) ||
+                !append_hex(s, &len, "bssid", w->bssid, 6))
+                return false;
+            COL(width, w->width_mhz);
+            COL(primary, w->primary);
+            COL(center0, w->center0);
+            COL(gen, w->he ? 6 : w->vht ? 5 : w->ht ? 4 : 3);
+            COL(sec, (w->privacy ? 1 : 0) | (w->wpa ? 2 : 0) | (w->rsn ? 4 : 0) |
+                         (w->sae ? 8 : 0) | (w->owe ? 16 : 0));
+            if (w->hidden)
+                COL(hidden, 1);
+            unsigned char c0 = w->country[0], c1 = w->country[1];
+            bool ok0 = (c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z') || (c0 >= '0' && c0 <= '9');
+            bool ok1 = (c1 >= 'A' && c1 <= 'Z') || (c1 >= 'a' && c1 <= 'z') || (c1 >= '0' && c1 <= '9');
+            if (ok0 && ok1) {
+                char cc[4] = {(char)c0, (char)c1, 0, 0};
+                if (w->country[2] == 'I' || w->country[2] == 'O')
+                    cc[2] = (char)w->country[2];
+                int z = snprintf(s->line + len, sizeof(s->line) - len, "\"country\":\"%s\",", cc);
+                if (z < 0 || (unsigned)z >= sizeof(s->line) - len)
+                    return false;
+                len += z;
+            }
+            if (w->has_load) {
+                COL(bssLoad, w->utilization);
+                COL(stations, w->stations);
+            }
+        } else if (t == OBS_BLE) {
+            const ble_obs_t *bl = &e->ble;
+            if (!append_hex(s, &len, "address", bl->addr, 6) ||
+                !append_hex(s, &len, "name", bl->name, bl->name_len))
+                return false;
+        } else if (t == OBS_CHANNEL) {
+            const monitor_channel_stats_t *ch = &e->channel_stats;
+            COL(uniqueBssid, ch->unique_bssid);
+            if (ch->listen_us && ch->estimated && isfinite(ch->airtime_fraction)) {
+                int z = snprintf(s->line + len, sizeof(s->line) - len, "\"airtime\":%.4f,",
+                                 (double)ch->airtime_fraction);
+                if (z < 0 || (unsigned)z >= sizeof(s->line) - len)
+                    return false;
+                len += z;
+            }
+            if (ch->bss_load.samples) {
+                COL(bssLoad, (uint64_t)(ch->bss_load.sum / ch->bss_load.samples));
+            }
+        } else if (t == OBS_STATS) {
+            COL(bssids, e->stats.unique_bssid);
+            COL(ssids, e->stats.unique_ssid);
+        }
     }
     if (!send_bytes(s, s->line, len) || (json && !send_bytes(s, "\"hr3\":\"", 7)))
         return false;

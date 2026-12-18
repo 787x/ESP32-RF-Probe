@@ -97,6 +97,24 @@ static bool render(cJSON *r, const monitor_event_t *e, bool include_csi_iq) {
         hex(r, "bssid", w->bssid, 6);
         NUM(r, "phy", w->phy);
         NUM(r, "width", w->width_mhz);
+        NUM(r, "primary", w->primary);
+        NUM(r, "center0", w->center0);
+        if (w->center1)
+            NUM(r, "center1", w->center1);
+        NUM(r, "gen", w->he ? 6 : w->vht ? 5 : w->ht ? 4 : 3);
+        NUM(r, "sec", (w->privacy ? 1 : 0) | (w->wpa ? 2 : 0) | (w->rsn ? 4 : 0) |
+                          (w->sae ? 8 : 0) | (w->owe ? 16 : 0));
+        if (w->hidden)
+            NUM(r, "hidden", 1);
+        unsigned char c0 = w->country[0], c1 = w->country[1];
+        bool ok0 = (c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z') || (c0 >= '0' && c0 <= '9');
+        bool ok1 = (c1 >= 'A' && c1 <= 'Z') || (c1 >= 'a' && c1 <= 'z') || (c1 >= '0' && c1 <= '9');
+        if (ok0 && ok1) {
+            char cc[4] = {(char)c0, (char)c1, 0, 0};
+            if (w->country[2] == 'I' || w->country[2] == 'O')
+                cc[2] = (char)w->country[2];
+            STR(r, "country", cc);
+        }
         NUM(r, "retry", w->retry);
         NUM(r, "truncated", w->truncated);
         NUM(r, "frame", w->type);
