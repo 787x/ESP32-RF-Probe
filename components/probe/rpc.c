@@ -337,6 +337,16 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
     if (save_err == ESP_ERR_NOT_FINISHED)
         return ESP_ERR_NOT_FINISHED;
     CHECK_RPC(adopt(save_err));
+#if defined(CONFIG_PROBE_QUICKSTART_AP) && !defined(PROBE_TEST) && !defined(PROBE_MANAGEMENT_TEST) && !defined(PROBE_HISTORY_TEST)
+    if (m.phase == MON_IDLE && !beacon_busy() && startup &&
+        !memcmp(&c->system, &startup->system, sizeof c->system) &&
+        c->beacon_test.enabled == startup->beacon_test.enabled &&
+        c->beacon_test.auto_start == startup->beacon_test.auto_start &&
+        needs_restart(c)) {
+        if (network_hot_reload() == ESP_OK)
+            NUM(o, "hotReloaded", 1);
+    }
+#endif
     NUM(o, "restart", needs_restart(c));
     return ESP_OK;
 }

@@ -151,7 +151,7 @@ static esp_err_t start_wifi_mode(uint32_t mode) {
     CHECK_RPC(shared_wifi_start());
     esp_err_t e = esp_wifi_set_country_code(active_country(), false);
     if (!e)
-        e = esp_wifi_set_band_mode(mode & 2 ? WIFI_BAND_MODE_2G_ONLY : WIFI_BAND_MODE_AUTO);
+        e = esp_wifi_set_band_mode((mode & 2) ? (n->channel > 14 ? WIFI_BAND_MODE_5G_ONLY : WIFI_BAND_MODE_2G_ONLY) : WIFI_BAND_MODE_AUTO);
     if (e) {
         shared_wifi_stop();
         return e;
@@ -192,6 +192,52 @@ static esp_err_t start_wifi_mode(uint32_t mode) {
         return e;
     }
     return ESP_OK;
+}
+
+esp_err_t network_ap_switch_channel(uint8_t ch) {
+    if (!online || !shared_wifi_is_started() || !(startup->net.mode & 2))
+        return ESP_ERR_INVALID_STATE;
+    uint8_t cur_ch = 0;
+    wifi_second_chan_t sec = WIFI_SECOND_CHAN_NONE;
+    if (esp_wifi_get_channel(&cur_ch, &sec) == ESP_OK && cur_ch == ch)
+        return ESP_OK;
+    const typeof(startup->net) *n = &startup->net;
+    uint32_t mode = recovery_ap ? 2 : startup->net.mode;
+    CHECK_RPC(shared_wifi_stop());
+    ap_ready = false;
+    CHECK_RPC(esp_wifi_set_mode(WIFI_MODE_NULL));
+    CHECK_RPC(shared_wifi_start());
+    esp_err_t e = esp_wifi_set_country_code(active_country(), false);
+    if (!e)
+        e = esp_wifi_set_band_mode(ch > 14 ? WIFI_BAND_MODE_5G_ONLY : WIFI_BAND_MODE_2G_ONLY);
+    if (e) {
+        shared_wifi_stop();
+        return e;
+    }
+    CHECK_RPC(shared_wifi_stop());
+    CHECK_RPC(esp_wifi_set_mode((wifi_mode_t)mode));
+    wifi_config_t cfg = {
+        .ap = {.channel = ch, .authmode = WIFI_AUTH_WPA2_PSK, .max_connection = 3}};
+    memcpy(cfg.ap.ssid, n->ap, strlen(n->ap));
+    cfg.ap.ssid_len = strlen(n->ap);
+    strcpy((char *)cfg.ap.password, *n->apkey ? n->apkey : access_key);
+    CHECK_RPC(esp_wifi_set_config(WIFI_IF_AP, &cfg));
+    CHECK_RPC(shared_wifi_start());
+    return ESP_OK;
+}
+
+esp_err_t network_hot_reload(void) {
+    if (!effective || !startup)
+        return ESP_ERR_INVALID_STATE;
+    startup->net = effective->net;
+    startup->transport = effective->transport;
+    startup->region = effective->region;
+    recovery_ap = false;
+    recovery_offline = false;
+    if (online || advertising || connected)
+        net_enable(false);
+    next_init = 0;
+    return net_enable(true);
 }
 
 esp_err_t network_grant(unsigned mask) {

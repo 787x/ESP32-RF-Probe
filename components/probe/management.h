@@ -178,6 +178,8 @@ esp_err_t gatt_register(void);
 esp_err_t gatt_enable(bool on);
 void gatt_tick(void);
 esp_err_t net_enable(bool on);
+esp_err_t network_ap_switch_channel(uint8_t ch);
+esp_err_t network_hot_reload(void);
 esp_err_t survey_scan(cJSON *p, cJSON *out);
 esp_err_t net_test(cJSON *p, cJSON *out);
 void network_tick(void);
