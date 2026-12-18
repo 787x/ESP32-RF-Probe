@@ -137,8 +137,16 @@ static int esp_wifi_get_mac(int ifx, uint8_t *mac) {
     return 0;
 }
 static int64_t esp_timer_get_time(void) { return now; }
+static uint8_t tx_log[8][LAB_FRAME];
+static size_t tx_lens[8];
+static unsigned tx_logged;
 static int esp_wifi_80211_tx(int ifx, const void *data, int len, bool seq) {
     assert(started && current == RF_BEACON && seq && len >= 36 && len <= LAB_FRAME);
+    if (tx_logged < 8) {
+        memcpy(tx_log[tx_logged], data, (size_t)len);
+        tx_lens[tx_logged] = (size_t)len;
+        tx_logged++;
+    }
     calls++;
     return fail_tx;
 }
@@ -309,12 +317,95 @@ int main(void) {
     assert(!start(1) && channel==36);
     beacon_tick();
     assert(run.accepted==1 && !finish("cancelled",0));
+    // Verify beacon.status probes unloaded corrupted store immediately & tx5Supported reflects region
+    state = PLAN_UNLOADED;
+    store_state = LAB_STORE_UNLOADED;
+    store_error = ESP_OK;
+    store[50] ^= 1;
+    {
+        cJSON *req = cJSON_CreateObject(), *res = cJSON_CreateObject();
+        strcpy(config.region.country, "00");
+        assert(beacon_rpc("beacon.status", req, res) == ESP_OK);
+        assert(!strcmp(cJSON_GetStringValue(ITEM(res, "storeState")), "crc_error"));
+        assert((int)cJSON_GetNumberValue(ITEM(res, "storeError")) == ESP_ERR_INVALID_CRC);
+        assert((int)cJSON_GetNumberValue(ITEM(res, "tx5Supported")) == 0);
+        assert((int)cJSON_GetNumberValue(ITEM(res, "offlinePreviewSupported")) == 1);
+        assert((int)cJSON_GetNumberValue(ITEM(res, "offlineVerified")) == 0);
+        cJSON_Delete(res);
+        res = cJSON_CreateObject();
+        strcpy(config.region.country, "US");
+        assert(beacon_rpc("beacon.status", req, res) == ESP_OK);
+        assert((int)cJSON_GetNumberValue(ITEM(res, "tx5Supported")) == 1);
+        cJSON_Delete(req);
+        cJSON_Delete(res);
+    }
+    store[50] ^= 1;
+    state = PLAN_UNLOADED;
+    assert(load() == ESP_OK && store_state == LAB_STORE_OK);
+    // Verify permanent config error (region "00") is NOT retried even when io_busy() is true
+    {
+        strcpy(config.region.country, "00");
+        auto_init = false;
+        auto_state = AUTO_NONE;
+        io = true;
+        beacon_tick();
+        assert(auto_state == AUTO_PERMANENT_FAIL && auto_attempts == 0);
+        io = false;
+        strcpy(config.region.country, "US");
+    }
+    // Verify same-channel multi-profile rotation via beacon.start(all=true) & cross-channel rejection
+    {
+        bank_t multi = {.initialized = 1};
+        multi.slot[0] = (lab_profile_t){"p0", "LAB-US", "USI", "", 1, 0, 0, 6, 2};
+        multi.slot[1] = (lab_profile_t){"p1", "LAB-GB", "GBI", "", 1, 0, 1, 6, 3};
+        multi.slot[2] = (lab_profile_t){"p2", "LAB-DE", "DEI", "", 1, 1, 0, 6, 1};
+        multi.slot[3] = (lab_profile_t){"p3", "LAB-5G", "JP ", "", 1, 0, 0, 36, 2};
+        assert(!save_plan(LAB_KEY, LAB_MAGIC, bank, sizeof *bank, 0, &multi, sizeof multi, &state, &crc));
+        // Mixed channels without explicit channel filter must be rejected
+        cJSON *req = cJSON_CreateObject(), *res = cJSON_CreateObject();
+        cJSON_AddNumberToObject(req, "rev", revision);
+        cJSON_AddBoolToObject(req, "all", true);
+        assert(beacon_rpc("beacon.start", req, res) == ESP_ERR_INVALID_ARG && !leased);
+        cJSON_Delete(res);
+        // Explicit channel=6 starts 3-profile same-channel rotation
+        cJSON_AddNumberToObject(req, "channel", 6);
+        res = cJSON_CreateObject();
+        tx_logged = 0;
+        calls = 0;
+        assert(beacon_rpc("beacon.start", req, res) == ESP_OK && leased);
+        assert((int)cJSON_GetNumberValue(ITEM(res, "count")) == 3 && run.count == 3 && run.seconds == 3);
+        cJSON_Delete(req);
+        cJSON_Delete(res);
+        // Tick 3 times spaced by step = 102400 / 3 = 34133 us
+        for (int k = 0; k < 3; k++) {
+            beacon_tick();
+            now += 35000;
+        }
+        assert(calls == 3 && tx_logged == 3);
+        // Verify 3 distinct locally-administered unicast BSSIDs
+        for (int k = 0; k < 3; k++) {
+            assert((tx_log[k][10] & 0x03) == 0x02);
+            assert(memcmp(tx_log[k] + 10, tx_log[k] + 16, 6) == 0);
+        }
+        assert(memcmp(tx_log[0] + 10, tx_log[1] + 10, 6) != 0);
+        assert(memcmp(tx_log[1] + 10, tx_log[2] + 10, 6) != 0);
+        assert(memcmp(tx_log[0] + 10, tx_log[2] + 10, 6) != 0);
+        // Verify timeout after max(seconds)=3s
+        now += 3100000;
+        beacon_tick();
+        assert(!leased && phase == MON_LAB_DONE);
+        // Verify BEACON_AUTO picks all enabled profiles on the first enabled slot's channel (3 on ch6)
+        auto_init = false;
+        auto_state = AUTO_NONE;
+        beacon_tick();
+        assert(auto_state == AUTO_STARTED && leased && run.count == 3 && channel == 6);
+        assert(!finish("cancelled", 0));
+    }
     for(unsigned ch=0;ch<=255;ch++){
         bool ok=(ch>=1 && ch<=11) || ch==36 || ch==40 || ch==44 || ch==48;
         assert(lab_channel(ch)==ok);
     }
-    puts("PASS missing mask, wrong band, 5 GHz channel check, ambiguous commit, corruption, gate, auto, conflicts, timeout, TX failure, release "
-         "retry");
+    puts("PASS missing mask, wrong band, 5 GHz channel check, multi-profile rotation, status probe, permanent auto fail, ambiguous commit, corruption, gate, auto, conflicts, timeout, TX failure, release retry");
     uint8_t frame[LAB_FRAME], mac[6] = {2, 0, 0, 0, 0, 1};
     for (unsigned i = 0; i < 8; i++) {
         lab_profile_t q = next.slot[1];
@@ -326,5 +417,6 @@ int main(void) {
             printf("%02x", frame[j]);
         puts("");
     }
+    free(run_slots);
     free(bank);
 }

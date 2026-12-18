@@ -99,6 +99,59 @@ def indexed(rows, limit):
     return result
 
 
+def validate_target_row(i, row):
+    if not isinstance(row.get("name"), str) or len(row["name"].encode("utf8")) > 24:
+        raise ValueError(f"invalid targets[{i}].name")
+    if not isinstance(row.get("ackTopic"), str) or len(row["ackTopic"].encode("utf8")) > 64:
+        raise ValueError(f"invalid targets[{i}].ackTopic")
+    if i > 0:
+        if type(row.get("enabled")) is not bool:
+            raise ValueError(f"invalid targets[{i}].enabled")
+        if not isinstance(row.get("url"), str) or len(row["url"].encode("utf8")) > 160:
+            raise ValueError(f"invalid targets[{i}].url")
+        if type(row.get("port")) is not int or not 1 <= row["port"] <= 65535:
+            raise ValueError(f"invalid targets[{i}].port")
+        if type(row.get("timeoutMs")) is not int or not 500 <= row["timeoutMs"] <= 30000:
+            raise ValueError(f"invalid targets[{i}].timeoutMs")
+        if type(row.get("periodS")) is not int or not 1 <= row["periodS"] <= 86400:
+            raise ValueError(f"invalid targets[{i}].periodS")
+        if type(row.get("retryS")) is not int or not 1 <= row["retryS"] <= 3600:
+            raise ValueError(f"invalid targets[{i}].retryS")
+        if type(row.get("batch")) is not int or not 1 <= row["batch"] <= 32:
+            raise ValueError(f"invalid targets[{i}].batch")
+        if type(row.get("client")) is not int or not 0 <= row["client"] <= 3:
+            raise ValueError(f"invalid targets[{i}].client")
+
+
+def validate_job_row(i, row):
+    if not isinstance(row.get("name"), str) or len(row["name"].encode("utf8")) > 24:
+        raise ValueError(f"invalid jobs[{i}].name")
+    if type(row.get("endMinute")) is not int or not 0 <= row["endMinute"] <= 1440:
+        raise ValueError(f"invalid jobs[{i}].endMinute")
+    if type(row.get("priority")) is not int or not 0 <= row["priority"] <= 255:
+        raise ValueError(f"invalid jobs[{i}].priority")
+    if i > 0:
+        if type(row.get("enabled")) is not bool:
+            raise ValueError(f"invalid jobs[{i}].enabled")
+        if type(row.get("mask")) is not int or not 1 <= row["mask"] <= 7:
+            raise ValueError(f"invalid jobs[{i}].mask")
+        if type(row.get("minute")) is not int or not 0 <= row["minute"] <= 1439:
+            raise ValueError(f"invalid jobs[{i}].minute")
+        if type(row.get("days")) is not int or not 0 <= row["days"] <= 127:
+            raise ValueError(f"invalid jobs[{i}].days")
+
+
+def normalize_bundle(bundle):
+    return {
+        "format": bundle["format"],
+        "text": parse_config_text(bundle["text"]),
+        "jobs": sorted(bundle["jobs"], key=lambda r: r["id"]),
+        "targets": sorted(bundle["targets"], key=lambda r: r["id"]),
+        "profiles": sorted(bundle["profiles"], key=lambda r: r["id"]),
+        "tokenSlots": sorted(bundle["tokenSlots"]),
+    }
+
+
 def changes(current, wanted):
     if not isinstance(wanted, dict) or wanted.keys() != current.keys() or wanted["format"] != "RP1-settings-1":
         raise ValueError("invalid settings bundle")
@@ -139,6 +192,10 @@ def changes(current, wanted):
                     raise ValueError(f"unexpected fields in {group}[{i}]")
             except KeyError as exc:
                 raise ValueError(f"missing field {exc} in {group}[{i}]") from exc
+            if group == "targets":
+                validate_target_row(i, row)
+            else:
+                validate_job_row(i, row)
     for i, row in new_jobs.items():
         if i > 0 and row.get("action") == 1 and row.get("targetId", -1) >= 0:
             if row["targetId"] not in new_targets:
@@ -200,6 +257,6 @@ async def restore(client, path):
                 f"remaining={remaining}; {rb_info}. Inspect device settings and retry from latest rev."
             ) from exc
     final, actual = await snapshot(client)
-    if final != rev or actual != wanted:
+    if final != rev or normalize_bundle(actual) != normalize_bundle(wanted):
         raise ValueError("readback differs. Inspect device and retry from the latest revision.")
     return dict(error=0, rev=rev, commits=len(plan), verified=True)

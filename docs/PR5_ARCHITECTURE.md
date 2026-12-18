@@ -17,9 +17,9 @@ Profile 编辑使用整表快照。本地按 id 增删、复制或编辑，客�
 | beacon.list | 返回 profiles 数组与 rev。编号 0–31，空位省略 |
 | beacon.replace | rev、profiles。整表替换，重复编号、超长、未知字段或非法值拒绝 |
 | beacon.preview | profile。返回 frame 十六进制字符串，离线预览不调 Wi-Fi |
-| beacon.status | enabled、autoStart、gate、required、region、grant、compiled、maxConcurrent(1)、offlineVerified、tx24Verified、tx5Supported、tx5Candidate、tx5Verified、candidateChannels、regionAllowedChannels、canStartNow、lastDriverChannel、lastDriverAccepted、lastDriverError、storeState、storeError、autoState、autoAttempts、managementConflict、ioBusy、otaBusy、instance、index、runRev、runCountry、runChannel、runBand、accepted、driverActive、admissionError、releaseError、result、reason、startMs、endMs、elapsedMs、remainingMs。NVS 统计可读时提供总条目与空闲条目 |
+| beacon.status | enabled、autoStart、gate、required、region、grant、compiled、maxConcurrent(1)、maxSameChannel(32)、offlinePreviewSupported(1)、offlineVerified(0)、tx24Verified、tx5Supported（结合硬件与当前区域动态计算）、tx5Candidate、tx5Verified、candidateChannels、regionAllowedChannels、canStartNow、lastDriverChannel、lastDriverAccepted、lastDriverError、storeState（未加载时自动探测）、storeError、autoState、autoAttempts、managementConflict、ioBusy、otaBusy、instance、index、runCount、runMulti、runSeconds、runRev、runCountry、runChannel、runBand、accepted、driverActive、admissionError、releaseError、result、reason、startMs、endMs、elapsedMs、remainingMs。NVS 统计可读时提供总条目与空闲条目 |
 | beacon.confirm | 调用原 probe_gate_confirm，本次启动有效。等待中的自动模式可能随之启动 |
-| beacon.start | rev、index。请求使用指定的已保存槽。查询终态与 beacon.status 核对实际进展 |
+| beacon.start | rev，加 `index`（单槽）或 `all: true`（可选 `channel` 与 `seconds`，同信道轮发该信道下全部已启用槽位；未指定 `channel` 且启用槽位跨信道时拒绝）。返回 `instance`、`count`、`channel` |
 | beacon.stop | 建议携带 instance，过期实例拒绝。可取消等待中的自动模式。空闲重复停止成功 |
 
 示例为单项列表。文本按 UTF-8 字节长度验证容量。国家码为 ISO 两字母大写，第三字节必须是空格、I 或 O。布尔字段使用 JSON 布尔值。
@@ -34,7 +34,7 @@ Profile 编辑使用整表快照。本地按 id 增删、复制或编辑，客�
 
 - 复用管理执行器与 15 ms 队列轮询，未新增常驻发射任务。启动需要配置有效，Gate 满足，指定槽启用，内存准入通过。仅接受 MON_IDLE、无活动命令、无所有者、无不兼容管理服务或后台租约的状态。监测中或暂停中直接拒绝，不夺取旧计划和恢复权限。不会自动中止联网、任务或 OTA。
 - 获得 RF_BEACON 后采用不可变配置副本。驱动在共享 Wi-Fi 生命周期中以未关联 STA 方式启动，设置设备 region.country，读回驱动区域和实际信道。00、候选列表以外的信道、区域不允许的信道和驱动失败都不进入发射循环。候选信道为 1–11 和 36、40、44、48。检查驱动掩码及读回频段。5 GHz 使用 OFDM 速率并省略 DS 参数元素。双频空口验证待完成。
-- 运行时阻止配置写入、其他射频授权和新 I/O 租约。保留状态、配置查询、离线列表预览和停止。完成行为固定为到时停止并归还原授权，调度器下次轮询重新检查任务。移交失败保留租约并报告 release_failed，允许再次停止。无法在计划冲突时自动暂停并恢复，也不并发轮播多个配置。
+- 运行时阻止配置写入、其他射频授权和新 I/O 租约。保留状态、配置查询、离线列表预览和停止。支持单槽运行或**同信道多 Profile 轮发**（最多 32 个已启用槽位，PSRAM 快照，每周期 `102400 / count` us 均匀错开发送；多槽时按槽位派生唯一本地管理单播 BSSID，单槽保持原 STA MAC）；单射频不支持跨信道并发。`BEACON_AUTO` 自动轮发与首个启用槽位同信道的全部启用项，且仅对瞬态资源冲突重试，永久性区域/配置错误立即失败。完成行为固定为到时停止并归还原授权，调度器下次轮询重新检查任务。移交失败保留租约并报告 release_failed，允许再次停止。无法在计划冲突时自动暂停并恢复。
 - 样本固定 100 TU，常规速率、DS、TIM、Country、可选 RSN。Country 三元组只声明当前一个信道和 0 dBm 测试值，不写入发射功率。离线样本地址 02:00:00:00:00:01、时间戳和序号为零；实际调用使用设备 STA 地址、单调时间和驱动序号。空口间隔受任务调度影响，超期不积压补发。无法根据 API 返回值判断实际收到的帧数。
 
 ## 历史和资源

@@ -3,11 +3,17 @@
 #include "filters.h"
 #include "management.h"
 #include "plans.h"
+#if defined(ESP_PLATFORM)
+#include "soc/soc_caps.h"
+#endif
 
 #define LAB_MAGIC 0x3142414c
 #define LAB_KEY "lab1"
 #define LAB_AUTO_MAX_RETRIES 5
 #define LAB_AUTO_RETRY_MS 2000
+#ifndef SOC_WIFI_SUPPORT_5G
+#define SOC_WIFI_SUPPORT_5G 1
+#endif
 
 typedef enum {
     LAB_STORE_UNLOADED = 0,
@@ -26,6 +32,7 @@ typedef struct {
 } bank_t;
 _Static_assert(sizeof(bank_t) == 2945, "version the lab object before changing its layout");
 static bank_t *bank;
+static lab_profile_t *run_slots;
 static plan_state_t state;
 static uint32_t crc;
 static lab_store_state_t store_state;
@@ -38,12 +45,13 @@ static auto_start_state_t auto_state;
 static unsigned auto_attempts;
 static int64_t auto_next_at;
 static struct {
-    unsigned instance, rev, index, accepted;
+    unsigned instance, rev, index, count, cursor, seconds, accepted;
     int64_t start, end, next;
     radio_grant_t previous;
     esp_err_t error, initial_error, release_error;
     const char *reason;
     uint8_t mac[6];
+    uint8_t slot_ids[LAB_MAX];
     lab_profile_t profile;
     unsigned last_driver_channel;
     esp_err_t last_driver_error;
@@ -340,19 +348,61 @@ static esp_err_t prepare(void) {
         return ESP_ERR_INVALID_STATE;
     return esp_wifi_get_mac(WIFI_IF_STA, run.mac);
 }
-static esp_err_t start(unsigned id) {
+static bool region_allows_5g(const char *cc) {
+    static const uint8_t ch5[] = {36, 40, 44, 48};
+    if (!SOC_WIFI_SUPPORT_5G || !cc || !strcmp(cc, "00"))
+        return false;
+    for (unsigned i = 0; i < sizeof(ch5); i++)
+        if (region_candidate(cc, ch5[i]))
+            return true;
+    return false;
+}
+
+static void derive_mac(const uint8_t base[6], uint8_t slot_id, bool multi, uint8_t out[6]) {
+    memcpy(out, base, 6);
+    if (multi) {
+        out[0] = (uint8_t)((base[0] | 0x02u) & 0xFEu);
+        out[5] = (uint8_t)(base[5] + slot_id);
+    }
+}
+
+static esp_err_t start_set(const uint8_t *ids, unsigned count, uint32_t override_seconds) {
     if (leased)
         return ESP_ERR_INVALID_STATE;
+    if (!ids || !count || count > LAB_MAX)
+        return ESP_ERR_INVALID_ARG;
+    if (override_seconds && (override_seconds < 1 || override_seconds > 120))
+        return ESP_ERR_INVALID_ARG;
     CHECK_RPC(load());
-    if (id >= LAB_MAX || !bank->slot[id].enabled || !effective->beacon_test.enabled ||
-        probe_gate_required() || !config_operational() || io_busy() || pending_command() ||
+    if (!effective->beacon_test.enabled || probe_gate_required() || !config_operational() ||
         ota_mutating_blocked() || pending_verification() || management_conflict())
         return ESP_ERR_INVALID_STATE;
+    uint8_t ch = 0;
+    unsigned max_s = 0;
+    bool seen[LAB_MAX] = {0};
+    for (unsigned k = 0; k < count; k++) {
+        unsigned id = ids[k];
+        if (id >= LAB_MAX || seen[id] || !bank->slot[id].enabled)
+            return ESP_ERR_INVALID_STATE;
+        seen[id] = true;
+        if (!k)
+            ch = bank->slot[id].channel;
+        else if (bank->slot[id].channel != ch)
+            return ESP_ERR_INVALID_ARG;
+        if (bank->slot[id].seconds > max_s)
+            max_s = bank->slot[id].seconds;
+    }
     const char *cc = effective->region.country;
     if (probe_capability(FEATURE_BEACON) != CAP_ON || !strcmp(cc, "00") ||
-        !region_candidate(cc, bank->slot[id].channel))
+        !region_candidate(cc, ch))
         return ESP_ERR_NOT_SUPPORTED;
+    if (io_busy() || pending_command())
+        return ESP_ERR_INVALID_STATE;
     if (!memory_available(8192))
+        return ESP_ERR_NO_MEM;
+    if (!run_slots)
+        run_slots = EXT(sizeof(*run_slots) * LAB_MAX);
+    if (!run_slots)
         return ESP_ERR_NO_MEM;
     radio_grant_t prev = radio_current();
     if (prev != RF_MONITOR && prev != RF_MANAGEMENT)
@@ -361,9 +411,16 @@ static esp_err_t start(unsigned id) {
     leased = true;
     run.previous = prev;
     run.instance++;
-    run.index = id;
+    run.index = ids[0];
+    run.count = count;
+    run.cursor = 0;
+    run.seconds = override_seconds ? override_seconds : max_s;
     run.rev = revision;
-    run.profile = bank->slot[id];
+    run.profile = bank->slot[ids[0]];
+    for (unsigned k = 0; k < count; k++) {
+        run.slot_ids[k] = ids[k];
+        run_slots[k] = bank->slot[ids[k]];
+    }
     run.accepted = 0;
     run.error = 0;
     run.initial_error = 0;
@@ -381,6 +438,13 @@ static esp_err_t start(unsigned id) {
     run.next = esp_timer_get_time();
     monitor_lab_event(MON_LAB_START, run.instance, run.rev, run.profile.channel, 0);
     return ESP_OK;
+}
+
+static esp_err_t start(unsigned id) {
+    if (id >= LAB_MAX)
+        return ESP_ERR_INVALID_STATE;
+    uint8_t one = (uint8_t)id;
+    return start_set(&one, 1, 0);
 }
 
 static bool is_auto_transient(void) {
@@ -406,20 +470,29 @@ void beacon_tick(void) {
                 }
             } else {
                 esp_err_t e = load();
-                unsigned i = 0;
+                uint8_t ids[LAB_MAX];
+                unsigned n = 0;
+                uint8_t auto_ch = 0;
                 if (!e) {
-                    while (i < LAB_MAX && !bank->slot[i].enabled)
-                        i++;
-                    if (i >= LAB_MAX) {
+                    for (unsigned i = 0; i < LAB_MAX; i++) {
+                        if (!bank->slot[i].enabled)
+                            continue;
+                        if (!n)
+                            auto_ch = bank->slot[i].channel;
+                        if (bank->slot[i].channel == auto_ch)
+                            ids[n++] = (uint8_t)i;
+                    }
+                    if (!n) {
                         e = ESP_ERR_NOT_FOUND;
                     } else {
-                        e = start(i);
+                        e = start_set(ids, n, 0);
                     }
                 }
                 admission_error = e;
                 if (!e) {
                     auto_state = AUTO_STARTED;
-                } else if ((e == ESP_ERR_NO_MEM || is_auto_transient()) &&
+                } else if ((e == ESP_ERR_NO_MEM ||
+                            (e == ESP_ERR_INVALID_STATE && is_auto_transient())) &&
                            ++auto_attempts <= LAB_AUTO_MAX_RETRIES) {
                     auto_state = AUTO_RETRY_WAIT;
                     auto_next_at = NOW + LAB_AUTO_RETRY_MS;
@@ -435,15 +508,20 @@ void beacon_tick(void) {
     }
     if (!leased || run.end)
         return;
-    if (NOW - run.start >= run.profile.seconds * 1000) {
+    unsigned dur = run.seconds ? run.seconds : run.profile.seconds;
+    if (NOW - run.start >= (int64_t)dur * 1000) {
         finish("timeout", ESP_OK);
         return;
     }
     int64_t now = esp_timer_get_time();
     if (now < run.next)
         return;
+    unsigned idx = run.count ? (run.cursor % run.count) : 0;
+    const lab_profile_t *cur = (run_slots && run.count) ? &run_slots[idx] : &run.profile;
+    uint8_t tx_mac[6];
+    derive_mac(run.mac, run.count ? run.slot_ids[idx] : (uint8_t)run.index, run.count > 1, tx_mac);
     uint8_t frame[LAB_FRAME];
-    size_t len = lab_frame(&run.profile, run.mac, now, frame);
+    size_t len = lab_frame(cur, tx_mac, now, frame);
     esp_err_t e = len ? esp_wifi_80211_tx(WIFI_IF_STA, frame, len, true) : ESP_ERR_INVALID_ARG;
     if (e) {
         finish("driver_failed", e);
@@ -451,9 +529,14 @@ void beacon_tick(void) {
     }
     transmitting = true;
     run.accepted++;
-    run.next += 102400;
+    if (run.count > 1)
+        run.cursor = (idx + 1) % run.count;
+    int64_t step = run.count > 1 ? (102400 / (int64_t)run.count) : 102400;
+    if (step < 1000)
+        step = 1000;
+    run.next += step;
     if (run.next <= now)
-        run.next = now + 102400;
+        run.next = now + step;
 }
 
 static const char *status_reason(void) {
@@ -476,8 +559,12 @@ static const char *status_reason(void) {
 esp_err_t beacon_rpc(const char *cmd, cJSON *p, cJSON *o) {
     init_auto_state();
     if (IS("beacon.status")) {
+        if (store_state == LAB_STORE_UNLOADED)
+            (void)load();
         char allowed[48];
         format_region_channels(effective->region.country, allowed, sizeof allowed);
+        bool tx5_candidate = SOC_WIFI_SUPPORT_5G != 0;
+        bool tx5_allowed = region_allows_5g(effective->region.country);
         bool conflict = management_conflict();
         bool can_start = !leased && effective->beacon_test.enabled && !probe_gate_required() &&
                          config_operational() && !io_busy() && !pending_command() &&
@@ -498,12 +585,14 @@ esp_err_t beacon_rpc(const char *cmd, cJSON *p, cJSON *o) {
         }
         NUM(o, "compiled", 1);
         NUM(o, "maxConcurrent", 1);
-        NUM(o, "offlineVerified", 1);
+        NUM(o, "maxSameChannel", LAB_MAX);
+        NUM(o, "offlinePreviewSupported", 1);
+        NUM(o, "offlineVerified", 0);
         NUM(o, "tx24Verified", 0);
-        NUM(o, "tx5Supported", 1);
-        NUM(o, "tx5Candidate", 1);
+        NUM(o, "tx5Supported", tx5_allowed ? 1 : 0);
+        NUM(o, "tx5Candidate", tx5_candidate ? 1 : 0);
         NUM(o, "tx5Verified", 0);
-        STR(o, "candidateChannels", "1-11,36,40,44,48");
+        STR(o, "candidateChannels", tx5_candidate ? "1-11,36,40,44,48" : "1-11");
         STR(o, "regionAllowedChannels", allowed);
         NUM(o, "canStartNow", can_start);
         NUM(o, "lastDriverChannel", run.last_driver_channel);
@@ -525,6 +614,9 @@ esp_err_t beacon_rpc(const char *cmd, cJSON *p, cJSON *o) {
         NUM(o, "runBand", run.instance ? (run.profile.channel > 14 ? 5 : 24) : 0);
         STR(o, "runCountry", run.profile.country);
         NUM(o, "index", run.index);
+        NUM(o, "runCount", run.count);
+        NUM(o, "runMulti", run.count > 1 ? 1 : 0);
+        NUM(o, "runSeconds", run.seconds);
         NUM(o, "accepted", run.accepted);
         NUM(o, "result", run.error);
         STR(o, "reason", status_reason());
@@ -532,7 +624,8 @@ esp_err_t beacon_rpc(const char *cmd, cJSON *p, cJSON *o) {
         BIG(o, "endMs", run.end);
         int64_t elapsed = run.start ? (run.end ? run.end : NOW) - run.start : 0;
         BIG(o, "elapsedMs", elapsed);
-        int64_t left = run.profile.seconds * 1000 - elapsed;
+        unsigned dur = run.seconds ? run.seconds : run.profile.seconds;
+        int64_t left = (int64_t)dur * 1000 - elapsed;
         NUM(o, "remainingMs", leased && !run.end && left > 0 ? left : 0);
         return ESP_OK;
     }
@@ -591,7 +684,51 @@ esp_err_t beacon_rpc(const char *cmd, cJSON *p, cJSON *o) {
     if (!opt_u32(p, "rev", 0, 1, UINT32_MAX, &rev) || rev != revision)
         return ESP_ERR_INVALID_VERSION;
     if (IS("beacon.start")) {
-        esp_err_t e = start(number(p, "index", LAB_MAX));
+        bool all = false;
+        uint32_t req_ch = 0, req_sec = 0;
+        if (!opt_bool(p, "all", false, &all) ||
+            !opt_u32(p, "channel", 0, 1, 48, &req_ch) ||
+            !opt_u32(p, "seconds", 0, 1, 120, &req_sec))
+            return ESP_ERR_INVALID_ARG;
+        esp_err_t e;
+        if (all) {
+            if (req_ch && !lab_channel(req_ch))
+                return ESP_ERR_INVALID_ARG;
+            uint8_t ids[LAB_MAX];
+            unsigned n = 0;
+            uint8_t ch = (uint8_t)req_ch;
+            bool mixed = false;
+            for (unsigned i = 0; i < LAB_MAX; i++) {
+                if (!bank->slot[i].enabled)
+                    continue;
+                if (req_ch) {
+                    if (bank->slot[i].channel == req_ch)
+                        ids[n++] = (uint8_t)i;
+                } else {
+                    if (!n)
+                        ch = bank->slot[i].channel;
+                    else if (bank->slot[i].channel != ch)
+                        mixed = true;
+                    ids[n++] = (uint8_t)i;
+                }
+            }
+            if (!n)
+                e = ESP_ERR_NOT_FOUND;
+            else if (mixed)
+                e = ESP_ERR_INVALID_ARG;
+            else
+                e = start_set(ids, n, req_sec);
+        } else {
+            uint32_t idx = number(p, "index", LAB_MAX);
+            if (idx >= LAB_MAX)
+                e = ESP_ERR_INVALID_STATE;
+            else if (!req_sec)
+                e = start(idx);
+            else {
+                uint8_t one = (uint8_t)idx;
+                e = start_set(&one, 1, req_sec);
+            }
+        }
         admission_error = e;
         if (!e) {
             if (auto_state == AUTO_WAITING || auto_state == AUTO_RETRY_WAIT)
@@ -601,6 +738,8 @@ esp_err_t beacon_rpc(const char *cmd, cJSON *p, cJSON *o) {
             run.reason = "start_failed";
         }
         NUM(o, "instance", run.instance);
+        NUM(o, "count", run.count);
+        NUM(o, "channel", run.profile.channel);
         return e;
     }
     return ESP_ERR_NOT_SUPPORTED;

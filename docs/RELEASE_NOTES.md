@@ -9,6 +9,8 @@
 - 完善 Beacon 生命周期状态机、有界自动启动重试（最多 5 次）、拒绝手动启动不误清自动等待、释放失败重试保留原始错误，以及 `beacon.status`/`cap` 中编入/候选/区域允许/驱动准入/离线与空口验证的清晰区分。
 - 修复 Web UI 重连/切换设备时先查 `cap` 再读 Beacon、清理旧设备状态、未保存草稿切换提示与异常存储恢复提示。
 - 强化 `tools/probe_settings.py` 写入前全量结构/字段/依赖/凭据校验、依赖安全提交顺序和中断回读诊断。
+- 新增**同信道多 Profile 轮发**（`beacon.start` 支持 `all: true` 与可选 `channel`/`seconds`，最多 32 槽位放入 PSRAM 快照，以 `102400 / count` µs 均匀错开发送，多槽时按槽位派生唯一本地管理单播 BSSID，跨信道不指定 `channel` 拒绝；`BEACON_AUTO` 自动轮发与首个启用槽位同信道的全部启用项）。
+- 修复 `beacon.c` / `rpc.c` / `index.html` / `probe_settings.py` 审查问题：`beacon.status` 在未加载时自动探测存储、结合 `SOC_WIFI_SUPPORT_5G` 与当前区域动态计算 `tx5Supported`、`BEACON_AUTO` 永久配置错误不再因 `io_busy` 误判重试、Web UI 停止实验空指针防护与重新读取草稿提示、`probe_settings.py` 写入前范围预校验与顺序无关回读比对。
 - 将 `scheduler.c` 的 `worker`/`request`/`next_plan` 与 `links.c` 的 USB 通知临时缓冲迁至 PSRAM，并将 `extract_json_cmd` 改为零堆分配扫描，释放约 14 KiB 内部 DRAM，30 分钟长测最低内部堆由 11.3 KiB 提升至 29.4 KiB，管理窗口 BLE 准入全面通过。
 
 详见 [使用指南](USER_GUIDE.md)、[架构](PR5_ARCHITECTURE.md) 与 [验证记录](PR5_VALIDATION.md)。
@@ -30,9 +32,9 @@ python tools/package_release.py build-p5release
 | bootloader/bootloader.bin | 22256 | `4d60d4f3d3c30e03805c408c6d8334d1db91c606b3a4e2ce994016c2b7261ff7` |
 | partition_table/partition-table.bin | 3072 | `9d6d491bf7843130abba77bdf68596db60f171156a4c7139b6ab0fd847465b54` |
 | ota_data_initial.bin | 8192 | `7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f` |
-| rf_probe.bin（正式版，含 CSI） | 2037392 | `3a3cbeaa82ad86bcdcfdb33b7f2dfb186cd5ae18e51815b51397116bccff6add` |
-| index.html | 103451 | `aca15dfa4b686aad2b30aa6140870092282dfcadefd9f0e3ff7141d9f2f1c1a6` |
-| rf-probe-c5-0.5.0-rc3.zip | 1193510 | `bb6e7ebb4bf35fa504a8435969f6e85567a4c7d342a6a338bec5806067403c75` |
+| rf_probe.bin（正式版，含 CSI） | 2039888 | `0e43e188b736b46f9050270b7906fffc20af6d3deca2aec395cf2393b8fb5bea` |
+| index.html | 104342 | `c5b473eda55edad58dde0bc5c20b31bbe12e1759ae2680c9c7a0d1941cd8c159` |
+| rf-probe-c5-0.5.0-rc3.zip | 1215819 | `f793edc59488e79698df34d066fb5349fbf2fb9b91084285318be6b5b35e4c6e` |
 
 其他 `0.5.0-rc3` 构建镜像：
 
@@ -62,5 +64,5 @@ python -m esptool --chip esp32c5 -p COM6 write_flash "@flash_args"
 ## 当前限制
 
 - 2.4 GHz（信道 6）已完成独立 ESP32-S3 空口接收验证；5 GHz（信道 36、40、44、48）已完成 ESP32-C5 实机驱动准入验证，因缺少独立 5 GHz 监听接收设备，独立 5 GHz 空口验证仍为 **BLOCKED**。
-- 运行仅限无冲突空闲边界，单射频一次运行一个配置（32 个槽位不代表并发多信道发射）。无线管理与实验互斥，USB 保留。
+- 运行仅限无冲突空闲边界，支持单槽或**同信道多 Profile 轮发**（最多 32 个槽位，单射频不支持跨信道并发发射）。无线管理与实验互斥，USB 保留。
 - 配置包恢复逐对象提交，不提供跨 NVS 键全局原子性；遇错会报告已提交/剩余项与回读修订号。真实外部网络归档、物理掉电、802.15.4 外部信号源等未覆盖项详见 [PR5_VALIDATION.md](PR5_VALIDATION.md)。

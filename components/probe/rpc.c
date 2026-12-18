@@ -2,6 +2,7 @@
 #include "esp_random.h"
 #include "lwip/inet.h"
 #include "management.h"
+#include "soc/soc_caps.h"
 #include <sys/time.h>
 
 void live_reset(void);
@@ -451,7 +452,12 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
         NUM(o, "beacon", 1);
         NUM(o, "maxProfiles", 32);
         NUM(o, "beaconMaxConcurrent", 1);
-        NUM(o, "beaconTx5Candidate", 1);
+        NUM(o, "beaconMaxSameChannel", 32);
+#ifdef SOC_WIFI_SUPPORT_5G
+        NUM(o, "beaconTx5Candidate", SOC_WIFI_SUPPORT_5G ? 1 : 0);
+#else
+        NUM(o, "beaconTx5Candidate", 0);
+#endif
         NUM(o, "beaconAirVerified", 0);
         NUM(o, "beacon24AirVerified", 0);
         NUM(o, "beacon5AirVerified", 0);
