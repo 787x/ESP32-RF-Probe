@@ -1,6 +1,6 @@
 # PR5 · Country IE 实验与系统集成
 
-适用固件 0.5.0-rc1，功能提交 ffd2e47。沿用 [PR4 协议](PR4_PROTOCOL.md) 的认证、任务 ID、重试、整包上限和分块。设备不提供实验 SSID 的认证、关联、IP 配置或凭据服务。参考 [esp32-beacon](https://github.com/787x/esp32-beacon) 的独立配置和 Gate 语义。发射调用使用 [C5 v5.5.4 官方 Wi-Fi API](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32c5/api-reference/network/esp_wifi.html)，可用性仍取决于具体驱动和实验条件。
+适用固件 0.5.0-rc2。沿用 [PR4 协议](PR4_PROTOCOL.md) 的认证、任务 ID、重试、整包上限和分块。设备不提供实验 SSID 的认证、关联、IP 配置或凭据服务。参考 [esp32-beacon](https://github.com/787x/esp32-beacon) 的独立配置和 Gate 语义。发射调用使用 [C5 v5.5.4 官方 Wi-Fi API](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32c5/api-reference/network/esp_wifi.html)，可用性仍取决于具体驱动和实验条件。
 
 ## 配置与 NVS
 
@@ -33,7 +33,7 @@ Profile 编辑使用整表快照。本地按 id 增删、复制或编辑，客�
 ## RF 授权和失败处理
 
 - 复用管理执行器与 15 ms 队列轮询，未新增常驻发射任务。启动需要配置有效，Gate 满足，指定槽启用，内存准入通过。仅接受 MON_IDLE、无活动命令、无所有者、无不兼容管理服务或后台租约的状态。监测中或暂停中直接拒绝，不夺取旧计划和恢复权限。不会自动中止联网、任务或 OTA。
-- 获得 RF_BEACON 后采用不可变配置副本。驱动在共享 Wi-Fi 生命周期中以未关联 STA 方式启动，设置设备 region.country，读回驱动区域和实际信道。00、1–11 以外的信道、区域不允许的信道和驱动失败都不进入发射循环。对应的 5 GHz 接收能力独立。未开放 5 GHz 发射。
+- 获得 RF_BEACON 后采用不可变配置副本。驱动在共享 Wi-Fi 生命周期中以未关联 STA 方式启动，设置设备 region.country，读回驱动区域和实际信道。00、候选列表以外的信道、区域不允许的信道和驱动失败都不进入发射循环。候选信道为 1–11 和 36、40、44、48。检查驱动掩码及读回频段。5 GHz 使用 OFDM 速率并省略 DS 参数元素。双频空口验证待完成。
 - 运行时阻止配置写入、其他射频授权和新 I/O 租约。保留状态、配置查询、离线列表预览和停止。完成行为固定为到时停止并归还原授权，调度器下次轮询重新检查任务。移交失败保留租约并报告 release_failed，允许再次停止。无法在计划冲突时自动暂停并恢复，也不并发轮播多个配置。
 - 样本固定 100 TU，常规速率、DS、TIM、Country、可选 RSN。Country 三元组只声明当前一个信道和 0 dBm 测试值，不写入发射功率。离线样本地址 02:00:00:00:00:01、时间戳和序号为零；实际调用使用设备 STA 地址、单调时间和驱动序号。空口间隔受任务调度影响，超期不积压补发。无法根据 API 返回值判断实际收到的帧数。
 

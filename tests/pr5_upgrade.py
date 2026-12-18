@@ -57,7 +57,7 @@ async def run(port, old, fail, new, dest):
         cache=Path(path).with_name("CMakeCache.txt").read_text("utf8")
         assert "PROBE_MANAGEMENT_TEST:UNINITIALIZED=ON" in cache
         assert "PROBE_FORCE_ROLLBACK:UNINITIALIZED="+force in cache
-        assert Path(path).read_bytes()[48:58] == b"0.5.0-rc1\0"
+        assert Path(path).read_bytes()[48:58] == b"0.5.0-rc2\0"
     await identity(port)
     async with Client(port) as c:
         _, initial = await snapshot(c)
@@ -67,8 +67,8 @@ async def run(port, old, fail, new, dest):
         with path.open("x",encoding="utf8") as f, contextlib.redirect_stdout(f):
             await test(port,image,rollback)
         a,b,d = [json.loads(line) for line in path.read_text("utf8").splitlines() if line.startswith("{")]
-        assert b["firmware"] == ("0.4.0" if label=="baseline" else "0.5.0-rc1")
-        assert d["firmware"] == ("0.5.0-rc1" if label=="upgrade" else "0.4.0")
+        assert b["firmware"] == ("0.4.0" if label=="baseline" else "0.5.0-rc2")
+        assert d["firmware"] == ("0.5.0-rc2" if label=="upgrade" else "0.4.0")
         after = await identity(port)
         assert all(x==y for x,y in zip(before,after)), "post-OTA persistence mismatch"
         print(label,hashlib.sha256(Path(image).read_bytes()).hexdigest(),

@@ -54,10 +54,10 @@ with tempfile.TemporaryDirectory() as folder:
                    cwd=work,check=True)
     results = subprocess.check_output([work/"lab.exe"], cwd=work, text=True).splitlines()
     print(results[0])
-    assert len(results) == 5
+    assert len(results) == 9
     for i, raw in enumerate(results[1:]):
         f = bytes.fromhex(raw)
-        q = dict(ssid="lab", hidden=bool(i&1), channel=6, country="DEI", rsn=bool(i>>1))
+        q = dict(ssid="lab", hidden=bool(i&1), channel=6 if i<4 else 36+4*(i-4), country="DEI", rsn=bool(i&2))
         verify(f,q)
         for k in range(len(f)):
             reject(f[:k],q)
@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as folder:
             n = len(prefix)+len(f)
             capture = struct.pack("<IHHIIIIIIII",0xa1b2c3d4,2,4,0,0,65535,link,0,0,n,n)+prefix+f
             assert list(packets(io.BytesIO(capture))) == [f]
-    print("PASS 4 combinations, truncations, malformed IEs, negative expectations, synthetic pcap")
+    print("PASS 8 dual-band combinations, truncations, malformed IEs, negative expectations, synthetic pcap")
 if len(sys.argv)>1:
     samples = Path(sys.argv[1]).read_text("utf8").splitlines()
     for i in range(6):

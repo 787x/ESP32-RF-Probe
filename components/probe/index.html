@@ -1831,7 +1831,7 @@
         driver_failed:"驱动失败",release_failed:"释放失败，请重试停止"})[s.reason] || s.reason;
       return '<div class="grid">'+card(reason, "实例 "+s.instance, "配置版本 "+s.runRev+" · 错误码 "+s.result)+
         card("设备配置 / 驱动区域",s.region+" / "+(state.driverCountry||"未读取"), "RF Gate "+(s.required?"待确认":s.gate?"已确认":"关闭"))+
-        card("驱动接受 / 剩余秒数",s.accepted+" / "+Math.ceil(s.remainingMs/1000),"未验证空口 · 已用 "+s.elapsedMs+" ms")+"</div>"+
+        card("驱动接受 / 剩余秒数",s.accepted+" / "+Math.ceil(s.remainingMs/1000),"驱动计数 · 已用 "+s.elapsedMs+" ms")+"</div>"+
         (s.managementConflict ? '<p class="warn">管理无线服务占用射频，仍可离线预览。</p>' : "")+
         (s.admissionError ? '<p class="warn">上次启动未通过 · '+esc(s.admissionError)+'，请检查配置、区域、任务和资源。</p>' : "")+
         (s.instance ? "<p>上次实例 · 槽 "+esc(s.index)+" · 信道 "+esc(s.runChannel)+" · 帧内 "+esc(s.runCountry)+"</p>" : "");
@@ -1841,8 +1841,8 @@
       let q = lab.find(x=>x.id===selected) || {id:selected, name:"Lab-"+selected,ssid:"RF-Lab",country:"CN ",channel:1,seconds:10,note:""};
       let input=(k,t,attr="")=>'<label>'+t+'<input id="lab-'+k+'" value="'+esc(q[k])+'" '+attr+'></label>';
       let flag=(k,t)=>'<label><input type="checkbox" id="lab-'+k+'" '+(q[k]?"checked":"")+'> '+t+'</label>';
-      return section("屏蔽实验 · 2.4 GHz",'<div id="labStatus">'+labSummary()+'</div>'+
-        '<p>仅限合规屏蔽环境。先停止监测，关闭 BLE 和 Wi-Fi 管理，重启后用 USB 操作。选择真实设备区域。5 GHz 发射未支持。</p>'+
+      return section("屏蔽实验 · 2.4 / 5 GHz",'<div id="labStatus">'+labSummary()+'</div>'+
+        '<p>仅限合规屏蔽环境。先停止监测，关闭 BLE 和 Wi-Fi 管理，重启后用 USB 操作。选择真实设备区域。只列出候选信道，实际可用范围受设备区域和驱动限制。</p>'+
         btn("lab:read","重新读取")+btn("lab:confirm","确认本次开机 RF Gate")+btn("lab:stop","停止实验","danger")+
         fields(schema.filter(f=>["region.country","beacon_test.enabled","beacon_test.rf_gate","beacon_test.auto_start","system.mode"].includes(f.key)))+
         btn("review","审阅系统配置")+'<p>自动模式按编号启动首个已启用项。系统开关与下方列表分别保存。</p>')+
@@ -1853,7 +1853,8 @@
         '<label>帧内国家码<input id="lab-cc" maxlength="2" list="labCodes" value="'+esc(q.country.slice(0,2))+'"><datalist id="labCodes">'+
         ["CN","US","JP","GB","DE","AU","CA","KR"].map(c=>'<option>'+c+'</option>').join("")+'</datalist></label>'+
         '<label>环境<select id="lab-env">'+[" ","I","O"].map((v,i)=>'<option value="'+v+'" '+(q.country[2]===v?"selected":"")+'>'+["不限","室内","室外"][i]+'</option>').join("")+'</select></label>'+
-        input("channel","信道 · 1–11",'type="number" min="1" max="11"')+input("seconds","时长 · 1–120 秒",'type="number" min="1" max="120"')+
+        '<label>频段与信道<select id="lab-channel">'+[1,2,3,4,5,6,7,8,9,10,11,36,40,44,48].map(ch=>
+          '<option value="'+ch+'" '+(q.channel===ch?"selected":"")+'>'+(ch>14?"5":"2.4")+" GHz · "+ch+"</option>").join("")+"</select></label>"+input("seconds","时长 · 1–120 秒",'type="number" min="1" max="120"')+
         input("note","备注 · 32 字节")+flag("enabled","启用此项")+flag("hidden","隐藏 SSID")+flag("rsn","声明 WPA2-PSK")+
         '</div><p>Country IE 只影响帧内容。安全声明不提供接入。切换前请保存当前项。</p>'+
         btn("lab:preview","校验并预览")+btn("lab:frame","导出离线帧")+btn("lab:save","保存当前项","primary")+btn("lab:copy","复制到空位")+btn("lab:delete","删除")+

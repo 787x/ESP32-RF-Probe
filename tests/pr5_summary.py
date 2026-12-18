@@ -9,7 +9,7 @@ report = summarize(path)
 rows = [json.loads(line) for line in path.read_text("utf8").splitlines()]
 start, end = rows[0], rows[-2]
 samples = [r for r in rows if "live" in r]
-assert start["firmware"] == end["firmware"] == "0.5.0-rc1"
+assert start["firmware"] == end["firmware"] == "0.5.0-rc2"
 assert not any(s["beaconBusy"] for s in samples)
 assert all(s["writeErrors"] == s["eraseErrors"] == 0 for s in samples)
 assert any(1 <= ch <= 14 for ch in report["observedChannels"])

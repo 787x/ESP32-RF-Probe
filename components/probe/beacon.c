@@ -34,7 +34,7 @@ static bool valid(const lab_profile_t *q) {
     return memchr(q->name, 0, sizeof q->name) && *q->name && memchr(q->ssid, 0, sizeof q->ssid) &&
            *q->ssid && memchr(q->note, 0, sizeof q->note) &&
            memchr(q->country, 0, sizeof q->country) && probe_country_ie(q->country) &&
-           q->channel >= 1 && q->channel <= 11 && q->seconds >= 1 && q->seconds <= 120 &&
+           lab_channel(q->channel) && q->seconds >= 1 && q->seconds <= 120 &&
            q->enabled <= 1 && q->hidden <= 1 && q->rsn <= 1;
 }
 
@@ -91,7 +91,7 @@ static esp_err_t parse(cJSON *o, lab_profile_t *q) {
     if (!cJSON_IsObject(o) || !field(o, "name", q->name, sizeof q->name) ||
         !field(o, "ssid", q->ssid, sizeof q->ssid) ||
         !field(o, "country", q->country, sizeof q->country) ||
-        !field(o, "note", q->note, sizeof q->note) || !opt_u32(o, "channel", 0, 1, 11, &ch) ||
+        !field(o, "note", q->note, sizeof q->note) || !opt_u32(o, "channel", 0, 1, 48, &ch) ||
         !opt_u32(o, "seconds", 0, 1, 120, &t) || !opt_bool(o, "enabled", false, &enabled) ||
         !opt_bool(o, "hidden", false, &hidden) || !opt_bool(o, "rsn", false, &rsn))
         return ESP_ERR_INVALID_ARG;
@@ -167,17 +167,26 @@ static esp_err_t prepare(void) {
     CHECK_RPC(esp_wifi_set_mode(WIFI_MODE_STA));
     CHECK_RPC(shared_wifi_start());
     const char *cc = effective->region.country;
+    wifi_band_mode_t mode;
+    CHECK_RPC(esp_wifi_get_band_mode(&mode));
+    if (mode != WIFI_BAND_MODE_AUTO) CHECK_RPC(esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO));
     CHECK_RPC(esp_wifi_set_country_code(cc, false));
     wifi_country_t region;
     CHECK_RPC(esp_wifi_get_country(&region));
     unsigned ch = run.profile.channel;
-    if (memcmp(cc, region.cc, 2) || ch < region.schan || ch >= region.schan + region.nchan)
+    if (!lab_channel(ch) || memcmp(cc, region.cc, 2)) return ESP_ERR_NOT_SUPPORTED;
+    if (ch > 14) {
+        unsigned bit = channel_bit(ch);
+        if (!bit || !(region.wifi_5g_channel_mask & (1u << bit))) return ESP_ERR_NOT_SUPPORTED;
+    } else if (ch < region.schan || ch >= region.schan + region.nchan)
         return ESP_ERR_NOT_SUPPORTED;
     CHECK_RPC(esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE));
     uint8_t actual;
     wifi_second_chan_t secondary;
     CHECK_RPC(esp_wifi_get_channel(&actual, &secondary));
-    if (actual != ch)
+    wifi_band_t band;
+    CHECK_RPC(esp_wifi_get_band(&band));
+    if (actual != ch || band != (ch > 14 ? WIFI_BAND_5G : WIFI_BAND_2G))
         return ESP_ERR_INVALID_STATE;
     return esp_wifi_get_mac(WIFI_IF_STA, run.mac);
 }
@@ -278,7 +287,9 @@ esp_err_t beacon_rpc(const char *cmd, cJSON *p, cJSON *o) {
             NUM(o, "nvsTotalEntries", stats.total_entries);
         }
         NUM(o, "tx24Verified", 0);
-        NUM(o, "tx5Supported", 0);
+        NUM(o, "tx5Supported", 1);
+        NUM(o, "tx5Verified", 0);
+        STR(o, "candidateChannels", "1-11,36,40,44,48");
         NUM(o, "managementConflict",
             online || advertising || connected || startup->transport.ble ||
                 (startup->transport.wifi && startup->net.policy != 4 && startup->net.mode));
@@ -289,6 +300,7 @@ esp_err_t beacon_rpc(const char *cmd, cJSON *p, cJSON *o) {
         NUM(o, "driverActive", transmitting);
         NUM(o, "runRev", run.rev);
         NUM(o, "runChannel", run.profile.channel);
+        NUM(o, "runBand", run.instance ? (run.profile.channel > 14 ? 5 : 24) : 0);
         STR(o, "runCountry", run.profile.country);
         NUM(o, "index", run.index);
         NUM(o, "accepted", run.accepted);

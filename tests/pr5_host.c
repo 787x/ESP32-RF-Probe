@@ -27,6 +27,7 @@ typedef int nvs_handle_t, nvs_type_t, wifi_second_chan_t;
 typedef struct {
     char cc[3];
     int schan, nchan;
+    unsigned wifi_5g_channel_mask;
 } wifi_country_t;
 enum {
     NVS_READONLY,
@@ -95,7 +96,19 @@ static int esp_wifi_set_country_code(const char *cc, bool follow) {
     assert(!strcmp(cc, "US") && !follow);
     return 0;
 }
+typedef int wifi_band_t, wifi_band_mode_t;
+enum { WIFI_BAND_MODE_AUTO, WIFI_BAND_2G, WIFI_BAND_5G };
+static unsigned driver_mask;
+static bool wrong_band;
+static int esp_wifi_get_band_mode(int *m){*m=WIFI_BAND_MODE_AUTO;return 0;}
+static int esp_wifi_set_band_mode(int m){return m!=WIFI_BAND_MODE_AUTO;}
+static int esp_wifi_get_band(int *b){
+    *b = (channel > 14) != wrong_band ? WIFI_BAND_5G : WIFI_BAND_2G;
+    return 0;
+}
+unsigned channel_bit(unsigned);
 static int esp_wifi_get_country(wifi_country_t *rc) {
+    rc->wifi_5g_channel_mask=driver_mask;
     strcpy(rc->cc, "US");
     rc->schan = 1;
     rc->nchan = 11;
@@ -195,13 +208,29 @@ int main(void) {
     fail_stop = 0;
     assert(!finish("cancelled", 0) && !leased && phase == MON_LAB_STOP);
     assert(!finish("cancelled", 0));
-    puts("PASS ambiguous commit, corruption, gate, auto, conflicts, timeout, TX failure, release "
+    bank->slot[1].channel=36;
+    assert(start(1)==ESP_ERR_NOT_SUPPORTED && !leased && !started);
+    driver_mask=1u<<channel_bit(40);
+    assert(start(1)==ESP_ERR_NOT_SUPPORTED && !leased && !started);
+    driver_mask=1u<<channel_bit(36);
+    wrong_band=true;
+    assert(start(1)==ESP_ERR_INVALID_STATE && !leased && !started);
+    wrong_band=false;
+    assert(!start(1) && channel==36);
+    beacon_tick();
+    assert(run.accepted==1 && !finish("cancelled",0));
+    for(unsigned ch=0;ch<=255;ch++){
+        bool ok=(ch>=1 && ch<=11) || ch==36 || ch==40 || ch==44 || ch==48;
+        assert(lab_channel(ch)==ok);
+    }
+    puts("PASS missing mask, wrong band, 5 GHz channel check, ambiguous commit, corruption, gate, auto, conflicts, timeout, TX failure, release "
          "retry");
     uint8_t frame[LAB_FRAME], mac[6] = {2, 0, 0, 0, 0, 1};
-    for (unsigned i = 0; i < 4; i++) {
+    for (unsigned i = 0; i < 8; i++) {
         lab_profile_t q = next.slot[1];
         q.hidden = i & 1;
-        q.rsn = i >> 1;
+        q.rsn = (i >> 1) & 1;
+        if(i>=4) q.channel=36+4*(i-4);
         size_t n = lab_frame(&q, mac, 123456, frame);
         for (size_t j = 0; j < n; j++)
             printf("%02x", frame[j]);

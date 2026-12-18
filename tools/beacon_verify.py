@@ -29,21 +29,30 @@ def parse(frame):
         ies[tag] = frame[offset:offset+size]
         offset += size
     secure = bool(capability & 16)
-    require(list(ies) == [0, 1, 3, 5, 7] + ([48] if secure else []), "unexpected IE layout")
-    require(len(ies[0]) <= 32 and ies[1] == bytes.fromhex("82848b96"), "SSID or rates")
-    require(len(ies[3]) == 1 and 1 <= ies[3][0] <= 11, "invalid DS channel")
+    require(len(ies.get(7,b"")) == 6, "missing or malformed Country IE")
+    channel = ies[7][3]
+    five = channel in (36,40,44,48)
+    require(five or 1 <= channel <= 11, "unsupported test channel")
+    expected = [0,1,5,7] if five else [0,1,3,5,7]
+    require(list(ies) == expected + ([48] if secure else []), "unexpected IE layout")
+    rates = [(x & 127, bool(x & 128)) for x in ies[1]]
+    expected_rates = ([(r, r in (12,24,48)) for r in (12,18,24,36,48,72,96,108)]
+                      if five else [(r,True) for r in (2,4,11,22)])
+    require(len(ies[0]) <= 32 and rates == expected_rates, "SSID or rates")
+    if not five:
+        require(ies[3] == bytes([channel]), "invalid DS channel")
     require(ies[5] == bytes.fromhex("00010000"), "invalid TIM")
     country = ies[7][:3].decode("ascii")
     require(len(country) == 3 and country[:2].isalpha() and country[:2].isupper()
             and country[2] in " IO", "invalid country syntax")
-    require(ies[7][3:] == ies[3] + bytes([1, 0]), "unexpected country triplet")
+    require(ies[7][3:] == bytes([channel, 1, 0]), "unexpected country triplet")
     if secure:
         version, group, pairs, cipher, akms, auth, caps = struct.unpack("<H4sH4sH4sH", ies[48])
         require(version == pairs == akms == 1 and caps == 0 and
                 group == cipher == bytes.fromhex("000fac04") and
                 auth == bytes.fromhex("000fac02"), "expected WPA2 PSK/CCMP declaration")
     return dict(ssid=ies[0].decode("utf8"), hidden=not ies[0], country=country,
-                channel=ies[3][0], rsn=secure, bssid=frame[16:22].hex(":"))
+                channel=channel, band=5 if five else 2.4, rsn=secure, bssid=frame[16:22].hex(":"))
 
 
 def verify(frame, profile):

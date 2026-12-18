@@ -176,7 +176,8 @@ static bool extract_json_cmd(const char *body, char *out, size_t out_sz) {
 }
 
 static bool is_control_exempt_cmd(const char *cmd) {
-    return !strcmp(cmd, "status") || !strcmp(cmd, "cap") || !strcmp(cmd, "task") ||
+    return !strcmp(cmd, "beacon.status") || !strcmp(cmd, "beacon.stop") ||
+           !strcmp(cmd, "status") || !strcmp(cmd, "cap") || !strcmp(cmd, "task") ||
            !strcmp(cmd, "stop") || !strcmp(cmd, "cancel") || !strcmp(cmd, "ota.cancel") ||
            !strcmp(cmd, "reboot");
 }

@@ -21,7 +21,7 @@
 
 static SemaphoreHandle_t lock;
 static nvs_handle_t handle;
-static probe_config_t current;
+static probe_config_t *current;
 static char *buffer;
 static probe_config_t *scratch;
 static bool slot_b, blob_selected;
@@ -80,7 +80,7 @@ probe_save_phase_t probe_save_phase(void) { return atomic_load(&progress); }
 static void adopt_locked(const probe_config_t *cfg)
 {
     history_finish(cfg);
-    current = *cfg;
+    *current = *cfg;
     loaded = true;
     set_status(CONFIG_READY,ESP_OK);
     persistence = (probe_persistence_t){.synchronized = true};
@@ -116,7 +116,7 @@ static esp_err_t apply_locked(const probe_config_t *cfg, bool save)
     progress = SAVE_APPLYING;
     esp_err_t err = save ? ESP_OK : history_stage(cfg);
     if (err) return err;
-    if (loaded && !memcmp(&current.region,&cfg->region,
+    if (loaded && !memcmp(&current->region,&cfg->region,
         offsetof(probe_config_t,reporting)-offsetof(probe_config_t,region))) return ESP_OK;
     err = monitor_apply_locked(cfg, &ticket);
     if (err && !ticket) history_finish(NULL);
@@ -179,7 +179,7 @@ static esp_err_t write_locked(const probe_config_t *cfg)
     if (loaded && persistence.synchronized) {
         progress = SAVE_ROLLBACK;
         // Roll back the selector, never rewrite the selected candidate in place.
-        esp_err_t rollback = had_blob ? ESP_OK : probe_encode(&current,buffer,PROBE_TEXT_MAX);
+        esp_err_t rollback = had_blob ? ESP_OK : probe_encode(current,buffer,PROBE_TEXT_MAX);
         if (!rollback) rollback=nvs_set_str(handle,"snapshot",
             had_blob ? (old_slot?"cfgB1":"cfgA1") : buffer);
         if (!rollback) {
@@ -281,7 +281,7 @@ esp_err_t monitor_start(unsigned mask)
     if (!mask || (mask & ~MON_ALL)) return ESP_ERR_INVALID_ARG;
     if (!lock) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(lock,portMAX_DELAY);
-    esp_err_t err = loaded && !pending ? monitor_start_locked(&current,mask) : ESP_ERR_INVALID_STATE;
+    esp_err_t err = loaded && !pending ? monitor_start_locked(current,mask) : ESP_ERR_INVALID_STATE;
     xSemaphoreGive(lock);
     return err;
 }
@@ -297,10 +297,16 @@ esp_err_t probe_config_init(void)
     err = nvs_open(CONFIG_NS,NVS_READWRITE,&handle);
     if (err != ESP_OK) return set_status(CONFIG_IO_FAILED,err);
     buffer = heap_caps_malloc(PROBE_TEXT_MAX+4,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
-    scratch=heap_caps_malloc(sizeof(*scratch),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    scratch=heap_caps_malloc(2*sizeof(*scratch),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     if (!buffer || !scratch) { free(buffer); free(scratch); nvs_close(handle); handle=0; return ESP_ERR_NO_MEM; }
+    // The immutable active copy and staging copy are protected by lock, never used by ISRs.
+    current = scratch + 1;
     lock = xSemaphoreCreateMutex();
     if (!lock) {
+        free(buffer);
+        free(scratch);
+        current = scratch = NULL;
+        buffer = NULL;
         nvs_close(handle);
         handle = 0;
         return set_status(CONFIG_IO_FAILED,ESP_ERR_NO_MEM);
@@ -319,7 +325,7 @@ esp_err_t probe_get(probe_config_t *out)
     if (!lock || !handle) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(lock,portMAX_DELAY);
     esp_err_t err = loaded && status == CONFIG_READY ? ESP_OK : ESP_ERR_INVALID_STATE;
-    if (err == ESP_OK) *out = current;
+    if (err == ESP_OK) *out = *current;
     xSemaphoreGive(lock);
     return err;
 }
@@ -363,7 +369,7 @@ esp_err_t probe_export(char *out, size_t size)
     xSemaphoreTake(lock,portMAX_DELAY);
     esp_err_t err=ESP_ERR_INVALID_STATE;
     if(loaded && status==CONFIG_READY && !pending){
-        *scratch=current;
+        *scratch=*current;
         scratch->net.key[0]=scratch->net.key2[0]=scratch->net.apkey[0]=0;
         err=probe_encode(scratch,out,size);
     }
@@ -380,7 +386,7 @@ bool probe_gate_required(void)
 {
     if(!lock) return true;
     xSemaphoreTake(lock,portMAX_DELAY);
-    bool gate=!loaded || status!=CONFIG_READY || (current.beacon_test.rf_gate && !atomic_load(&confirmed));
+    bool gate=!loaded || status!=CONFIG_READY || (current->beacon_test.rf_gate && !atomic_load(&confirmed));
     xSemaphoreGive(lock);
     return gate;
 }
