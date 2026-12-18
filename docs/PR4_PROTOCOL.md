@@ -34,8 +34,9 @@ RP1 ab01 - ?
 |start / pause / resume / stop|mask 位 1、2、4 对应 Wi-Fi、BLE、802.15.4。duration 秒，rounds 轮，0 不限。缺省使用 job 参数|
 |cancel|ticket 为调度器票号，已过提交点不可取消。控制任务可在底层执行期间处理取消请求，最终状态仍读原请求|
 |survey|active、hidden 布尔，ssid、bssid 可选，BSSID 为连续 12 位十六进制。默认由 limits.survey 决定，max 最大 128|
-|table|type 1 为 AP，3 为 BLE，offset 从 0 开始，next 为零表示结束|
-|live|after 是实时环形缓存位置，types 是事件位图，channel 为可选筛选。必须随 after 回传相同环的 streamGen。默认 16 条，返回至多 32 条、missing 和 drops|
+|table|type 1 为 AP（含 `ssid`/`bssid`/`country`/`primary`/`center0`/`width`/`gen`/`sec`/`hidden`/`bssLoad`/`stations`），3 为 BLE（含 `address`/`name`），offset 从 0 开始，next 为零表示结束|
+|live|after 是实时环形缓存位置，types 是事件位图，channel 为可选筛选。必须随 after 回传相同环的 streamGen。默认 16 条，返回至多 32 条、missing 和 drops；出厂默认 `limits.live = 256`|
+|channels|只读快照接口，返回最近一次完整统计窗口的 `window`、`ts`、`events`（含 `frames`/`listen`/`airtime`/`uniqueBssid`/`bssLoad`/`quality`）以及 42 个 Wi-Fi 信道的调度状态 `plan`（0 未启用 / 1 已排除 / 2 监管限制 / 3 DFS 关闭 / 4 待采样 / 5 已调谐 / 6 失败）|
 |time|utc 为 Unix 秒字符串。设备时间有效性以 trusted 为准|
 |report|立即按当前目标发送状态或历史，网络不可用时报错|
 |history|见下节|
@@ -49,7 +50,7 @@ RP1 ab01 - ?
 
 ## 历史游标
 
-过滤参数 from、to、boot、since、until 为十进制字符串。ID 闭区间，时间为微秒左闭右开。utc、reverse、cache 为布尔值。types 位图，protocol 数值 1–4，band 为 24 或 5，channel、session、revision 为数字。零表示不限。format 0–3 依次为 Binary、CBOR、JSONL、CSV。data 为一条完整 PR3 记录的 Base64。保持原始 HR3 CRC。
+过滤参数 from、to、boot、since、until 为十进制字符串。ID 闭区间，时间为微秒左闭右开。utc、reverse、cache 为布尔值。types 位图，protocol 数值 1–4，band 为 24 或 5，channel、session、revision 为数字。零表示不限。format 0–3 依次为 Binary、CBOR、JSONL、CSV。data 为一条完整 PR3 记录的 Base64。保持原始 HR3 CRC。其中 JSONL（`format=2`）在保留 `hr3` 载荷的同时，对 AP/Wi-Fi、BLE、信道与窗口统计直接展开可读摘要字段（`ssid`/`bssid`/`country`/`width`/`primary`/`center0`/`gen`/`sec`/`bssLoad`/`stations`/`address`/`name`/`uniqueBssid`/`airtime`/`bssids`/`ssids`）。后续版本计划新增固件端 `history.summary` 汇总接口用于跨天海量历史的端侧直接聚合。
 
 首次查询省略游标。后续原样带回 generation、epoch、limit、after 四个字符串和数字 hash，保留原过滤条件。新一轮 Flash 正向增量从 generation、after 启动。RAM 还要带 epoch，其 token 不能归档。code 0 为记录，1 为缺口，2 为结束，3 为过期需重新协商，4 为错误不得推进，5 为预算耗尽可继续。done 表示快照完成。部分索引仅可指定相同且非零的 from、to 抢救。断线时丢弃不完整消息。下游未解决缺口、过滤遗漏、索引不完整、只收到 HTTP 2xx、PUBACK 或 UDP 发送成功均不能自行推进归档。
 
