@@ -4,7 +4,22 @@
 
 ## 1. 编译、分区、发布包与主机测试
 
-四个 `0.5.0-rc3` 构建均通过 `tests/check_layout.py`，正式包通过 `tools/package_release.py` 校验（无测试开关、含 CSI 与回滚、内置 `index.html` 与镜像字节一致）：
+### 1.1 最新增量提交 `cbfb3ab`（同信道多 Profile 轮发与审查修复）
+
+在 `96951c9` 完整实机验收之后，`cbfb3ab` 补充了同信道多 Profile 轮发及第二轮代码审查修复，已完成正式版构建、分区检查、发布包校验与主机回归：
+
+| 构建（`cbfb3ab`） | 字节 | OTA 剩余 | SHA-256 |
+|---|---:|---:|---|
+| 正式版（`build-p5release`，含 CSI） | 2,039,888 | 2,154,416 | `0e43e188b736b46f9050270b7906fffc20af6d3deca2aec395cf2393b8fb5bea` |
+| 正式发布包（`rf-probe-c5-0.5.0-rc3.zip`） | 1,215,819 | — | `f793edc59488e79698df34d066fb5349fbf2fb9b91084285318be6b5b35e4c6e` |
+
+- `tests/pr5_host.c` 新增多 Profile 同信道轮发、跨信道拒绝、`beacon.status` 未加载自动探测与 `BEACON_AUTO` 永久配置错误不误判重试用例，主机 ASan 回归 PASS。
+- `tools/probe_settings.py` 补充 `targets`/`jobs` 写入前范围校验与顺序无关回读比对。
+- 说明：下表及第 2–4 节的 30 分钟长测、2.4 GHz 独立空口与 OTA 强制回滚实机证据对应 `96951c9` 基线构建，未在 `cbfb3ab` 上重复完整 30 分钟长测或重跑多 Profile 实机空口测试。
+
+### 1.2 `96951c9` 完整实机验收基线构建
+
+四个 `0.5.0-rc3`（`96951c9`）构建均通过 `tests/check_layout.py`，正式包通过 `tools/package_release.py` 校验（无测试开关、含 CSI 与回滚、内置 `index.html` 与镜像字节一致）：
 
 | 构建 | 字节 | OTA 剩余 | SHA-256 |
 |---|---:|---:|---|
@@ -67,6 +82,7 @@
 
 | 项目 | 状态 | 说明 |
 |---|---|---|
+| `cbfb3ab` 同信道多 Profile 轮发实机空口与复测 | **NOT RUN** | 已在主机 ASan（`tests/pr5_host.c`）通过轮发、BSSID 派生、跨信道拒绝与自动启动回归；实机 2.4 GHz 空口、30 分钟长测与 OTA 回滚证据对应 `96951c9` 单槽基线 |
 | 独立 5 GHz 空口接收 | **BLOCKED** | 缺少 5 GHz 监听接收设备（COM3 为 ESP32-S3 仅支持 2.4 GHz）；ESP32-C5 驱动已实测接受 ch 36/40/44/48 |
 | 独立 802.15.4 MAC 源、可控活动触发、物理断电 | **BLOCKED** | 无独立信号源或程控电源；软件重启不替代物理掉电 |
 | 外部路由 STA、外部客户端接入 SoftAP、真实 HTTPS/MQTTS 外部归档 | **BLOCKED** | 未切换用户主机 WLAN，无外部隔离接收端 |

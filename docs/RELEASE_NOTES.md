@@ -36,7 +36,7 @@ python tools/package_release.py build-p5release
 | index.html | 104342 | `c5b473eda55edad58dde0bc5c20b31bbe12e1759ae2680c9c7a0d1941cd8c159` |
 | rf-probe-c5-0.5.0-rc3.zip | 1215819 | `f793edc59488e79698df34d066fb5349fbf2fb9b91084285318be6b5b35e4c6e` |
 
-其他 `0.5.0-rc3` 构建镜像：
+其他 `0.5.0-rc3` 构建镜像（对应 `96951c9` 实机验收基线）：
 
 | 构建 | 字节 | OTA 剩余字节 | SHA-256 |
 |---|---:|---:|---|
@@ -52,7 +52,7 @@ python tools/package_release.py build-p5release
 python -m esptool --chip esp32c5 -p COM6 write_flash "@flash_args"
 ```
 
-`flash_args` 使用 DIO、80 MHz、16 MB。`bootloader` 在 `0x2000`，分区表在 `0x8000`，OTA 初始选择信息在 `0x1d000`，`ota_0` 在 `0x20000`，`ota_1` 在 `0x420000`（每槽 4,194,304 字节，当前正式应用剩余 2,156,912 字节）。NVS 在 `0x9000`（80 KiB），`history` 在 `0x820000`（8,064 KiB）。禁止在已部署设备上重置 OTA 选择信息或盲刷整套首装镜像。
+`flash_args` 使用 DIO、80 MHz、16 MB。`bootloader` 在 `0x2000`，分区表在 `0x8000`，OTA 初始选择信息在 `0x1d000`，`ota_0` 在 `0x20000`，`ota_1` 在 `0x420000`（每槽 4,194,304 字节，当前正式应用剩余 2,154,416 字节）。NVS 在 `0x9000`（80 KiB），`history` 在 `0x820000`（8,064 KiB）。禁止在已部署设备上重置 OTA 选择信息或盲刷整套首装镜像。
 
 ## OTA、回滚与主动降级限制
 
