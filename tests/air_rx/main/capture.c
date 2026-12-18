@@ -15,14 +15,19 @@ typedef struct {
 } sample_t;
 static uint8_t addr[6];
 static QueueHandle_t samples;
+static volatile unsigned mgmt_seen, bssid_seen, drop_state, drop_len;
 
 static void receive(void *ptr, wifi_promiscuous_pkt_type_t type)
 {
     const wifi_promiscuous_pkt_t *pkt = ptr;
     const uint8_t *b = pkt->payload;
     unsigned n = pkt->rx_ctrl.sig_len;
-    if (type != WIFI_PKT_MGMT || pkt->rx_ctrl.rx_state || n < 40 || n > sizeof(((sample_t *)0)->bytes)
-        || b[0] != 0x80 || memcmp(b+10,addr,6) || memcmp(b+16,addr,6)) return;
+    if (type != WIFI_PKT_MGMT) return;
+    mgmt_seen++;
+    if (pkt->rx_ctrl.rx_state) { drop_state++; return; }
+    if (n < 40 || n > sizeof(((sample_t *)0)->bytes)) { drop_len++; return; }
+    if (b[0] != 0x80 || memcmp(b+10,addr,6) || memcmp(b+16,addr,6)) return;
+    bssid_seen++;
     sample_t s = {.len=n,.rssi=pkt->rx_ctrl.rssi,.channel=pkt->rx_ctrl.channel,
                   .stamp=pkt->rx_ctrl.timestamp};
     memcpy(s.bytes,b,n);
@@ -46,15 +51,17 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_NULL));
     ESP_ERROR_CHECK(esp_wifi_start());
     ESP_ERROR_CHECK(esp_wifi_set_country_code("US",false));
-    ESP_ERROR_CHECK(esp_wifi_set_channel(6,WIFI_SECOND_CHAN_NONE));
     wifi_promiscuous_filter_t filter={.filter_mask=WIFI_PROMIS_FILTER_MASK_MGMT};
     ESP_ERROR_CHECK(esp_wifi_set_promiscuous_filter(&filter));
     ESP_ERROR_CHECK(esp_wifi_set_promiscuous_rx_cb(receive));
     ESP_ERROR_CHECK(esp_wifi_set_promiscuous(true));
+    ESP_ERROR_CHECK(esp_wifi_set_channel(6,WIFI_SECOND_CHAN_NONE));
     for (;;) {
         sample_t s;
         if (!xQueueReceive(samples,&s,pdMS_TO_TICKS(1000))) {
-            puts("LAB READY 6");
+            uint8_t ch = 0; wifi_second_chan_t sec = 0;
+            esp_wifi_get_channel(&ch, &sec);
+            printf("LAB READY %u mgmt=%u bssid=%u state=%u len=%u\n", ch, mgmt_seen, bssid_seen, drop_state, drop_len);
         } else {
             printf("LAB RX %lu %d %d ",(unsigned long)s.stamp,s.channel,s.rssi);
             for (unsigned i=0;i<s.len;i++) printf("%02x",s.bytes[i]);

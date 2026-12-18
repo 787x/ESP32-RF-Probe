@@ -291,7 +291,8 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
     const char *text = NULL;
     if (IS("defaults")) {
         probe_defaults_into(c);
-        c->beacon_test = effective->beacon_test;
+        // Preserve persisted RF Gate preference; never keep Beacon enabled or auto_start on defaults.
+        c->beacon_test.rf_gate = effective->beacon_test.rf_gate;
     } else if (IS("import") || IS("validateImport")) {
         if (!opt_str(p, "text", "", &text) || !*text)
             return ESP_ERR_INVALID_ARG;
@@ -448,8 +449,12 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
 #endif
         NUM(o, "mdns", 0);
         NUM(o, "beacon", 1);
-        NUM(o,"maxProfiles",32);
-        NUM(o,"beaconAirVerified",0);
+        NUM(o, "maxProfiles", 32);
+        NUM(o, "beaconMaxConcurrent", 1);
+        NUM(o, "beaconTx5Candidate", 1);
+        NUM(o, "beaconAirVerified", 0);
+        NUM(o, "beacon24AirVerified", 0);
+        NUM(o, "beacon5AirVerified", 0);
         NUM(o, "maxTargets", 4);
         NUM(o, "maxJobs", 8);
         probe_cap_t caps[FEATURE_RAW_FRAMES+1];

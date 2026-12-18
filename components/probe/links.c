@@ -102,6 +102,7 @@ static bool server_https;
 bool web_is_running(void) { return server != NULL; }
 bool web_is_https(void) { return server != NULL && server_https; }
 static char *http_in, *http_out, *serial_in, *serial_out;
+static notice_t *serial_notice;
 char access_key[33];
 atomic_bool management_ready;
 bool credential_ready, degraded_config;
@@ -144,35 +145,53 @@ static esp_err_t credential(void) {
     return e ? e : strlen(access_key) == 32 ? ESP_OK : ESP_ERR_INVALID_SIZE;
 }
 
-// Parse top-level command for admission and worker selection.
+// Scan top-level "cmd" string without heap allocation or deep stack recursion.
 static bool extract_json_cmd(const char *body, char *out, size_t out_sz) {
     out[0] = 0;
-    // Bound nesting before entering cJSON on small transport stacks.
     int depth = 0;
-    bool quoted = false;
+    bool quoted = false, found = false;
     for (const char *s = body; *s; s++) {
         if (*s == '\\' && s[1]) {
             s++;
             continue;
         }
-        if (*s == '"')
+        if (*s == '"') {
+            if (!quoted && depth == 1 && !found && !strncmp(s, "\"cmd\"", 5)) {
+                const char *p = s + 5;
+                while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+                    p++;
+                if (*p == ':') {
+                    p++;
+                    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+                        p++;
+                    if (*p == '"') {
+                        p++;
+                        size_t n = 0;
+                        while (*p && *p != '"' && *p != '\\' && n + 1 < out_sz)
+                            out[n++] = *p++;
+                        if (*p == '"' && n > 0) {
+                            out[n] = 0;
+                            found = true;
+                        } else {
+                            out[0] = 0;
+                        }
+                    }
+                }
+            }
             quoted = !quoted;
-        if (!quoted && (*s == '{' || *s == '[') && ++depth > 4)
-            return false;
-        if (!quoted && (*s == '}' || *s == ']') && --depth < 0)
-            return false;
+            continue;
+        }
+        if (quoted)
+            continue;
+        if (*s == '{' || *s == '[') {
+            if (++depth > 4)
+                return false;
+        } else if (*s == '}' || *s == ']') {
+            if (--depth < 0)
+                return false;
+        }
     }
-    cJSON *p = cJSON_ParseWithOpts(body, NULL, true);
-    if (!cJSON_IsObject(p)) {
-        cJSON_Delete(p);
-        return false;
-    }
-    const char *c = cJSON_GetStringValue(ITEM(p, "cmd"));
-    bool ok = c && *c && strlen(c) < out_sz;
-    if (ok)
-        strcpy(out, c);
-    cJSON_Delete(p);
-    return ok;
+    return !quoted && depth == 0 && found;
 }
 
 static bool is_control_exempt_cmd(const char *cmd) {
@@ -448,13 +467,13 @@ static void executor(void *arg) {
 static void serial_task(void *arg) {
     unsigned n = 0;
     char buf[256];
-    notice_t notice;
     for (;;) {
-        if (xQueueReceive(reports, &notice, 0)) {
-            unsigned size = strlen(notice.data);
+        if (xQueueReceive(reports, serial_notice, 0)) {
+            unsigned size = strlen(serial_notice->data);
             int out_len =
                 snprintf(serial_out, OUTPUT, "!%08x:%08x:%s\n", size,
-                         (unsigned)esp_rom_crc32_le(0, (uint8_t *)notice.data, size), notice.data);
+                         (unsigned)esp_rom_crc32_le(0, (uint8_t *)serial_notice->data, size),
+                         serial_notice->data);
             if (out_len > 0 &&
                 usb_serial_jtag_write_bytes(serial_out, out_len, pdMS_TO_TICKS(50)) == out_len)
                 usb_bytes_tx += (unsigned)out_len;
@@ -683,6 +702,8 @@ static void cleanup_management(void) {
     serial_in = NULL;
     free(serial_out);
     serial_out = NULL;
+    free(serial_notice);
+    serial_notice = NULL;
 }
 
 static void *json_alloc(size_t bytes) { return EXT(bytes); }
@@ -702,8 +723,9 @@ esp_err_t management_start(void) {
     http_out = EXT(OUTPUT);
     serial_in = EXT(INPUT + 22);
     serial_out = EXT(OUTPUT + 22);
+    serial_notice = EXT(sizeof(*serial_notice));
     if (!slots || !reports || !io_queue || !mutex || !startup || !effective || !http_in ||
-        !http_out || !serial_in || !serial_out) {
+        !http_out || !serial_in || !serial_out || !serial_notice) {
         cleanup_management();
         return ESP_ERR_NO_MEM;
     }

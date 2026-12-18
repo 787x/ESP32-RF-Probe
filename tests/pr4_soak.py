@@ -29,43 +29,52 @@ async def run(args):
     min_internal = int(st.get("internal", 0))
     min_largest = int(st.get("internalLargest", 999999))
     min_rpc_stack = int(st.get("rpcStack", 999999))
-    while time.monotonic() < end:
-        await asyncio.sleep(5)
-        async with Client(args.port) as c:
-            info = await c.call("status")
-            if int(info["uptime"]) < int(st["uptime"]) or info["phase"] == 0:
+    try:
+        while time.monotonic() < end:
+            await asyncio.sleep(5)
+            async with Client(args.port) as c:
+                info = await c.call("status")
+                if int(info["uptime"]) < int(st["uptime"]) or info["phase"] == 0:
+                    print(json.dumps(info), flush=True)
+                    raise RuntimeError("unexpected restart or stop")
+                if int(info.get("writeErrors", 0)) > 0:
+                    raise RuntimeError(f"flash writeErrors={info['writeErrors']}")
+                min_internal = min(min_internal, int(info.get("internal", 0)))
+                if "internalLargest" in info:
+                    min_largest = min(min_largest, int(info["internalLargest"]))
+                if "rpcStack" in info:
+                    min_rpc_stack = min(min_rpc_stack, int(info["rpcStack"]))
+                st = info
+                live = await c.call("live", types=480, **({"after": after, "streamGen": live["streamGen"]} if after else {}))
+                if live.get("error"):
+                    raise RuntimeError(("live error", live))
+                after = live.get("after")
+                info["channels"] = sorted({v["ch"] for v in live.get("events", []) if v.get("ch")})
+                info["live"] = [live.get(k) for k in ("error", "missing", "drops", "after")]
+                record = await c.call("history", format=0, **cursor)
+                if record.get("error"):
+                    raise RuntimeError(("history error", record))
+                code = record.get("code")
+                info["read"] = [code, record.get("after"), len(base64.b64decode(record.get("data", "")))]
+                if code in (0, 1, 5):
+                    cursor = {k: record[k] for k in ("generation", "limit", "epoch", "hash", "after")}
+                elif code == 2:
+                    cursor = {k: record[k] for k in ("generation", "after")}
+                if seq % 40 == 15:
+                    result = await c.call("patch", rev=info["rev"], text=f"reporting.period_s={61 + seq // 40 % 2}")
+                    if result.get("error"):
+                        raise RuntimeError(("patch error", result))
+                    info["patch"] = result
                 print(json.dumps(info), flush=True)
-                raise RuntimeError("unexpected restart or stop")
-            if int(info.get("writeErrors", 0)) > 0:
-                raise RuntimeError(f"flash writeErrors={info['writeErrors']}")
-            min_internal = min(min_internal, int(info.get("internal", 0)))
-            if "internalLargest" in info:
-                min_largest = min(min_largest, int(info["internalLargest"]))
-            if "rpcStack" in info:
-                min_rpc_stack = min(min_rpc_stack, int(info["rpcStack"]))
-            st = info
-            live = await c.call("live", types=480, **({"after": after,"streamGen":live["streamGen"]} if after else {}))
-            if live.get("error"):
-                raise RuntimeError(("live error", live))
-            after = live.get("after")
-            info["channels"] = sorted({v["ch"] for v in live.get("events",[]) if v.get("ch")})
-            info["live"] = [live.get(k) for k in ("error", "missing", "drops", "after")]
-            record = await c.call("history", format=0, **cursor)
-            if record.get("error"):
-                raise RuntimeError(("history error", record))
-            code = record.get("code")
-            info["read"] = [code, record.get("after"), len(base64.b64decode(record.get("data", "")))]
-            if code in (0, 1, 5):
-                cursor = {k: record[k] for k in ("generation", "limit", "epoch", "hash", "after")}
-            elif code == 2:
-                cursor = {k: record[k] for k in ("generation", "after")}
-            if seq % 40 == 15:
-                result = await c.call("patch", rev=info["rev"], text=f"reporting.period_s={61 + seq // 40 % 2}")
-                if result.get("error"):
-                    raise RuntimeError(("patch error", result))
-                info["patch"] = result
-            print(json.dumps(info), flush=True)
-            seq += 1
+                seq += 1
+    except BaseException:
+        try:
+            async with Client(args.port) as c:
+                await c.call("stop")
+                await c.call("flush")
+        except Exception:
+            pass
+        raise
     async with Client(args.port) as c:
         for cmd in ("stop", "flush", "status"):
             res = await c.call(cmd)

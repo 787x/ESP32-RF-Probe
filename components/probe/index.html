@@ -741,7 +741,8 @@
       noticeTimer = setTimeout(() => ($("notice").textContent = ""), 6500);
     }
     function offline() {
-      if($("labStatus")) $("labStatus").textContent="连接中断，状态未知";
+      if ($("labStatus")) $("labStatus").textContent = "连接中断，状态未知";
+      labState = null;
       $("conn").textContent = "已断开 · 等待恢复";
       $("conn").className = "pill off";
     }
@@ -1816,25 +1817,75 @@
       "reporting.push",
       "target.url",
     ];
-    let lab = [], labRev, labState, selected = 0;
+    let lab = [], labRev, labState, selected = 0, labDirty = false, labLoadError = "";
+    function labCurrentForm() {
+      if (!$("lab-name")) return null;
+      let val = x => $("lab-" + x).value, checked = x => $("lab-" + x).checked;
+      return {
+        id: selected, name: val("name"), ssid: val("ssid"), note: val("note"),
+        country: val("cc").toUpperCase() + val("env"),
+        enabled: checked("enabled"), hidden: checked("hidden"), rsn: checked("rsn"),
+        channel: +val("channel"), seconds: +val("seconds")
+      };
+    }
+    function labIsDirty() {
+      let cur = labCurrentForm();
+      if (!cur) return false;
+      let saved = lab.find(q => q.id === selected) || {
+        id: selected, name: "Lab-" + selected, ssid: "RF-Lab", country: "CN ",
+        channel: 1, seconds: 10, note: "", enabled: false, hidden: false, rsn: false
+      };
+      let keys = Object.keys(cur).sort();
+      return JSON.stringify(cur, keys) !== JSON.stringify(saved, keys);
+    }
     async function readLab() {
-      let r = await rpc("beacon.list");
-      lab = r.profiles;
-      labRev = r.rev;
+      labLoadError = "";
       labState = await rpc("beacon.status");
+      try {
+        let r = await rpc("beacon.list");
+        lab = r.profiles;
+        labRev = r.rev;
+      } catch (e) {
+        lab = [];
+        labRev = labState.rev;
+        labLoadError = e.message || String(e);
+      }
+      labDirty = false;
     }
     function labSummary() {
+      if (!link) return "连接中断，状态未知";
       let s = labState;
       if (!s) return "状态未知，请重新读取";
-      let reason = ({idle:"待命", waiting_ota:"等待固件确认",waiting_gate:"等待本次开机确认", running:"测试中",
-        timeout:"到时结束", cancelled:"已停止", start_failed:"启动失败", auto_failed:"自动启动失败",
-        driver_failed:"驱动失败",release_failed:"释放失败，请重试停止"})[s.reason] || s.reason;
-      return '<div class="grid">'+card(reason, "实例 "+s.instance, "配置版本 "+s.runRev+" · 错误码 "+s.result)+
-        card("设备配置 / 驱动区域",s.region+" / "+(state.driverCountry||"未读取"), "RF Gate "+(s.required?"待确认":s.gate?"已确认":"关闭"))+
-        card("驱动接受 / 剩余秒数",s.accepted+" / "+Math.ceil(s.remainingMs/1000),"驱动计数 · 已用 "+s.elapsedMs+" ms")+"</div>"+
-        (s.managementConflict ? '<p class="warn">管理无线服务占用射频，仍可离线预览。</p>' : "")+
-        (s.admissionError ? '<p class="warn">上次启动未通过 · '+esc(s.admissionError)+'，请检查配置、区域、任务和资源。</p>' : "")+
-        (s.instance ? "<p>上次实例 · 槽 "+esc(s.index)+" · 信道 "+esc(s.runChannel)+" · 帧内 "+esc(s.runCountry)+"</p>" : "");
+      let reason = ({
+        idle: "待命", waiting_ota: "等待固件确认", waiting_gate: "等待本次开机确认",
+        waiting_ready: "等待系统就绪", retry_wait: "等待自动重试", starting: "启动中",
+        running: "测试中", timeout: "到时结束", cancelled: "已停止",
+        start_failed: "启动失败", auto_failed: "自动启动失败",
+        driver_failed: "驱动失败", release_failed: "释放失败，请重试停止"
+      })[s.reason] || s.reason;
+      let storeMap = {
+        ok: "正常", empty: "未保存（沿用旧槽）", read_error: "读取失败",
+        crc_error: "CRC 损坏", version_error: "版本/长度异常",
+        content_error: "内容非法", ambiguous: "提交结果不确定", unloaded: "未加载"
+      };
+      let storeLabel = storeMap[s.storeState] || s.storeState || "未知";
+      let verText = (s.offlineVerified ? "离线已验" : "离线未验") +
+        " · 2.4G 空口" + (s.tx24Verified ? "已验" : "未验") +
+        " · 5G 候选" + (s.tx5Verified ? "已验" : "未空口验");
+      let drvText = s.lastDriverChannel
+        ? ("上次信道 " + s.lastDriverChannel + (s.lastDriverAccepted ? " 已接受" : " 拒绝(" + s.lastDriverError + ")"))
+        : "本次启动尚无驱动记录";
+      return '<div class="grid">' +
+        card(reason, "实例 " + s.instance, "配置版本 " + s.runRev + " · 错误码 " + s.result + (s.releaseError ? " · 释放错 " + s.releaseError : "")) +
+        card("设备配置 / 驱动区域", s.region + " / " + (state.driverCountry || "未读取"), "RF Gate " + (s.required ? "待确认" : s.gate ? "已确认" : "关闭") + " · 存储 " + storeLabel) +
+        card("驱动接受 / 剩余秒数", s.accepted + " / " + Math.ceil(s.remainingMs / 1000), "驱动计数 · 已用 " + s.elapsedMs + " ms · 单项运行(1/" + (caps.maxProfiles || 32) + ")") +
+        card("候选 / 区域允许信道", (s.candidateChannels || "—") + " / " + (s.regionAllowedChannels || "无"), verText + " · " + drvText) + "</div>" +
+        (s.storeState && !["ok", "empty", "unloaded"].includes(s.storeState)
+          ? '<p class="warn">Beacon 列表存储异常（' + esc(storeLabel) + '，错误 ' + esc(s.storeError) + '）。可通过下方保存或导入覆盖恢复，不影响其他配置或历史。</p>' : "") +
+        (labLoadError ? '<p class="warn">列表读取失败：' + esc(labLoadError) + '</p>' : "") +
+        (s.managementConflict ? '<p class="warn">管理无线服务占用射频，仍可离线预览。</p>' : "") +
+        (s.admissionError ? '<p class="warn">上次启动未通过 · ' + esc(s.admissionError) + '，请检查配置、区域、任务和资源。</p>' : "") +
+        (s.instance ? "<p>上次实例 · 槽 " + esc(s.index) + " · 信道 " + esc(s.runChannel) + " · 帧内 " + esc(s.runCountry) + "</p>" : "");
     }
     function labPage() {
       if (!caps.beacon) return section("Beacon","固件未提供此服务");
@@ -1861,8 +1912,22 @@
         btn("lab:start","启动已保存项")+'<pre style="white-space:pre-wrap;overflow-wrap:anywhere" id="labHex"></pre>')+
         section("列表备份",'<input type="file" id="labFile" accept=".json">'+btn("lab:import","导入并替换列表")+btn("lab:export","导出已保存列表"));
     }
-    document.addEventListener("change",e=>{
-      if(e.target.id==="labSelect"){selected=+e.target.value;render();}
+    document.addEventListener("change", e => {
+      if (e.target.id === "labSelect") {
+        let next = +e.target.value;
+        if (labIsDirty() && !confirm("当前槽位有未保存的修改，切换将放弃草稿，是否继续？")) {
+          e.target.value = String(selected);
+          return;
+        }
+        selected = next;
+        labDirty = false;
+        render();
+      } else if (e.target.id && e.target.id.startsWith("lab-")) {
+        labDirty = labIsDirty();
+      }
+    });
+    document.addEventListener("input", e => {
+      if (e.target.id && e.target.id.startsWith("lab-")) labDirty = labIsDirty();
     });
     async function labAction(k){
       let val=x=>$("lab-"+x).value, checked=x=>$("lab-"+x).checked;
@@ -1898,9 +1963,10 @@
         } else if(k==="delete"){
           if(!confirm("删除当前项？"))return;
         } else profiles.push(profile);
-        let r=await rpc("beacon.replace",{profiles,rev:labRev});
-        if(rev===labRev)rev=r.rev;
-        selected=profile.id;
+        let r = await rpc("beacon.replace", { profiles, rev: labRev });
+        if (rev === labRev) rev = r.rev;
+        selected = profile.id;
+        labDirty = false;
       }
       await readLab();await refresh();render();
     }
@@ -2097,7 +2163,11 @@
                 [
                   caps.https ? "支持" : "未编译",
                   caps.mdns ? "支持" : "未支持",
-                  caps.beacon ? "已编入 · 空口未验证" : "未编入",
+                  caps.beacon
+                    ? ("已编入 · 单项运行(最多" + (caps.maxProfiles || 32) + "项) · 2.4G空口" +
+                       (caps.beacon24AirVerified ? "已验" : "未验") + " · 5G候选" +
+                       (caps.beacon5AirVerified ? "已验" : "未验"))
+                    : "未编入",
                   caps.maxTargets || 4,
                   caps.maxJobs || 8,
                   state.degradedConfig ? "降级恢复" : "正常",
@@ -2298,12 +2368,11 @@
         await link.open();
         $("hint").textContent = "正在加载设备配置…";
         await loadConfig();
-        if(page===12 && caps.beacon)await readLab();
         caps = await rpc("cap").catch(() => ({}));
         jobList = (await rpc("jobs.list").catch(() => ({ jobs: [] }))).jobs || [];
         targetList = (await rpc("targets.list").catch(() => ({ targets: [] }))).targets || [];
         await refresh();
-        let nextKey = (base["system.name"] || "") + "|" + (state.generation || "");
+        let nextKey = (base["system.name"] || "") + "|" + (state.generation || "") + "|" + (state.firmware || "");
         let sameDevice = Boolean(lastDeviceKey && lastDeviceKey === nextKey);
         lastDeviceKey = nextKey;
         if (!sameDevice) {
@@ -2314,12 +2383,19 @@
           liveGen = 0;
           missing = 0;
           query = download = pending = null;
+          lab = [];
+          labRev = undefined;
+          labState = null;
+          selected = 0;
+          labDirty = false;
+          labLoadError = "";
         } else if (pending) {
           let p = pending;
           rpc(p.cmd, {}, p.id)
             .then(() => toast("已恢复待定请求终态：" + p.cmd))
             .catch(err);
         }
+        if (page === 12 && caps.beacon) await readLab();
         schema = [];
         do {
           let r = await rpc("schema", { offset: schema.length });
@@ -2421,8 +2497,8 @@
         let r = await rpc(importText ? "import" : "patch", data);
         $("review").close();
         await loadConfig();
-        if(page===12 && caps.beacon)await readLab();
         caps = await rpc("cap").catch(() => ({}));
+        if (page === 12 && caps.beacon) await readLab();
         jobList = (await rpc("jobs.list").catch(() => ({ jobs: [] }))).jobs || [];
         targetList = (await rpc("targets.list").catch(() => ({ targets: [] }))).targets || [];
         await refresh();
@@ -2470,7 +2546,9 @@
         return;
       }
       if (a === "go") {
-        if (+k===12 && caps.beacon) await readLab();
+        if (page === 12 && +k !== 12 && labIsDirty() && !confirm("Beacon 配置槽有未保存的修改，离开将放弃草稿，是否继续？"))
+          return;
+        if (+k === 12 && caps.beacon) await readLab();
         page = +k;
         $("side").classList.remove("open");
         render();

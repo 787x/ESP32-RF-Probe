@@ -20,8 +20,17 @@ static monitor_phase_t phase;
 static uint8_t store[4096];
 static size_t stored;
 static int commit_error;
+static bool oom_alloc;
 #define NOW (now / 1000)
-#define EXT(n) calloc(1, n)
+#define EXT(n) (oom_alloc ? NULL : calloc(1, n))
+typedef enum {
+    AUTO_NONE,
+    AUTO_WAITING,
+    AUTO_RETRY_WAIT,
+    AUTO_STARTED,
+    AUTO_PERMANENT_FAIL,
+    AUTO_USER_CANCELLED
+} auto_start_state_t;
 typedef bool atomic_bool;
 typedef int nvs_handle_t, nvs_type_t, wifi_second_chan_t;
 typedef struct {
@@ -172,6 +181,54 @@ int main(void) {
     assert(load() == ESP_ERR_INVALID_CRC);
     store[50] ^= 1;
     assert(!load());
+    assert(store_state == LAB_STORE_OK && store_error == ESP_OK);
+    // Test corrupted magic (version error), truncated size, invalid content, and recovery via beacon.replace!
+    state = PLAN_UNLOADED;
+    store[0] ^= 1;
+    assert(load() == ESP_ERR_INVALID_VERSION && store_state == LAB_STORE_VER_ERR);
+    store[0] ^= 1;
+    size_t saved_stored = stored;
+    stored = 4;
+    assert(load() == ESP_ERR_INVALID_SIZE && store_state == LAB_STORE_VER_ERR);
+    stored = saved_stored;
+    // Corrupt CRC and verify beacon.list fails, while beacon.replace succeeds and recovers!
+    store[50] ^= 1;
+    assert(load() == ESP_ERR_INVALID_CRC && store_state == LAB_STORE_CRC_ERR);
+    {
+        cJSON *req = cJSON_CreateObject(), *res = cJSON_CreateObject();
+        assert(beacon_rpc("beacon.list", req, res) == ESP_ERR_INVALID_CRC);
+        cJSON_Delete(req);
+        cJSON_Delete(res);
+    }
+    // Recover corrupted lab1 by replacing with empty list, verify initialized=1 and old v9 profiles do not resurrect on reload!
+    commit_error = 0;
+    {
+        cJSON *req = cJSON_CreateObject(), *res = cJSON_CreateObject();
+        cJSON_AddNumberToObject(req, "rev", revision);
+        cJSON_AddArrayToObject(req, "profiles");
+        assert(beacon_rpc("beacon.replace", req, res) == ESP_OK);
+        assert(store_state == LAB_STORE_OK && bank->initialized == 1 && !*bank->slot[0].name);
+        // Simulate reboot (PLAN_UNLOADED) and confirm empty list persists without resurrecting v9!
+        state = PLAN_UNLOADED;
+        memset(bank, 0, sizeof(*bank));
+        assert(load() == ESP_OK && store_state == LAB_STORE_OK && !*bank->slot[0].name);
+        cJSON_Delete(req);
+        cJSON_Delete(res);
+    }
+    // Allocation failure during beacon.replace must fail cleanly without corrupting stored profiles
+    {
+        cJSON *req = cJSON_CreateObject(), *res = cJSON_CreateObject();
+        cJSON_AddNumberToObject(req, "rev", revision);
+        cJSON_AddArrayToObject(req, "profiles");
+        oom_alloc = true;
+        assert(beacon_rpc("beacon.replace", req, res) == ESP_ERR_NO_MEM);
+        oom_alloc = false;
+        cJSON_Delete(req);
+        cJSON_Delete(res);
+    }
+    // Restore next.slot[1] via save_plan for remaining lifecycle tests
+    commit_error = 0;
+    assert(!save_plan(LAB_KEY, LAB_MAGIC, bank, sizeof *bank, 0, &next, sizeof next, &state, &crc));
     assert(start(0));
     bool *conflicts[] = {&low, &active, &online, &connected, &advertising, &gate, &ota, &io};
     for (int i = 0; i < 8; i++) {
@@ -184,12 +241,24 @@ int main(void) {
     strcpy(config.region.country, "US");
     config.system.mode = BEACON_AUTO;
     config.beacon_test.auto_start = 1;
+    auto_init = false;
     gate = true;
     beacon_tick();
-    assert(!calls && auto_pending);
+    assert(!calls && auto_state == AUTO_WAITING);
+    // Rejected manual beacon.start must NOT clear waiting auto_state!
+    {
+        cJSON *req = cJSON_CreateObject(), *res = cJSON_CreateObject();
+        cJSON_AddNumberToObject(req, "rev", revision);
+        cJSON_AddNumberToObject(req, "index", 1);
+        assert(beacon_rpc("beacon.start", req, res) == ESP_ERR_INVALID_STATE);
+        assert(auto_state == AUTO_WAITING);
+        cJSON_Delete(req);
+        cJSON_Delete(res);
+    }
     probe_gate_confirm();
     beacon_tick();
-    assert(calls == 1 && leased && phase == MON_LAB_START && run.rev == 2 && channel == 6);
+    assert(calls == 1 && leased && phase == MON_LAB_START && run.rev == revision && channel == 6 &&
+           auto_state == AUTO_STARTED);
     assert(start(1) && run.instance == 1);
     now += 1000;
     beacon_tick();
@@ -204,10 +273,31 @@ int main(void) {
     fail_tx = 0;
     assert(!start(1));
     fail_stop = 1;
-    assert(finish("cancelled", 0) && leased);
+    assert(finish("cancelled", 0) && leased && run.release_error == ESP_FAIL);
     fail_stop = 0;
-    assert(!finish("cancelled", 0) && !leased && phase == MON_LAB_STOP);
+    assert(!finish("cancelled", 0) && !leased && phase == MON_LAB_STOP && run.release_error == ESP_FAIL);
     assert(!finish("cancelled", 0));
+    // Verify release retry preserves original TX failure error!
+    assert(!start(1));
+    fail_tx = ESP_FAIL;
+    fail_stop = 1;
+    beacon_tick();
+    assert(leased && run.initial_error == ESP_FAIL && run.release_error == ESP_FAIL && !strcmp(run.reason, "release_failed"));
+    fail_tx = 0;
+    fail_stop = 0;
+    assert(finish("cancelled", 0) == ESP_FAIL && !leased && run.error == ESP_FAIL && run.release_error == ESP_FAIL);
+    // Verify bounded auto-start retry on transient failure (io busy)
+    auto_init = false;
+    auto_state = AUTO_NONE;
+    io = true;
+    for (int k = 0; k < LAB_AUTO_MAX_RETRIES; k++) {
+        beacon_tick();
+        assert(auto_state == AUTO_RETRY_WAIT);
+        now += (LAB_AUTO_RETRY_MS + 10) * 1000LL;
+    }
+    beacon_tick();
+    assert(auto_state == AUTO_PERMANENT_FAIL);
+    io = false;
     bank->slot[1].channel=36;
     assert(start(1)==ESP_ERR_NOT_SUPPORTED && !leased && !started);
     driver_mask=1u<<channel_bit(40);

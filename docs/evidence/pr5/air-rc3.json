@@ -1,0 +1,227 @@
+{
+  "device_region": "US",
+  "bssid": "10:bd:a3:f0:0a:38",
+  "receiver_port": "COM3",
+  "receiver_channel": 6,
+  "receiver_bands": [
+    "24"
+  ],
+  "offline_verify": [
+    {
+      "id": 0,
+      "channel": 6,
+      "country": "USI",
+      "status": "PASS",
+      "parsed": {
+        "ssid": "C5-Lab-24A",
+        "hidden": false,
+        "country": "USI",
+        "channel": 6,
+        "band": 2.4,
+        "rsn": false,
+        "bssid": "02:00:00:00:00:01"
+      }
+    },
+    {
+      "id": 1,
+      "channel": 6,
+      "country": "GBI",
+      "status": "PASS",
+      "parsed": {
+        "ssid": "",
+        "hidden": true,
+        "country": "GBI",
+        "channel": 6,
+        "band": 2.4,
+        "rsn": true,
+        "bssid": "02:00:00:00:00:01"
+      }
+    },
+    {
+      "id": 2,
+      "channel": 36,
+      "country": "DEI",
+      "status": "PASS",
+      "parsed": {
+        "ssid": "C5-Lab-5G-36",
+        "hidden": false,
+        "country": "DEI",
+        "channel": 36,
+        "band": 5,
+        "rsn": false,
+        "bssid": "02:00:00:00:00:01"
+      }
+    },
+    {
+      "id": 3,
+      "channel": 40,
+      "country": "DEI",
+      "status": "PASS",
+      "parsed": {
+        "ssid": "C5-Lab-5G-40",
+        "hidden": false,
+        "country": "DEI",
+        "channel": 40,
+        "band": 5,
+        "rsn": false,
+        "bssid": "02:00:00:00:00:01"
+      }
+    },
+    {
+      "id": 4,
+      "channel": 44,
+      "country": "DEI",
+      "status": "PASS",
+      "parsed": {
+        "ssid": "C5-Lab-5G-44",
+        "hidden": false,
+        "country": "DEI",
+        "channel": 44,
+        "band": 5,
+        "rsn": false,
+        "bssid": "02:00:00:00:00:01"
+      }
+    },
+    {
+      "id": 5,
+      "channel": 48,
+      "country": "DEI",
+      "status": "PASS",
+      "parsed": {
+        "ssid": "C5-Lab-5G-48",
+        "hidden": false,
+        "country": "DEI",
+        "channel": 48,
+        "band": 5,
+        "rsn": false,
+        "bssid": "02:00:00:00:00:01"
+      }
+    }
+  ],
+  "driver_24g": [
+    {
+      "id": 0,
+      "instance": 1,
+      "channel": 6,
+      "country": "USI",
+      "expected_reason": "timeout",
+      "reason": "timeout",
+      "result": 0,
+      "accepted": 40,
+      "elapsedMs": "4009",
+      "status": "PASS"
+    },
+    {
+      "id": 1,
+      "instance": 2,
+      "channel": 6,
+      "country": "GBI",
+      "expected_reason": "cancelled",
+      "reason": "cancelled",
+      "result": 0,
+      "accepted": 24,
+      "elapsedMs": "2413",
+      "status": "PASS"
+    }
+  ],
+  "air_rx_24g": [
+    {
+      "id": 0,
+      "instance": 1,
+      "channel": 6,
+      "country": "USI",
+      "frames": 40,
+      "fcs_in_payload": false,
+      "hw_rx_state_ok": true,
+      "rssi_min": -17,
+      "rssi_max": -14,
+      "pcap": "air-24g-slot0-ch6.pcap",
+      "status": "PASS"
+    },
+    {
+      "id": 1,
+      "instance": 2,
+      "channel": 6,
+      "country": "GBI",
+      "frames": 24,
+      "fcs_in_payload": false,
+      "hw_rx_state_ok": true,
+      "rssi_min": -16,
+      "rssi_max": -14,
+      "pcap": "air-24g-slot1-ch6.pcap",
+      "status": "PASS"
+    }
+  ],
+  "driver_5g": [
+    {
+      "id": 2,
+      "channel": 36,
+      "country": "DEI",
+      "device_region": "US",
+      "start_error": 0,
+      "start_message": "ESP_OK",
+      "instance": 3,
+      "reason": "timeout",
+      "result": 0,
+      "accepted": 30,
+      "lastDriverAccepted": 1,
+      "lastDriverError": 0,
+      "released": true,
+      "status": "DRIVER_ACCEPTED"
+    },
+    {
+      "id": 3,
+      "channel": 40,
+      "country": "DEI",
+      "device_region": "US",
+      "start_error": 0,
+      "start_message": "ESP_OK",
+      "instance": 4,
+      "reason": "timeout",
+      "result": 0,
+      "accepted": 30,
+      "lastDriverAccepted": 1,
+      "lastDriverError": 0,
+      "released": true,
+      "status": "DRIVER_ACCEPTED"
+    },
+    {
+      "id": 4,
+      "channel": 44,
+      "country": "DEI",
+      "device_region": "US",
+      "start_error": 0,
+      "start_message": "ESP_OK",
+      "instance": 5,
+      "reason": "timeout",
+      "result": 0,
+      "accepted": 30,
+      "lastDriverAccepted": 1,
+      "lastDriverError": 0,
+      "released": true,
+      "status": "DRIVER_ACCEPTED"
+    },
+    {
+      "id": 5,
+      "channel": 48,
+      "country": "DEI",
+      "device_region": "US",
+      "start_error": 0,
+      "start_message": "ESP_OK",
+      "instance": 6,
+      "reason": "timeout",
+      "result": 0,
+      "accepted": 30,
+      "lastDriverAccepted": 1,
+      "lastDriverError": 0,
+      "released": true,
+      "status": "DRIVER_ACCEPTED"
+    }
+  ],
+  "air_rx_5g": {
+    "status": "BLOCKED",
+    "reason": "independent receiver supports only 2.4 GHz (ESP32-S3); no 5 GHz independent monitor receiver available"
+  },
+  "firmware": "0.5.0-rc3",
+  "idf": "v5.5.4"
+}

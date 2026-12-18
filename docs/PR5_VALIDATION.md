@@ -1,4 +1,82 @@
-> 当前分支为 0.5.0-rc2 开发快照。下文的镜像、测试证据与限制均对应 rc1。rc2 新增 5 GHz 候选信道 36、40、44、48，尚未完成独立空口验证、最终长测和发布验收。降回 rc1 前请先导出列表并移除 5 GHz 项。
+# 0.5.0-rc3 验证记录（最终候选版本）
+
+当前 PR5 保持 Draft 状态，未合并、未创建正式版本标签或远程 Release。测试日期 2026-12-18，Windows、ESP-IDF v5.5.4、COM6 为 ESP32-C5HR8 v1.2（16 MiB Flash、8 MiB PSRAM、原生 USB Serial/JTAG、MAC `10:bd:a3:f0:0a:38`），COM3 为独立被动接收板 ESP32-S3 v0.2（16 MiB Flash、8 MiB PSRAM、MAC `ec:d6:1b:3f:06:78`）。COM3 测试前已完整备份 16 MiB Flash（本机受保护目录，未入库）并经 `esptool verify_flash` 逐字节核对一致；2.4 GHz 空口验证结束后已完整恢复原固件并再次经 `esptool verify_flash` 全片验证通过。未切换主机 WLAN，未修改任何 eFuse。
+
+## 1. 编译、分区、发布包与主机测试
+
+四个 `0.5.0-rc3` 构建均通过 `tests/check_layout.py`，正式包通过 `tools/package_release.py` 校验（无测试开关、含 CSI 与回滚、内置 `index.html` 与镜像字节一致）：
+
+| 构建 | 字节 | OTA 剩余 | SHA-256 |
+|---|---:|---:|---|
+| 正式版（`build-p5release`，含 CSI） | 2,037,392 | 2,156,912 | `3a3cbeaa82ad86bcdcfdb33b7f2dfb186cd5ae18e51815b51397116bccff6add` |
+| 无 CSI 版（`build-p4nocsi`） | 2,035,440 | 2,158,864 | `7dfee3a607fb93fefb23d135fb8942a247547e51f636f87534ab64c9e13d8645` |
+| 隔离管理版（`build-mgmt`） | 2,037,760 | 2,156,544 | `8ea94a23d7b5824a3bd7b0278ccfbdd07ca1f8889cbb35514a4652b31966bbf5` |
+| 强制回滚版（`build-reviewforce`） | 2,037,696 | 2,156,608 | `5b9ef8faa8898a6b0901d5fac33b064b4c09aecb78a08870c8f18f6384f47f1a` |
+| 正式发布包（`rf-probe-c5-0.5.0-rc3.zip`） | 1,193,510 | — | `bb6e7ebb4bf35fa504a8435969f6e85567a4c7d342a6a338bec5806067403c75` |
+
+主机测试（MSVC x64 + AddressSanitizer，全部 PASS）：
+
+- `tests/check_history.py`：v1–v9 配置迁移、HR3/HM3 编解码、磨损与故障恢复、导出回归 PASS。
+- `tests/check_parsers.py`：每类协议 100,000 组边界输入 PASS。
+- `tests/check_pr4.py`：计划持久化隔离、MQTT 分片、URL OTA 流式校验、任务调度与 ACK 回归 PASS。
+- `tests/check_pr5.py`：新增 `lab1` 魔数/长度/CRC 损坏区分、`beacon.replace` 损坏恢复、空列表跨重启不复活 v9、分配失败保护、拒绝手动启动不误清自动等待、释放重试保留原始错误、自动启动有界重试与双频合成抓包验证全部 PASS。
+- `tools/probe_settings.py` 单元测试：写入前敏感凭据拦截、非法 Profile 拦截、令牌跨端点复用拦截、跨对象依赖校验与部分提交中断诊断 PASS。
+
+## 2. 独立空口验证与 5 GHz 驱动验证（[air-rc3.json](evidence/pr5/air-rc3.json)）
+
+在隔离管理版 `0.5.0-rc3`（COM6，实际区域 `US`）与独立被动接收板 ESP32-S3（COM3，信道 6）上执行 `tests/pr5_air.py`，显式区分四个等级：
+
+| 验证层级 | 结果 | 实测详情 |
+|---|---|---|
+| 离线生成与解析 | **PASS (6/6)** | 2 组 2.4 GHz + 4 组 5 GHz 预览帧经 `beacon_verify.py` 全部通过 |
+| 2.4 GHz 实机驱动准入与运行 | **PASS (2/2)** | 槽 0（`USI`/ch6/开放/4s 超时）：`accepted=40`、`reason=timeout`；槽 1（`GBI`/ch6/隐藏+RSN/2s 手动停止）：`accepted=24`、`reason=cancelled` |
+| 独立 2.4 GHz 空口接收（COM3 ESP32-S3） | **PASS (2/2)** | 槽 0 收到 **40/40** 帧（RSSI -17~-14 dBm），槽 1 收到 **24/24** 帧（RSSI -16~-14 dBm），硬校验 `rx_state==0`，导出 classic pcap 经 `tools/beacon_verify.py` 独立复核全部匹配 BSSID、信道、Country IE 与安全声明 |
+| 5 GHz 实机驱动准入与运行（ch 36/40/44/48） | **DRIVER_ACCEPTED (4/4)** | 区域 `US` 下信道 36/40/44/48 均通过驱动准入与 3 秒运行（每信道 `accepted=30`、`result=0`、`lastDriverAccepted=1`），结束后均正常释放 `beaconBusy=0` |
+| 独立 5 GHz 空口接收 | **BLOCKED** | 当前独立接收板为 2.4 GHz 专用 ESP32-S3，缺少独立 5 GHz 监听接收设备；不将驱动接受计数等同于 5 GHz 空口证据 |
+
+## 3. COM6 0.5.0-rc3 30 分钟综合长测（[summary-rc3.json](evidence/pr5/summary-rc3.json) · [samples-rc3.jsonl](evidence/pr5/samples-rc3.jsonl)）
+
+静态 DRAM 优化（`scheduler.c` 的 `worker`/`request`/`next_plan` 迁至 PSRAM，`links.c` USB 通知缓冲迁至 PSRAM、`extract_json_cmd` 改为零堆分配扫描）释放约 **14 KiB 内部 DRAM**。使用隔离管理版 `0.5.0-rc3`（SHA-256 `8ea94a23...66bbf5`）执行 1,820 秒连续综合长测，并于活跃管理窗口内并发执行 `tests/pr4_window.py`：
+
+| 观测项 | 0.5.0-rc1（旧） | 0.5.0-rc3（本轮） |
+|---|---:|---:|
+| 设备计时 / 样本 / 管理窗口 | 1,822.78 s / 340 / 22 | **1,823.22 s / 340 / 22**（暂停 448.74 s） |
+| 最低内部堆（`minInternal`） | 11,296 B | **29,412 B**（+18,116 B） |
+| 最小观测最大连续内部块 | 10,240 B | **15,360 B**（+5,120 B） |
+| 最低 PSRAM | 4,243,864 B | **4,228,172 B** |
+| 栈最低余量（RPC / radio / parser / history / USB / IO） | 2448 / 2172 / 4444 / 4104 / 1072 / 5832 B | **2448 / 2152 / 4440 / 4104 / 1584 / 5832 B** |
+| 管理窗口并发 BLE（`pr4_window.py`） | FAIL（12,388 B < 14 KiB busy） | **PASS**（窗口内 `internal=30,716 B`，`status`/`beacon.status`/`beacon.preview` 全通过） |
+| Wi-Fi / BLE / 802.15.4 / ED 有效监听 | 145.7 / 277.3 / 118.2 / 1.24 s | **121.5 / 231.8 / 98.7 / 1.04 s**（Wi-Fi 9,781、BLE 20,890、ED 918） |
+| 历史写入与回收 | 写 848,127 B / 擦 0 B | **写 784,221 B / 擦 155,648 B**（自然触发物理回收，写/擦/恢复错均为 0，ACK 不变） |
+| 稳定性与错误 | 无重启，1 次 BLE 准入拒绝 | **无重启、无看门狗、USB/GATT 丢包与收发错均为 0** |
+
+## 4. COM6 0.5.0-rc3 管理回归、OTA、回滚与正式版验证
+
+- **事务与故障注入**（`tests/pr4_transactions.py`、`tests/pr5_device.py`）：PASS（32 满槽、修订冲突、非法字段、分配与提交失败、禁用拒绝、重复停止）。
+- **RF Gate 持久化**（`tests/pr5_gate.py`）：PASS（RAM 确认 + 三次软件重启 1→0→1 + 配置精确恢复）。
+- **容量与并存**（`tests/pr5_capacity.py`）：PASS（32 Profile + 8 任务 + 4 目标 + TLS 身份 + 24 次满表提交 + 5 次双槽轮换 + 重启回读，余 558 NVS 条目）。
+- **Web UI**（`tests/pr4_web.py`，Edge 本机 USB 桥）：PASS（223 个 Schema 字段、13 个移动端宽度页面、离线预览、保存/复制/独立 Country IE/删除）。
+- **空闲 BLE GATT**（`tests/pr4_ble.py`）：PASS（status/config/schema/history/beacon.* 与 USB 一致，BLE 写 USB 读回）。
+- **PR4 (`0.4.0`) → PR5 (`0.5.0-rc3`) OTA、强制回滚与调度对比**（[upgrade-rc3.txt](evidence/pr5/upgrade-rc3.txt)）：PASS。
+  - PR4 基线（`0dbad0bb...3a5e`）调度专项：`minInternal=13,604 B`、`rpcStack=880 B`。
+  - 强制回滚版（`5b9ef8fa...4f7f1a`）`ota_0 -> ota_1(state=1) -> ota_0(state=2)` 真实硬件回滚 PASS。
+  - 正常升级版（`8ea94a23...66bbf5`）`ota_0 -> ota_1(state=1->2)` PASS；调度专项 **`minInternal=32,104 B`**、**`internalLargest=16,384 B`**、**`rpcStack=1,800 B`**（相比 PR4 880 B 与 RC1 888 B 翻倍）。配置、管理密钥、TLS 指纹、历史代次、ACK、历史样本和主名称全程一致。
+- **正式生产版非破坏性启动验证**（`build-p5release/rf_probe.bin`，SHA-256 `3a3cbeaa...cff6add`）：OTA 写入 `ota_0` 启动验证 `otaState=2`、`NETWORK_STANDBY`、`beacon.status` 正常、`test.inject` 返回 `ESP_ERR_NOT_SUPPORTED`（确认不含任何测试注入入口），原有 TLS 身份与历史分区完好无损。
+
+## 5. 尚未验证与受阻项（0.5.0-rc3）
+
+| 项目 | 状态 | 说明 |
+|---|---|---|
+| 独立 5 GHz 空口接收 | **BLOCKED** | 缺少 5 GHz 监听接收设备（COM3 为 ESP32-S3 仅支持 2.4 GHz）；ESP32-C5 驱动已实测接受 ch 36/40/44/48 |
+| 独立 802.15.4 MAC 源、可控活动触发、物理断电 | **BLOCKED** | 无独立信号源或程控电源；软件重启不替代物理掉电 |
+| 外部路由 STA、外部客户端接入 SoftAP、真实 HTTPS/MQTTS 外部归档 | **BLOCKED** | 未切换用户主机 WLAN，无外部隔离接收端 |
+| 实体移动端浏览器与原生 Web Serial / Web Bluetooth | **NOT RUN** | 已通过 Edge 本机 USB 桥与 Python `bleak` 配对 GATT 验证 |
+
+---
+
+# 历史归档：0.5.0-rc1 验证记录（仅供参考，不代表 rc3 产物）
+
+> 以下为早期 `0.5.0-rc1`（提交 `ffd2e47ce74bc05a0bd9f70fe4a5cba96b38430b`）的原始历史记录，予以保留以便与 `0.5.0-rc3` 对照。
 
 # 0.5.0-rc1 验证记录
 
