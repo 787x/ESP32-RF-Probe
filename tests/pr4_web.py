@@ -73,6 +73,7 @@ with create(0, port) as server, sync_playwright() as pw:
             page.screenshot(path="build-mgmt/mobile.png")
     assert not errors, errors
     page.wait_for_selector("#labSelect")
+    assert page.evaluate("lab.length===0 && !labState.enabled && !labState.autoStart")
     page.fill("#lab-ssid","RF-Test")
     page.fill("#lab-cc","DE")
     page.select_option("#lab-env","I")
@@ -83,7 +84,19 @@ with create(0, port) as server, sync_playwright() as pw:
     assert not page.evaluate("document.documentElement.scrollWidth>innerWidth")
     assert not errors, errors
     page.screenshot(path="build-mgmt/mobile-beacon.png")
-    print("13 mobile pages and real USB preview PASS")
+    page.click('[data-act="lab:save"]')
+    page.wait_for_function("!busy && lab.length===1 && lab[0].country==='DEI' && lab[0].hidden && lab[0].rsn")
+    page.click('[data-act="lab:copy"]')
+    page.wait_for_function("!busy && lab.length===2 && selected===1")
+    page.fill("#lab-cc","US")
+    page.click('[data-act="lab:save"]')
+    page.wait_for_function("!busy && lab[0].country==='DEI' && lab[1].country==='USI'")
+    page.on("dialog", lambda dialog: dialog.accept())
+    for i in [1,0]:
+        page.select_option("#labSelect",str(i))
+        page.click('[data-act="lab:delete"]')
+        page.wait_for_function("n=>!busy && lab.length===n",arg=i)
+    print("13 mobile pages, USB preview, save, copy, independent Country IE and delete PASS")
     browser.close()
     server.shutdown()
 port.close()

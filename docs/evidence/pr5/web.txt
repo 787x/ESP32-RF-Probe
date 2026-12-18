@@ -1,0 +1,6 @@
+device C5-Probe　/　v0.5.0-rc1
+Schema fields 223 missing []
+invalid rejected, valid saved and read back
+target form, persisted settings readback and versioned delete PASS
+history rows 12
+13 mobile pages, USB preview, save, copy, independent Country IE and delete PASS

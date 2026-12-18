@@ -37,6 +37,15 @@ async def window(port, addr, logfile):
         assert status.get("bleConnected") and not status["error"]
         print({k:status[k] for k in ("uptime","bleConnected","phase","managementWindow","internal","high","rev")},flush=True)
         assert status["managementWindow"]
+        if status.get("firmware","").startswith("0.5."):
+            st = await ble.call("beacon.status")
+            assert not st["error"] and not st["driverActive"]
+            q = dict(name="offline", ssid="lab", country="DEI", seconds=5, channel=1,
+                     hidden=True, rsn=True, enabled=False)
+            preview = await ble.call("beacon.preview", profile=q)
+            from beacon_verify import verify
+            verify(bytes.fromhex(preview["frame"]),q)
+            print("PASS BLE Beacon status and offline preview",flush=True)
         print("PASS authenticated BLE GATT status in time slice",flush=True)
 
 

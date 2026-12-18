@@ -1,18 +1,34 @@
-# ESP32-C5 RF Probe · PR4
+# ESP32-C5 RF Probe · 0.5.0-rc1
 
-固件 0.4.0，ESP32-C5、ESP-IDF v5.5.4，配置 Schema v9（无损兼容 v1–v8 迁移）。保留 16 MiB 分区布局、HR3/HM3 和 RF Gate。默认 USB 恢复管理可用（即使配置异常降级仍保留 USB 恢复入口），网络、监测、记录和推送默认关闭。Beacon 发射留至 PR5。
+ESP32-C5 无线监测、离线记录与射频实验平台。面向 16 MiB Flash、8 MiB PSRAM 的 C5 模组，使用 ESP-IDF v5.5.4。开机默认 NETWORK_STANDBY，保留本地 USB 管理。联网、监测、记录、主动推送和 Beacon 实验均需配置。
 
-- [上手与配网](docs/PR4_USAGE.md) · [协议](docs/PR4_PROTOCOL.md) · [架构与限制](docs/PR4_ARCHITECTURE.md) · [验证证据](docs/PR4_VALIDATION.md)
-- [内置与离线共用管理页面](components/probe/index.html) · [主机客户端](tools/probe.py) · [接收示例](tools/receiver.py)
+**当前为候选版本。** 支持双频 Wi-Fi 监听、BLE 和 802.15.4 分时采集，提供历史记录、同步、Web 管理和应用 OTA。新增 32 个独立 Country IE 配置和离线验证。2.4 GHz 实验发射尚无独立空口验证，5 GHz 发射未开放。
 
-在已激活的 ESP-IDF v5.5.4 环境运行。使用新 sdkconfig，避免此前版本将应用日志发送到管理串口。首次安装需要更新 bootloader，先参阅升级说明。
+| 需要做什么 | 入口 |
+|---|---|
+| 首装、OTA、镜像校验或恢复旧版本 | [发布说明与校验值](docs/RELEASE_NOTES.md) |
+| USB、BLE、Wi-Fi 管理、配网和监测 | [使用指南](docs/USER_GUIDE.md) · [自包含页面](components/probe/index.html) |
+| 导出、断点续传与持久归档 | [操作指南](docs/USER_GUIDE.md#离线记录上报与历史) · [归档配置](docs/PR4_USAGE.md) |
+| 实验配置、状态与资源限制 | [PR5 架构](docs/PR5_ARCHITECTURE.md) · [RP1 基础命令](docs/PR4_PROTOCOL.md) |
+| 构建、实测、未验证项 | [PR5 验证记录](docs/PR5_VALIDATION.md) |
 
-```sh
-idf.py -B build-pr4-release -DSDKCONFIG=build-pr4-release/sdkconfig build
-python tests/check_layout.py build-pr4-release
+### 快速开始
+
+在已激活的 ESP-IDF v5.5.4 环境中构建。新板按发布说明首次烧录。已安装的设备可以直接查询状态或启动本机管理页，端口按实际硬件替换。
+
+```powershell
+idf.py -B build-p5release -DSDKCONFIG=build-p5release/sdkconfig build
+python tests/check_layout.py build-p5release
+python tools/package_release.py build-p5release
 python tools/probe.py COM6 status
-python tools/local_ui.py
+python tools/local_ui.py --usb COM6
 ```
+
+本机桥接运行时独占串口。打开 http://127.0.0.1:8765 并选择桥接。首次配置优先从 USB 完成。确认设备实际区域、启动模式和存储规则后再开始采集。PSRAM 缓存断电丢失。读取历史不会自动删除或确认归档。
+
+## 既有版本资料
+
+[PR4 架构](docs/PR4_ARCHITECTURE.md) · [PR4 验证](docs/PR4_VALIDATION.md)
 
 ### PR4 管理升级注意事项
 

@@ -14,6 +14,9 @@ async def verify(port):
             assert not r["error"], (cmd, r["message"])
             return r
 
+        if not __debug__:
+            raise RuntimeError("assertions required")
+        await ok("test.inject",plan=0)
         before = await ok("beacon.status")
         assert not before["enabled"] and before["reason"] == "idle"
         saved = await ok("beacon.list")

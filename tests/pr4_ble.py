@@ -29,6 +29,16 @@ async def main(port, address):
                 if cmd != "status":
                     assert ref == result
                 print(cmd, "BLE and USB PASS")
+            if (await usb.call("cap")).get("beacon"):
+                for cmd in ("beacon.list","beacon.status","beacon.preview"):
+                    params = {}
+                    if cmd == "beacon.preview":
+                        params["profile"] = dict(name="test",ssid="lab",country="GBI",
+                                                  seconds=10,channel=1,hidden=True,rsn=True)
+                    actual = await ble.call(cmd,**params)
+                    ref = await usb.call(cmd,**params)
+                    assert not actual["error"] and actual == ref, cmd
+                    print(cmd, "BLE and USB PASS", flush=True)
             change = await ble.call("patch", rev=result["rev"], text="reporting.period_s=79")
             assert not change["error"]
             assert "reporting.period_s=79\n" in (await usb.call("config"))["text"]
