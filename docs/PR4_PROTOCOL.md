@@ -15,7 +15,7 @@ RP1 ab01 - ?
 
 - USB 每帧为 !、8 位十六进制正文长度、冒号、8 位 IEEE CRC32、冒号、正文、LF。CRC 仅覆盖正文字节，兼容 zlib.crc32。可丢弃噪声至 LF。推送对象 event=status 无请求 ID。
 - BLE 服务 50520001-42e2-4002-9f2b-769180e155aa，特征将前 8 位换成 50520002。配对并启用通知，Write With Response 分片，正文加 LF。同一连接一次处理一个消息，超时 10 秒，默认客户端每片 20 B。设备通知上限为协商 MTU 减 3 与 limits.mtu 的较小值。断开舍弃半包，重连按原任务 ID 查询。
-- HTTP POST /rpc 使用 application/octet-stream，不加 LF。WebSocket /ws 使用完整文本帧，实时客户端按自己的游标重复请求 live。浏览器 Origin 必须与 Host 一致。GET / 仅返回自包含页面。net.https 启用后仅服务 HTTPS/WSS，需要预先导入证书。上报和 URL 升级的 HTTPS/MQTTS 使用 IDF 证书包且不降级。
+- HTTP POST /rpc 使用 application/octet-stream，不加 LF。WebSocket /ws 使用完整文本帧，实时客户端按自己的游标重复请求 live。浏览器 Origin 必须与 Host 一致。GET / 仅返回自包含页面。GET /bootstrap 为受控免密直连引导端点（仅在启用 `CONFIG_PROBE_QUICKSTART_AP` 且非 HTTPS 时生效，按持久化模式 `0=关闭`、`1=仅纯 SoftAP 192.168.4.0/24`、`2=RFC1918 私有局域网` 放行，否则返回 403）。net.https 启用后仅服务 HTTPS/WSS，需要预先导入证书。上报和 URL 升级的 HTTPS/MQTTS 使用 IDF 证书包且不降级。
 
 ## 命令表
 
@@ -25,6 +25,7 @@ RP1 ab01 - ?
 |---|---|
 |status / cap|实际运行、资源、协议、应用槽、支持情况。cap 数字后缀对应 probe_feature_t|
 |key / key.rotate / bonds.clear|仅 USB。轮换要求 confirm=ROTATE，清绑定要求 BLE 断开|
+|ap.bootstrap|设置网页免密直连策略 `mode`（0=关闭 / 1=仅热点 / 2=局域网全局），持久化至 NVS `pr4/ap_boot` 并立即生效；`status` 暴露 `apBootstrapSupported` 与 `apBootstrap`|
 |schema / config|offset 从 0 开始，每次最多 24 个字段，返回 count。config 返回脱敏 text|
 |preset / plan|preset 数字 0–11 返回预设文本，plan 估算当前配置周期与内存|
 |patch / validate|rev 和局部 key=value LF 文本 text，禁止 version 和重复字段。仅 patch 保存|
@@ -38,7 +39,7 @@ RP1 ab01 - ?
 |time|utc 为 Unix 秒字符串。设备时间有效性以 trusted 为准|
 |report|立即按当前目标发送状态或历史，网络不可用时报错|
 |history|见下节|
-|flush / format|format 要求 confirm=ERASE HISTORY 且关闭记录|
+|flush / format|format 要求 confirm=ERASE HISTORY 且监测空闲（若记录开启将自动挂起、格式化并重新挂载）|
 |protect / unprotect|generation、from、to，仅允许持久化 ID 闭区间，任何其他参数都会拒绝|
 |preview / clear|generation 加过滤器，clear 额外要求 confirm=DELETE RANGE，执行时重新匹配|
 |ack|generation、client 数值 0–3、through 字符串、confirm=DURABLE PREFIX。仅完整持久前缀|
