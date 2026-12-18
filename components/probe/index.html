@@ -533,6 +533,7 @@
     <pre id="diff"></pre>
     <div class="row">
       <button class="primary" id="save">验证并保存</button
+      ><button id="saveReboot">保存并立即重启</button
       ><button id="back">返回编辑</button>
     </div>
   </dialog>
@@ -1305,10 +1306,66 @@
         "</div>"
       );
     }
+    function quickModeCard() {
+      let curMode =
+        base["system.mode"] === "1" && base["net.policy"] === "4"
+          ? "插电静默采集 · USB 取数"
+          : base["system.mode"] === "1" && base["net.policy"] === "2"
+            ? "插电静默采集 · 定时开窗网页取数"
+            : "热点交互 / 待命模式";
+      return section(
+        "工作模式一键切换",
+        "<p>当前配置模式：<b>" +
+          curMode +
+          "</b>。点击下方按钮自动生成配置草稿，确认后可「保存并立即重启」生效。</p>" +
+          '<div class="row">' +
+          btn("modeInteractive", "热点交互模式（默认）") +
+          btn("modeSilentUsb", "插电静默采集 · USB 取数", "primary") +
+          btn("modeSilentWindow", "插电静默采集 · 定时开窗网页取数") +
+          "</div>" +
+          '<div class="grid" style="margin-top:8px">' +
+          '<label>定时开窗 · 静默采集时长 (秒)<input id="qsOffline" type="number" min="15" max="86400" value="' +
+          esc(draft["net.offline_s"] || "300") +
+          '"></label>' +
+          '<label>定时开窗 · 热点窗口时长 (秒)<input id="qsWindow" type="number" min="15" max="3600" value="' +
+          esc(draft["net.window_s"] || "60") +
+          '"></label></div>',
+      );
+    }
+    function bootstrapCard() {
+      let sup = !!state.apBootstrapSupported;
+      let bm = Number(state.apBootstrap || 0);
+      return section(
+        "网页免密直连与密钥管理",
+        (sup
+          ? '<div class="row"><label>免密直连策略<select id="apBootMode">' +
+            opts(
+              [
+                "0 · 关闭（始终需要 32 位管理密钥）",
+                "1 · 仅热点免密（默认，仅 192.168.4.x）",
+                "2 · 局域网全局免密（SoftAP + STA 私有网段）",
+              ],
+              bm,
+            ) +
+            "</select></label>" +
+            btn("saveBootstrap", "立即应用策略", "primary") +
+            "</div>" +
+            "<p>" +
+            (bm === 2
+              ? "警告：当前允许同局域网私有网段免密直连，仅建议在可信家庭/个人 Wi-Fi 下使用。"
+              : bm === 1
+                ? "当前仅允许通过设备自身 SoftAP 热点（192.168.4.x）免密直连，切到 STA 路由器后自动恢复 32 位密钥校验。"
+                : "已关闭免密直连，所有 Wi-Fi 管理访问均需 32 位管理密钥。") +
+            "</p>"
+          : "<p>当前固件未启用免密直连引导。</p>") +
+          buttonRow("copyKey", "一键复制当前管理密钥", "forgetKey", "清除本机已记住密钥"),
+      );
+    }
     function overview() {
       let s = state;
       return (
         metrics() +
+        quickModeCard() +
         '<div class="split">' +
         section(
           "本次启动 · 采样质量",
@@ -1596,6 +1653,11 @@
     }
     function historyPage() {
       return (
+        section(
+          "离线取数快捷操作",
+          "<p>从静默采集模式切回取数时，建议先停止采集并将 PSRAM 缓存刷盘到 Flash，再下载完整记录。</p>" +
+            buttonRow("stopFlush", "停止采集并刷盘到 Flash", "flush", "仅手动刷盘"),
+        ) +
         section(
           "历史筛选",
           '<div class="grid">' +
@@ -2256,10 +2318,12 @@
           )
         );
       return (
+        quickModeCard() +
+        bootstrapCard() +
         section(
           "1　连接与部署",
-          "<p>首次配置建议使用 USB。先获取管理密钥并妥善保管。热点密码留空时使用设备密钥。</p>" +
-            buttonRow("key", "读取管理密钥", "time", "使用本机时间") +
+          "<p>出厂默认自动开启热点 RF-Probe（密码 rfprobe123）。接入外部路由器前建议修改热点密码并复制管理密钥。</p>" +
+            buttonRow("copyKey", "复制管理密钥", "key", "通过 USB 读取密钥", "time", "使用本机时间") +
             "<br>" +
             fields(schema.filter((f) => setupKeys.includes(f.key))),
         ) +
@@ -2352,17 +2416,26 @@
       ? "usb"
       : "http";
     $("method").onchange = hint;
-    $("connect").onclick = () => {
-      hint();
-      $("dialog").showModal();
-    };
-    $("close").onclick = () => $("dialog").close();
-    $("back").onclick = () => $("review").close();
-    $("menu").onclick = () => $("side").classList.toggle("open");
-    $("open").onclick = async () => {
-      let t = $("method").value;
-      if (t !== "usb" && !/^[0-9a-f]{32}$/.test($("key").value))
-        return ($("hint").textContent = "请输入 32 位十六进制密钥");
+    const keyStoreId = () => "probe_key:" + location.origin;
+    function savedKey() {
+      try {
+        let v = localStorage.getItem(keyStoreId()) || "";
+        return /^[0-9a-f]{32}$/.test(v) ? v : "";
+      } catch {
+        return "";
+      }
+    }
+    function rememberKey(k) {
+      try {
+        if (/^[0-9a-f]{32}$/.test(k)) localStorage.setItem(keyStoreId(), k);
+        else localStorage.removeItem(keyStoreId());
+      } catch {}
+    }
+    async function connectWith(t, k, silent = false) {
+      if (t !== "usb" && !/^[0-9a-f]{32}$/.test(k)) {
+        if (!silent) $("hint").textContent = "请输入 32 位十六进制密钥";
+        return false;
+      }
       $("open").disabled = true;
       try {
         if (link) await link.close().catch(() => {});
@@ -2372,15 +2445,16 @@
           usb: SerialTransport,
           ble: BluetoothTransport,
         }[t]();
-        secret = t === "usb" ? "" : $("key").value;
+        secret = t === "usb" ? "" : k;
         $("key").value = "";
         await link.open();
-        $("hint").textContent = "正在加载设备配置…";
+        if (!silent) $("hint").textContent = "正在加载设备配置…";
         await loadConfig();
         caps = await rpc("cap").catch(() => ({}));
         jobList = (await rpc("jobs.list").catch(() => ({ jobs: [] }))).jobs || [];
         targetList = (await rpc("targets.list").catch(() => ({ targets: [] }))).targets || [];
         await refresh();
+        if (t === "http" && secret) rememberKey(secret);
         let nextKey = (base["system.name"] || "") + "|" + (state.generation || "") + "|" + (state.firmware || "");
         let sameDevice = Boolean(lastDeviceKey && lastDeviceKey === nextKey);
         lastDeviceKey = nextKey;
@@ -2409,21 +2483,32 @@
         do {
           let r = await rpc("schema", { offset: schema.length });
           schema.push(...r.fields);
-          $("hint").textContent = "加载参数 " + schema.length + " / " + r.count;
+          if (!silent) $("hint").textContent = "加载参数 " + schema.length + " / " + r.count;
           if (schema.length >= r.count) break;
         } while (schema.length < 512);
         page = 0;
-        $("dialog").close();
+        if ($("dialog").open) $("dialog").close();
         render();
+        return true;
       } catch (e) {
-        $("hint").textContent = e.message;
+        if (!silent) $("hint").textContent = e.message;
         offline();
         if (link) await link.close().catch(() => {});
         link = null;
+        return false;
       } finally {
         $("open").disabled = false;
       }
+    }
+    $("connect").onclick = () => {
+      hint();
+      if ($("method").value === "http" && !$("key").value) $("key").value = savedKey();
+      $("dialog").showModal();
     };
+    $("close").onclick = () => $("dialog").close();
+    $("back").onclick = () => $("review").close();
+    $("menu").onclick = () => $("side").classList.toggle("open");
+    $("open").onclick = () => connectWith($("method").value, $("key").value.trim(), false);
     document.addEventListener("input", (e) => {
       let el = e.target,
         k = el.dataset.field;
@@ -2497,14 +2582,21 @@
           .join("\n");
       $("review").showModal();
     }
-    $("save").onclick = async () => {
+    async function commitSave(andReboot) {
       $("save").disabled = true;
+      $("saveReboot").disabled = true;
       try {
         let data = { text: importText || text(changes()), rev };
         if (importText && $("keepSecrets")?.checked) data.keepSecrets = true;
         await rpc(importText ? "validateImport" : "validate", data);
         let r = await rpc(importText ? "import" : "patch", data);
         $("review").close();
+        if (andReboot) {
+          await rpc("reboot");
+          offline();
+          toast("已保存并发送重启指令，请稍候重新连接");
+          return;
+        }
         await loadConfig();
         caps = await rpc("cap").catch(() => ({}));
         if (page === 12 && caps.beacon) await readLab();
@@ -2521,8 +2613,11 @@
         $("diff").textContent += "\n" + e.message;
       } finally {
         $("save").disabled = false;
+        $("saveReboot").disabled = false;
       }
-    };
+    }
+    $("save").onclick = () => commitSave(false);
+    $("saveReboot").onclick = () => commitSave(true);
     async function act(action) {
       const [a, k, x] = action.split(":");
       if (a === "table") {
@@ -2586,6 +2681,74 @@
           if (f.write && f.key.startsWith(k + ".") && !sensitive(f.key))
             draft[f.key] = String(f.initial);
         render();
+        return;
+      }
+      if (a === "modeInteractive" || a === "modeSilentUsb" || a === "modeSilentWindow") {
+        if (a === "modeInteractive") {
+          draft["system.mode"] = "0";
+          draft["transport.wifi"] = "1";
+          draft["net.mode"] = "2";
+          draft["net.policy"] = "2";
+        } else {
+          let r = parse((await rpc("preset", { preset: 7 })).text);
+          for (let [pk, pv] of Object.entries(r)) {
+            let grp = pk.split(".")[0];
+            if (["wifi_monitor", "ble_monitor", "ieee802154", "scheduler", "storage"].includes(grp))
+              draft[pk] = pv;
+          }
+          draft["system.mode"] = "1";
+          draft["storage.enabled"] = "1";
+          draft["storage.mode"] = "0";
+          draft["reporting.push"] = "0";
+          if (a === "modeSilentUsb") {
+            draft["net.policy"] = "4";
+          } else {
+            draft["transport.wifi"] = "1";
+            draft["net.mode"] = "2";
+            draft["net.policy"] = "2";
+            let offS = Math.max(15, Math.min(86400, Number($("qsOffline")?.value || 300)));
+            let winS = Math.max(15, Math.min(3600, Number($("qsWindow")?.value || 60)));
+            draft["net.offline_s"] = String(offS);
+            draft["net.window_s"] = String(winS);
+          }
+        }
+        render();
+        if (Object.keys(changes()).length) return review();
+        toast("当前配置已是该模式");
+        return;
+      }
+      if (a === "saveBootstrap") {
+        let mode = +$("apBootMode").value;
+        await rpc("ap.bootstrap", { mode });
+        await refresh();
+        render();
+        toast("免密直连策略已生效");
+        return;
+      }
+      if (a === "copyKey") {
+        let val = secret;
+        if (!val && (link instanceof SerialTransport || link instanceof LocalBridge))
+          val = (await rpc("key")).key;
+        if (!val) throw Error("当前未持有管理密钥，请通过 USB 读取");
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(val).catch(() => prompt("请复制管理密钥", val));
+          toast("管理密钥已复制到剪贴板");
+        } else {
+          prompt("请复制管理密钥", val);
+        }
+        return;
+      }
+      if (a === "forgetKey") {
+        rememberKey("");
+        toast("已清除本机记住的管理密钥");
+        return;
+      }
+      if (a === "stopFlush") {
+        if (state.phase !== 0) await rpc("stop");
+        await rpc("flush");
+        await refresh();
+        render();
+        toast("已停止采集并将缓存刷入 Flash，现在可安全导出历史数据");
         return;
       }
       if (a === "applyPreset") {
@@ -2909,6 +3072,30 @@
       }
     }, 2500);
     render();
+    (async () => {
+      if (
+        !location.protocol.startsWith("http") ||
+        ["localhost", "127.0.0.1", ""].includes(location.hostname)
+      )
+        return;
+      let k = savedKey();
+      if (k && (await connectWith("http", k, true))) {
+        toast("已使用本机记住的密钥自动连接");
+        return;
+      }
+      try {
+        let res = await fetch("/bootstrap", { cache: "no-store" });
+        if (!res.ok) return;
+        let data = await res.json();
+        if (data?.key && (await connectWith("http", data.key, true))) {
+          toast(
+            data.mode === 2
+              ? "已通过局域网免密直连进入管理台"
+              : "已通过热点免密直连进入管理台（接入外部路由器前建议修改热点密码）",
+          );
+        }
+      } catch {}
+    })();
     // SubtleCrypto is unavailable on ordinary HTTP. SHA-256 for local image verification.
     async function digest(data) {
       if (crypto.subtle)

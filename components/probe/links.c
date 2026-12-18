@@ -8,6 +8,7 @@
 #include "esp_random.h"
 #include "esp_rom_crc.h"
 #include "freertos/semphr.h"
+#include "lwip/sockets.h"
 #include "management.h"
 #include "mbedtls/sha256.h"
 #include "nvs.h"
@@ -311,6 +312,52 @@ void link_tasks_info(cJSON *o) {
     NUM(o, "ioBusy", io_busy());
 }
 
+#if defined(CONFIG_PROBE_QUICKSTART_AP) && !defined(PROBE_TEST) && !defined(PROBE_MANAGEMENT_TEST) && !defined(PROBE_HISTORY_TEST)
+#define PROBE_BOOTSTRAP_SUPPORTED 1
+#else
+#define PROBE_BOOTSTRAP_SUPPORTED 0
+#endif
+
+static uint8_t bootstrap_cached = 1;
+static bool bootstrap_loaded;
+
+bool ap_bootstrap_supported(void) { return PROBE_BOOTSTRAP_SUPPORTED; }
+
+uint8_t ap_bootstrap_mode(void) {
+    if (!PROBE_BOOTSTRAP_SUPPORTED)
+        return 0;
+    if (!bootstrap_loaded) {
+        nvs_handle_t h;
+        uint8_t v = 1;
+        if (nvs_open("pr4", NVS_READONLY, &h) == ESP_OK) {
+            if (nvs_get_u8(h, "ap_boot", &v) != ESP_OK || v > 2)
+                v = 1;
+            nvs_close(h);
+        }
+        bootstrap_cached = v;
+        bootstrap_loaded = true;
+    }
+    return bootstrap_cached;
+}
+
+esp_err_t ap_bootstrap_set(uint8_t mode) {
+    if (!PROBE_BOOTSTRAP_SUPPORTED)
+        return ESP_ERR_NOT_SUPPORTED;
+    if (mode > 2)
+        return ESP_ERR_INVALID_ARG;
+    nvs_handle_t h;
+    CHECK_RPC(nvs_open("pr4", NVS_READWRITE, &h));
+    esp_err_t e = nvs_set_u8(h, "ap_boot", mode);
+    if (!e)
+        e = nvs_commit(h);
+    nvs_close(h);
+    if (!e) {
+        bootstrap_cached = mode;
+        bootstrap_loaded = true;
+    }
+    return e;
+}
+
 void link_info(cJSON *o) {
     extern unsigned gatt_lost(void);
     extern void gatt_info(cJSON *);
@@ -327,6 +374,8 @@ void link_info(cJSON *o) {
     NUM(o, "usbStack", serial_handle ? uxTaskGetStackHighWaterMark(serial_handle) : 0);
     NUM(o, "ioStack", io_handle ? uxTaskGetStackHighWaterMark(io_handle) : 0);
     NUM(o, "admission", memory_available(0));
+    NUM(o, "apBootstrapSupported", ap_bootstrap_supported());
+    NUM(o, "apBootstrap", ap_bootstrap_mode());
 #ifdef PROBE_LINK_TEST
     extern void loopback_status(cJSON *);
     loopback_status(o);
@@ -550,6 +599,57 @@ static bool local_origin(httpd_req_t *r) {
     return (!strncmp(origin, "http://", 7) && !strcasecmp(origin + 7, host)) ||
            (!strncmp(origin, "https://", 8) && !strcasecmp(origin + 8, host));
 }
+static bool peer_ipv4(httpd_req_t *r, uint32_t *out_host_ip) {
+    int fd = httpd_req_to_sockfd(r);
+    if (fd < 0)
+        return false;
+    struct sockaddr_storage ss = {0};
+    socklen_t len = sizeof ss;
+    if (getpeername(fd, (struct sockaddr *)&ss, &len) != 0)
+        return false;
+    if (ss.ss_family == AF_INET) {
+        *out_host_ip = ntohl(((struct sockaddr_in *)&ss)->sin_addr.s_addr);
+        return true;
+    }
+    if (ss.ss_family == AF_INET6) {
+        const uint8_t *a = ((struct sockaddr_in6 *)&ss)->sin6_addr.s6_addr;
+        static const uint8_t v4map[12] = {0,0,0,0,0,0,0,0,0,0,0xff,0xff};
+        if (!memcmp(a, v4map, 12)) {
+            *out_host_ip = ((uint32_t)a[12] << 24) | ((uint32_t)a[13] << 16) |
+                           ((uint32_t)a[14] << 8) | (uint32_t)a[15];
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool is_rfc1918(uint32_t ip) {
+    return (ip & 0xFF000000u) == 0x0A000000u ||
+           (ip & 0xFFF00000u) == 0xAC100000u ||
+           (ip & 0xFFFF0000u) == 0xC0A80000u;
+}
+
+static esp_err_t bootstrap_handler(httpd_req_t *r) {
+    uint8_t mode = ap_bootstrap_mode();
+    uint32_t ip = 0;
+    bool allowed = false;
+    if (mode && credential_ready && startup && !startup->net.https && local_origin(r) && peer_ipv4(r, &ip)) {
+        if (mode == 1)
+            allowed = (startup->net.mode == 2) && ((ip & 0xFFFFFF00u) == 0xC0A80400u);
+        else if (mode == 2)
+            allowed = is_rfc1918(ip);
+    }
+    httpd_resp_set_type(r, "application/json");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    if (!allowed) {
+        httpd_resp_set_status(r, "403 Forbidden");
+        return httpd_resp_sendstr(r, "{\"error\":\"forbidden\"}");
+    }
+    char body[96];
+    snprintf(body, sizeof body, "{\"key\":\"%s\",\"quickstart\":true,\"mode\":%u}", access_key, mode);
+    return httpd_resp_sendstr(r, body);
+}
+
 static esp_err_t post(httpd_req_t *r) {
     if (!local_origin(r))
         return ESP_FAIL;
@@ -640,9 +740,10 @@ esp_err_t web_enable(bool enable) {
     }
     httpd_uri_t routes[] = {
         {.uri = "/", .method = HTTP_GET, .handler = home},
+        {.uri = "/bootstrap", .method = HTTP_GET, .handler = bootstrap_handler},
         {.uri = "/rpc", .method = HTTP_POST, .handler = post},
         {.uri = "/ws", .method = HTTP_GET, .handler = websocket, .is_websocket = true}};
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         esp_err_t e = httpd_register_uri_handler(server, routes + i);
         if (e) {
             web_enable(false);

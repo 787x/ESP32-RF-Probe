@@ -1,0 +1,31 @@
+menu "ESP32-C5 RF Probe"
+
+config PROBE_QUICKSTART_AP
+    bool "Enable plug-and-play SoftAP defaults and local web bootstrap"
+    default y
+    help
+        When enabled on non-test builds, the probe boots with SoftAP HTTP
+        management enabled (default SSID/password) and supports configurable
+        local web bootstrap (0=off, 1=SoftAP-only default, 2=LAN-wide).
+
+config PROBE_DEFAULT_AP_SSID
+    string "Default SoftAP SSID"
+    depends on PROBE_QUICKSTART_AP
+    default "RF-Probe"
+
+config PROBE_DEFAULT_AP_PASS
+    string "Default SoftAP WPA2 password (8-63 chars)"
+    depends on PROBE_QUICKSTART_AP
+    default "rfprobe123"
+
+config PROBE_DEFAULT_COUNTRY
+    string "Default regulatory country code (ISO alpha-2)"
+    depends on PROBE_QUICKSTART_AP
+    default "US"
+
+config PROBE_DEFAULT_TZ
+    string "Default POSIX timezone"
+    depends on PROBE_QUICKSTART_AP
+    default "CST-8"
+
+endmenu

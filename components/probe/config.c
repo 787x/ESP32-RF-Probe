@@ -162,14 +162,30 @@ static const field_t fields[] = {
 };
 #define COUNT (sizeof(fields)/sizeof(fields[0]))
 
+#if defined(CONFIG_PROBE_QUICKSTART_AP) && !defined(PROBE_TEST) && !defined(PROBE_MANAGEMENT_TEST) && !defined(PROBE_HISTORY_TEST)
+#define PROBE_QS_ENABLED 1
+#else
+#define PROBE_QS_ENABLED 0
+#endif
+
 static const probe_config_t defaults = {
     .version = PROBE_SCHEMA,
+#if PROBE_QS_ENABLED
+    .net={.mode=2,.channel=6,.policy=2,.retry_s=10,.attempts=4,.scan_ms=120,.window_s=60,.offline_s=120,
+          .adv_ms=250,.recovery=0,.https=0,.connect_s=15,.ap=CONFIG_PROBE_DEFAULT_AP_SSID,.apkey=CONFIG_PROBE_DEFAULT_AP_PASS,.host="rf-probe"},
+#else
     .net={.channel=6,.policy=1,.retry_s=10,.attempts=4,.scan_ms=120,.window_s=60,.offline_s=120,
           .adv_ms=250,.recovery=0,.https=0,.connect_s=15,.ap="RF-Probe",.host="rf-probe"},
+#endif
     .clock={.sync_s=3600}, .job={.mask=7,.threshold=1,.hold_s=5},
     .target={.timeout_ms=3000,.port=9010,.retry_s=30,.topic="probe/status"},
+#if PROBE_QS_ENABLED
+    .system = {"C5-Probe", CONFIG_PROBE_DEFAULT_TZ, NETWORK_STANDBY, 3, 60},
+    .region = {CONFIG_PROBE_DEFAULT_COUNTRY},
+#else
     .system = {"C5-Probe", "UTC0", NETWORK_STANDBY, 3, 60},
     .region = {"00"},
+#endif
     .wifi_monitor = {.dfs=0,.airtime=1,.csi_floor=127,.csi_phy=65535,.csi_summary=1,.csi_depth=4,.dwell_ms = 100, .subtypes=65535, .rssi_floor=127, .csi_hz=10},
     .ble_monitor = {.coded=1,.fragment_ms=500,.interval_ms=100, .window_ms=50, .deduplicate=1,
                     .scan_duration_ms=1000, .rssi_floor=127, .records=128},
@@ -185,7 +201,11 @@ static const probe_config_t defaults = {
         "2,1,7,0,0,0,0","2,1,9,0,0,0,0","2,1,9,0,0,0,0","2,1,8,0,0,0,0"}},
     .limits={.clients=3,.idle_s=2,.internal_kib=14,.external_kib=256,.live=128,.queue=4,.mtu=244,.survey=64},
     .reporting = {.pull=1,.period_s = 60,.format=2,.batch=4,.usb_mode=0,.ble_mode=0,.ack_mode=1},
+#if PROBE_QS_ENABLED
+    .transport = {.wifi = 1, .usb_chunk = 512, .ble_chunk = 20, .wifi_port = 80},
+#else
     .transport = {.usb_chunk = 512, .ble_chunk = 20, .wifi_port = 80},
+#endif
     .beacon_test = {.rf_gate = 1}
 };
 
