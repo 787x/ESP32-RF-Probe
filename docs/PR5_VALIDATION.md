@@ -1,6 +1,6 @@
 # 0.5.0-rc3 验证记录（最终候选版本）
 
-当前 PR5 保持 Draft 状态，未合并、未创建正式版本标签或远程 Release。测试日期 2026-12-18，Windows、ESP-IDF v5.5.4、COM6 为 ESP32-C5HR8 v1.2（16 MiB Flash、8 MiB PSRAM、原生 USB Serial/JTAG、MAC `10:bd:a3:f0:0a:38`），COM3 为独立被动接收板 ESP32-S3 v0.2（16 MiB Flash、8 MiB PSRAM、MAC `ec:d6:1b:3f:06:78`）。COM3 测试前已完整备份 16 MiB Flash（本机受保护目录，未入库）并经 `esptool verify_flash` 逐字节核对一致；2.4 GHz 空口验证结束后已完整恢复原固件并再次经 `esptool verify_flash` 全片验证通过。未切换主机 WLAN，未修改任何 eFuse。
+PR5 已合并至 `main`（`0.5.0-rc3` 候选版本），尚未创建正式版本标签或远程 Release。测试日期 2026-12-18，Windows、ESP-IDF v5.5.4、COM6 为 ESP32-C5HR8 v1.2（16 MiB Flash、8 MiB PSRAM、原生 USB Serial/JTAG、MAC `10:bd:a3:f0:0a:38`），COM3 为独立被动接收板 ESP32-S3 v0.2（16 MiB Flash、8 MiB PSRAM、MAC `ec:d6:1b:3f:06:78`）。COM3 测试前已完整备份 16 MiB Flash（本机受保护目录，未入库）并经 `esptool verify_flash` 逐字节核对一致；2.4 GHz 空口验证结束后已完整恢复原固件并再次经 `esptool verify_flash` 全片验证通过。未切换主机 WLAN，未修改任何 eFuse。
 
 ## 1. 编译、分区、发布包与主机测试
 

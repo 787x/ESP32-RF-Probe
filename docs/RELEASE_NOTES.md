@@ -1,6 +1,6 @@
 # 0.5.0-rc3 发布说明
 
-本版本为 PR5 最终候选版本（Draft），供隔离测试和集成验收；尚未发布远程 Release 或创建正式版本标签。目标硬件为 ESP32-C5（16 MiB Flash、8 MiB PSRAM），使用 ESP-IDF v5.5.4，维持 RP1、v9、HR3/HM3 和现有 16 MiB 分区布局。
+本版本对应已合并的 PR5（`0.5.0-rc3` 候选版本），供隔离测试和集成验收；尚未发布远程 Release 或创建正式版本标签。目标硬件为 ESP32-C5（16 MiB Flash、8 MiB PSRAM），使用 ESP-IDF v5.5.4，维持 RP1、v9、HR3/HM3 和现有 16 MiB 分区布局。
 
 相对 `0.5.0-rc1`/`rc2` 的关键更新：
 
