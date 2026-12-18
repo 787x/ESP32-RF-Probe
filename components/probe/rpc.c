@@ -358,7 +358,7 @@ bool rpc_is_io_cmd(const char *cmd) {
 
 static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
     bool read = IS("beacon.status") || IS("beacon.list") || IS("beacon.preview") || IS("status") || IS("cap") || IS("task") || IS("schema") || IS("key") ||
-                IS("config") || IS("jobs.list") || IS("targets.list") || IS("preset");
+                IS("config") || IS("jobs.list") || IS("targets.list") || IS("preset") || IS("channels");
     bool repair = IS("reload") || IS("defaults") || IS("import") || IS("patch") || IS("validate") ||
                   IS("validateImport");
     bool emergency = IS("cancel") || IS("stop") || IS("ota.cancel");
@@ -420,6 +420,64 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
                                                                  : table_read(p, o);
     if (IS("status"))
         return status(o);
+    if (IS("channels")) {
+        static const uint8_t wifi_chs[] = {
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 36, 40, 44, 48, 52, 56, 60,
+            64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153,
+            157, 161, 165, 169, 173, 177,
+        };
+        monitor_channel_snapshot_t *snaps = EXT(64 * sizeof(*snaps));
+        if (!snaps)
+            return ESP_ERR_NO_MEM;
+        uint64_t win = 0;
+        int64_t ts = 0;
+        size_t n = monitor_channel_snapshots(snaps, 64, &win, &ts);
+        BIG(o, "window", win);
+        BIG(o, "ts", ts);
+        cJSON *arr = cJSON_AddArrayToObject(o, "events");
+        for (size_t i = 0; arr && i < n; i++) {
+            const monitor_channel_snapshot_t *s = &snaps[i];
+            cJSON *r = cJSON_CreateObject();
+            if (!r)
+                break;
+            NUM(r, "type", OBS_CHANNEL);
+            NUM(r, "ch", s->channel);
+            BIG(r, "ts", s->ts_us);
+            NUM(r, "quality", s->state);
+            NUM(r, "protocol", s->protocol);
+            NUM(r, "frames", s->frames);
+            BIG(r, "listen", s->listen_us);
+            BIG(r, "wait", s->wait_us);
+            NUM(r, "coverage", s->coverage);
+            NUM(r, "estimateCoverage", s->estimate_coverage);
+            NUM(r, "estimated", s->estimated);
+            if (s->listen_us && s->estimated)
+                NUM(r, "airtime", s->airtime_fraction);
+            if (s->ed_samples) {
+                NUM(r, "dbm", s->dbm);
+                NUM(r, "edSamples", s->ed_samples);
+            }
+            cJSON_AddItemToArray(arr, r);
+        }
+        free(snaps);
+        cJSON *plan = cJSON_AddObjectToObject(o, "plan");
+        monitor_status_t m = {0};
+        monitor_status(&m);
+        for (size_t i = 0; plan && i < sizeof(wifi_chs); i++) {
+            unsigned ch = wifi_chs[i];
+            monitor_plan_entry_t pe = {0};
+            esp_err_t er = (m.mask & MON_WIFI)
+                               ? monitor_channel(ch, &pe)
+                               : (effective ? monitor_preview(effective, ch, &pe)
+                                            : ESP_ERR_INVALID_STATE);
+            if (er == ESP_OK) {
+                char key[8];
+                snprintf(key, sizeof(key), "%u", ch);
+                NUM(plan, key, pe.state);
+            }
+        }
+        return ESP_OK;
+    }
     if (IS("task")) {
         uint32_t ticket = 0;
         if (ITEM(p, "ticket")) {
@@ -454,7 +512,7 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
     if (IS("cap")) {
         STR(o, "commands",
             "status cap schema task config patch import validate validateImport reload "
-            "defaults preset plan start pause resume stop cancel survey net.test table live "
+            "defaults preset plan start pause resume stop cancel survey net.test table live channels "
             "history flush format ack protect unprotect preview clear time report "
             "targets.list targets.set targets.delete targets.migrate jobs.list jobs.set "
             "jobs.delete jobs.run jobs.cancel ota.begin ota.write ota.end ota.cancel ota.url "

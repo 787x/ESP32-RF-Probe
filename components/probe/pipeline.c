@@ -45,6 +45,10 @@ typedef struct {
     monitor_stats_t window;
     monitor_counts_t totals[RF_COUNT];
     monitor_event_t event;
+    monitor_channel_snapshot_t wifi_snap[178];
+    monitor_channel_snapshot_t ieee_snap[16];
+    uint64_t snap_window;
+    int64_t snap_ts;
 
 } pool_t;
 static pool_t *pool;
@@ -240,6 +244,31 @@ esp_err_t monitor_channel(unsigned ch, monitor_plan_entry_t *out)
     *out = pool->survey.plan[ch];
     xSemaphoreGive(mutex);
     return ESP_OK;
+}
+size_t monitor_channel_snapshots(monitor_channel_snapshot_t *out, size_t max, uint64_t *window_out,
+                                 int64_t *ts_out)
+{
+    if (window_out) *window_out = 0;
+    if (ts_out) *ts_out = 0;
+    if (!atomic_load(&available)) return 0;
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    if (window_out) *window_out = pool->snap_window;
+    if (ts_out) *ts_out = pool->snap_ts;
+    size_t n = 0;
+    for (unsigned ch = 1; ch <= 177 && n < max; ch++) {
+        if (pool->wifi_snap[ch].valid) {
+            if (out) out[n] = pool->wifi_snap[ch];
+            n++;
+        }
+    }
+    for (unsigned i = 0; i < 16 && n < max; i++) {
+        if (pool->ieee_snap[i].valid) {
+            if (out) out[n] = pool->ieee_snap[i];
+            n++;
+        }
+    }
+    xSemaphoreGive(mutex);
+    return n;
 }
 void pipeline_channels(const monitor_plan_entry_t *entries)
 {
@@ -703,6 +732,41 @@ static void rotate(int64_t now)
                 e->channel = ch;
                 e->generated=generated;
                 e->channel_stats = *a;
+                if (id == RF_WIFI && ch >= 1 && ch <= 177) {
+                    pool->wifi_snap[ch] = (monitor_channel_snapshot_t){
+                        .valid = true,
+                        .ts_us = now,
+                        .protocol = a->protocol,
+                        .state = a->state,
+                        .channel = (uint8_t)ch,
+                        .frames = a->frames,
+                        .listen_us = a->listen_us,
+                        .wait_us = a->wait_us,
+                        .coverage = a->coverage,
+                        .estimate_coverage = a->estimate_coverage,
+                        .airtime_fraction = a->airtime_fraction,
+                        .estimated = a->estimated,
+                        .ed_samples = a->ed.samples,
+                        .dbm = a->ed.samples ? (double)a->ed.sum / a->ed.samples : 0.0,
+                    };
+                } else if (id == RF_ED && ch >= 11 && ch <= 26) {
+                    pool->ieee_snap[ch - 11] = (monitor_channel_snapshot_t){
+                        .valid = true,
+                        .ts_us = now,
+                        .protocol = a->protocol,
+                        .state = a->state,
+                        .channel = (uint8_t)ch,
+                        .frames = a->frames,
+                        .listen_us = a->listen_us,
+                        .wait_us = a->wait_us,
+                        .coverage = a->coverage,
+                        .estimate_coverage = a->estimate_coverage,
+                        .airtime_fraction = a->airtime_fraction,
+                        .estimated = a->estimated,
+                        .ed_samples = a->ed.samples,
+                        .dbm = a->ed.samples ? (double)a->ed.sum / a->ed.samples : 0.0,
+                    };
+                }
                 emit(e);
             }
             memset(a, 0, sizeof(*a));
@@ -716,6 +780,8 @@ static void rotate(int64_t now)
         e->meta.timestamp_us = now;
         e->generated=generated;
         e->stats = *w;
+        pool->snap_window = window_id;
+        pool->snap_ts = now;
         emit(e);
         window_id++;
     }

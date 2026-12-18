@@ -655,6 +655,10 @@
           filters: [{ usbVendorId: 0x303a }],
         });
         await this.port.open({ baudRate: 115200, bufferSize: 32768 });
+        try {
+          await this.port.setSignals({ requestToSend: false });
+          await this.port.setSignals({ dataTerminalReady: false });
+        } catch {}
         this.reader = this.port.readable.getReader();
         this.writer = this.port.writable.getWriter();
         this.listen();
@@ -684,12 +688,27 @@
         return JSON.parse(s);
       }
       async close() {
-        await this.reader.cancel();
-        this.reader.releaseLock();
-        this.writer.releaseLock();
-        await this.port.close();
+        try {
+          await this.port?.setSignals({ requestToSend: false });
+          await this.port?.setSignals({ dataTerminalReady: false });
+        } catch {}
+        try {
+          await this.reader?.cancel();
+        } catch {}
+        try {
+          this.reader?.releaseLock();
+        } catch {}
+        try {
+          this.writer?.releaseLock();
+        } catch {}
+        try {
+          await this.port?.close();
+        } catch {}
       }
     }
+    window.addEventListener("pagehide", () => {
+      if (link instanceof SerialTransport) link.close().catch(() => {});
+    });
     class BluetoothTransport extends LineTransport {
       async open() {
         if (!navigator.bluetooth)
@@ -818,6 +837,8 @@
       rev,
       page = 0,
       events = [],
+      channelStats = {},
+      channelPlan = {},
       liveAfter,
       missing = 0,
       aps = [],
@@ -1506,20 +1527,29 @@
         '<div class="channel">' +
         list
           .map((ch) => {
-            let e = events.findLast(
-              (x) =>
-                x.ch === ch &&
-                (ieee ? x.type === 5 || x.protocol === 4 : x.protocol === 1) &&
-                [5, 8].includes(x.type),
-            );
+            let e = channelStats[(ieee ? "i:" : "w:") + ch];
+            let ps = !ieee ? channelPlan[ch] : undefined;
+            let planLabel =
+              ps === 0
+                ? "未启用"
+                : ps === 1
+                  ? "已排除"
+                  : ps === 2
+                    ? "监管限制"
+                    : ps === 3
+                      ? "DFS 关闭"
+                      : "";
             let val = ieee ? e?.dbm : e?.frames,
+              unscheduled = !ieee && planLabel && (!e || !Number(e.listen)),
+              partial = e && e.quality === 5 && Number(e.listen) > 0,
               valid =
+                !unscheduled &&
                 e &&
-                (e.type === 5 || [1, 2].includes(e.quality)) &&
+                (e.type === 5 || [1, 2].includes(e.quality) || partial) &&
                 val != null;
             return (
               '<div title="' +
-              esc(e ? JSON.stringify(e) : "未采样") +
+              esc(e ? JSON.stringify(e) : planLabel || "未采样") +
               '" ' +
               (valid
                 ? 'style="background:rgba(22,161,143,' +
@@ -1533,13 +1563,15 @@
               ch +
               "</b>" +
               (valid
-                ? Number(val).toFixed(0)
-                : qualities[e?.quality] || "未采样") +
+                ? Number(val).toFixed(0) + (partial ? "*" : "")
+                : unscheduled
+                  ? planLabel
+                  : qualities[e?.quality] || planLabel || "未采样") +
               "</div>"
             );
           })
           .join("") +
-        "</div><small>斜纹表示缺测或不可用。" +
+        "</div><small>斜纹表示缺测或不可用，* 表示该窗口存在少量丢包或归属未定（不完整）。" +
         (ieee ? "单位 dBm" : "按帧计数着色，不代表物理占用率") +
         "</small>"
       );
@@ -2460,6 +2492,8 @@
         lastDeviceKey = nextKey;
         if (!sameDevice) {
           events = [];
+          channelStats = {};
+          channelPlan = {};
           rows = [];
           aps = [];
           liveAfter = undefined;
@@ -2479,6 +2513,7 @@
             .catch(err);
         }
         if (page === 12 && caps.beacon) await readLab();
+        await loadChannelSnapshot();
         schema = [];
         do {
           let r = await rpc("schema", { offset: schema.length });
@@ -2600,11 +2635,15 @@
         await loadConfig();
         caps = await rpc("cap").catch(() => ({}));
         if (page === 12 && caps.beacon) await readLab();
+        await loadChannelSnapshot();
         jobList = (await rpc("jobs.list").catch(() => ({ jobs: [] }))).jobs || [];
         targetList = (await rpc("targets.list").catch(() => ({ targets: [] }))).targets || [];
         await refresh();
         events = [];
+        channelStats = {};
+        channelPlan = {};
         liveAfter = undefined;
+        await loadChannelSnapshot();
         render();
         toast(
           r.restart ? "已保存，请重启应用启动参数" : "已保存 · 阶段 " + r.phase,
@@ -3028,6 +3067,17 @@
         b.disabled = false;
       }
     });
+    async function loadChannelSnapshot() {
+      try {
+        let r = await rpc("channels");
+        channelPlan = r.plan || {};
+        for (let x of r.events || []) {
+          if (![5, 8].includes(x.type) || x.ch == null) continue;
+          if (x.protocol === 1) channelStats["w:" + x.ch] = x;
+          if (x.type === 5 || x.protocol === 4) channelStats["i:" + x.ch] = x;
+        }
+      } catch {}
+    }
     setInterval(async () => {
       if (
         !link ||
@@ -3052,10 +3102,16 @@
           });
           liveGen = r.streamGen;
           liveAfter = r.after;
-          if (r.stale) { events = []; missing = 0; }
+          if (r.stale) { events = []; channelStats = {}; missing = 0; }
           missing += Number(r.missing || 0);
+          for (let x of r.events) {
+            if (![5, 8].includes(x.type) || x.ch == null) continue;
+            if (x.protocol === 1) channelStats["w:" + x.ch] = x;
+            if (x.type === 5 || x.protocol === 4) channelStats["i:" + x.ch] = x;
+          }
           events = events.concat(r.events).slice(-160);
         }
+        if (page === 1 || page === 3) await loadChannelSnapshot();
         if (page===12 && $("labStatus")){
           labState=await rpc("beacon.status");
           if($("labStatus"))$("labStatus").innerHTML=labSummary();
