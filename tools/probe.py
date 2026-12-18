@@ -142,9 +142,15 @@ async def main():
     parser.add_argument("address", help="COM6, ble:ADDRESS or http://192.168.4.1")
     parser.add_argument("cmd", nargs="?", default="status")
     parser.add_argument("params", nargs="?", default="{}", help="JSON object or @file")
-    parser.add_argument("--resume", help="poll an existing RP1 request ID")
-    parser.add_argument("--download", type=Path)
-    parser.add_argument("--install", type=Path)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--backup-settings", type=Path, help="export redacted settings, plans and profiles")
+    action.add_argument("--restore-settings", type=Path, help="restore settings per object and verify")
+    action.add_argument("--preview-profile", type=Path, help="JSON array of profiles for offline preview")
+    parser.add_argument("--index", type=int, default=0)
+    parser.add_argument("--frame", type=Path, help="save preview as a raw 802.11 frame without FCS")
+    action.add_argument("--resume", help="poll an existing RP1 request ID")
+    action.add_argument("--download", type=Path)
+    action.add_argument("--install", type=Path)
     parser.add_argument("--ca", help="trusted certificate PEM for HTTPS")
     parser.add_argument("--insecure", action="store_true", help="skip TLS cert verify for local self-signed HTTPS")
     a = parser.parse_args()
@@ -152,6 +158,18 @@ async def main():
     async with Client(a.address, insecure=a.insecure, ca=a.ca) as c:
         if a.resume:
             result = await c.call("", resume_id=a.resume)
+        elif a.backup_settings or a.restore_settings:
+            from probe_settings import backup, restore
+            result = await (backup(c, a.backup_settings) if a.backup_settings else restore(c, a.restore_settings))
+        elif a.preview_profile:
+            profiles = json.loads(a.preview_profile.read_text("utf8"))
+            selected = [p for p in profiles if p["id"] == a.index]
+            if len(selected) != 1:
+                parser.error("missing or duplicate profile ID")
+            result = await c.call("beacon.preview", profile=selected[0])
+            if not result["error"] and a.frame:
+                with a.frame.open("xb") as f:
+                    f.write(bytes.fromhex(result["frame"]))
         elif a.install:
             image = a.install.read_bytes()
             result = await c.call("ota.begin", size=len(image), sha256=hashlib.sha256(image).hexdigest(), confirm="INSTALL")

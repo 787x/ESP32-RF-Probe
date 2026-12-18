@@ -1,0 +1,5 @@
+RAM confirmation PASS
+PASS reboot gate 1 no TX
+PASS reboot gate 0 no TX
+PASS reboot gate 1 no TX
+PASS exact settings restored

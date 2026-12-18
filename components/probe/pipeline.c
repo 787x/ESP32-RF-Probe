@@ -6,6 +6,7 @@
 #include "esp_random.h"
 #include "freertos/semphr.h"
 #include "mbedtls/sha256.h"
+#include <stdlib.h>
 #include <string.h>
 
 #include "survey.h"
@@ -211,7 +212,7 @@ static void update_ap(uint64_t key,const monitor_event_t *e)
 
 static void emit(monitor_event_t *e)
 {
-    if (cfg.scheduler.summary_only && e->meta.type < OBS_STATS) return;
+    if (e->meta.type < OBS_STATS && cfg.scheduler.summary_only) return;
     e->sequence = ++sequence;
     e->meta.schema = 3;
     e->window_id = window_id;
@@ -221,8 +222,10 @@ static void emit(monitor_event_t *e)
     e->partial = e->meta.type<=OBS_AP ? e->wifi.truncated :
         e->meta.type==OBS_BLE ? e->ble.status || e->ble.truncated : false;
     e->meta.boot_id = boot_id;
-    e->meta.session = session;
-    e->meta.revision = revision;
+    if (e->meta.type != OBS_STATE || e->state.phase < MON_LAB_START) {
+        e->meta.session = session;
+        e->meta.revision = revision;
+    } else e->window_id = 0;
 #if !defined(PROBE_TEST) && !defined(PROBE_HISTORY_TEST)
     extern void wall_stamp(probe_record_meta_t *);
     wall_stamp(&e->meta);
@@ -365,6 +368,31 @@ void pipeline_state(const monitor_status_t *s)
     emit(e);
     xSemaphoreGive(mutex);
 }
+// The control task owns the idle RF grant. History readers can exist before
+// the first observation session, so don't require or start the parser here.
+void monitor_lab_event(monitor_phase_t phase, unsigned run, unsigned rev, uint8_t channel, esp_err_t error)
+{
+    bool ready = atomic_load(&available);
+    if (!readers_init()) return;
+    if (ready) xSemaphoreTake(mutex,portMAX_DELAY);
+    monitor_event_t *e = ready ? &pool->event :
+        heap_caps_malloc(sizeof(*e),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if (e) {
+        if (!boot_id) esp_fill_random(&boot_id,sizeof boot_id);
+        memset(e,0,sizeof(*e));
+        e->meta.type = OBS_STATE;
+        e->meta.timestamp_us = esp_timer_get_time();
+        e->meta.session = run;
+        e->meta.revision = rev;
+        e->channel = channel;
+        e->state.phase = phase;
+        e->state.error = error;
+        emit(e);
+    } else atomic_fetch_add(&allocation_errors,1);
+    if (ready) xSemaphoreGive(mutex);
+    else free(e);
+}
+
 void enqueue(rf_id_t id, const packet_t *p)
 {
     atomic_fetch_add(&ingress.rx[id], 1);
@@ -1029,7 +1057,7 @@ esp_err_t pipeline_init(void)
     if (!ingress.loss) ingress.loss = xQueueCreate(32, sizeof(loss_t));
     if (pool && ingress.frames && ingress.short_frames && ingress.loss && readers_init()) {
         esp_fill_random(salt, sizeof(salt));
-        esp_fill_random(&boot_id, sizeof(boot_id));
+        if (!boot_id) esp_fill_random(&boot_id, sizeof(boot_id));
         cfg = probe_defaults();
         mutex = xSemaphoreCreateMutex();
         if (mutex) {

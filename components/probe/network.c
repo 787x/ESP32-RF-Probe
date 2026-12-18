@@ -524,12 +524,14 @@ esp_err_t survey_scan(cJSON *p, cJSON *out) {
 probe_cap_t management_capability(probe_feature_t f) {
     if (!management_ready)
         return CAP_UNAVAILABLE;
+    if (f == FEATURE_BEACON) return effective->beacon_test.enabled ? CAP_ON : CAP_OFF;
     return f == FEATURE_TRANSPORT                                                         ? CAP_ON
            : startup->net.policy == 4 || (f == FEATURE_ACTIVE_AP && !startup->net.active) ? CAP_OFF
                                                                                           : CAP_ON;
 }
 
 void management_info(probe_info_t *i) {
+    i->running.beacon_tx = beacon_running();
     i->running.commands = management_ready;
     i->running.network_management = online;
 }

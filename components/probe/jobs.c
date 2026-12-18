@@ -623,6 +623,14 @@ static int64_t pending_expiry(const job_cfg_t *j, bool manual) {
     return NOW + 60000LL;
 }
 
+// Keep the full diagnostic snapshot off the nested scheduling -> start call path.
+#ifdef ESP_PLATFORM
+__attribute__((noinline))
+#endif
+static bool monitor_idle_for_job(void) {
+    monitor_status_t snapshot;
+    return monitor_status(&snapshot)==ESP_OK && snapshot.phase==MON_IDLE;
+}
 static esp_err_t execute_job(int id, bool manual, int32_t cal_day, uint32_t *out_ticket,
                              bool *queued_out) {
     if (queued_out)
@@ -644,9 +652,7 @@ static esp_err_t execute_job(int id, bool manual, int32_t cal_day, uint32_t *out
         rt->queue_state = QSTATE_WAITING_EXEC;
         return ESP_ERR_NOT_FINISHED;
     }
-    monitor_status_t m;
-    monitor_status(&m);
-    if (m.phase != MON_IDLE) {
+    if (!monitor_idle_for_job()) {
         if (j->conflict == 2 && !manual) {
             validate_pending(&queued_job);
             if (!queued_job.valid || j->priority > jobs[queued_job.id].priority) {

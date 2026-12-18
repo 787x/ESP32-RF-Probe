@@ -1,0 +1,120 @@
+{
+  "deviceSeconds": 1823.222685,
+  "samples": 340,
+  "windows": 22,
+  "pausedMs": 448739,
+  "radio": [
+    {
+      "mode": "WiFi",
+      "listen": 121508785,
+      "wait": 346088928,
+      "rx": 9781,
+      "lost": 30,
+      "rounds": 229,
+      "errors": [
+        0
+      ]
+    },
+    {
+      "mode": "BLE",
+      "listen": 231819116,
+      "wait": 3418685,
+      "rx": 20890,
+      "lost": 0,
+      "rounds": 230,
+      "errors": [
+        0
+      ]
+    },
+    {
+      "mode": "154",
+      "listen": 98666268,
+      "wait": 321441823,
+      "rx": 0,
+      "lost": 0,
+      "rounds": 229,
+      "errors": [
+        0
+      ]
+    },
+    {
+      "mode": "ED",
+      "listen": 1035565,
+      "wait": 413537370,
+      "rx": 918,
+      "lost": 0,
+      "rounds": 229,
+      "errors": [
+        0
+      ]
+    }
+  ],
+  "observedChannels": [
+    1,
+    6,
+    11,
+    15,
+    20,
+    25,
+    36,
+    44
+  ],
+  "highDelta": 4622,
+  "written": 784221,
+  "erased": 155648,
+  "writeErrors": 0,
+  "patches": 9,
+  "reads": 297,
+  "missed": 25429,
+  "subscriberDrops": 17,
+  "ackUnchanged": true,
+  "stackAndMemoryMin": {
+    "minInternal": 29412,
+    "internalLargest": 15360,
+    "psram": 4257028,
+    "minPsram": 4228172,
+    "rpcStack": 2448,
+    "radioStack": 2152,
+    "parserStack": 4440,
+    "historyStack": 4104,
+    "usbStack": 1584,
+    "ioStack": 5832
+  },
+  "transportLoss": {
+    "usbDrops": 0,
+    "usbRxErrors": 0,
+    "usbTxErrors": 0,
+    "gattDrops": 0
+  },
+  "firmware": "0.5.0-rc3",
+  "radioListenDeltaUs": {
+    "1": 121508785,
+    "2": 231819116,
+    "3": 98666268,
+    "4": 1035565
+  },
+  "peaks": {
+    "framePeak": 24,
+    "shortPeak": 1,
+    "csiPeak": 0,
+    "cachePeak": 39744,
+    "statsPeak": 27,
+    "detailPeak": 23
+  },
+  "delta": {
+    "eraseErrors": 0,
+    "recoveryErrors": 0,
+    "driverAllocFailures": 0,
+    "releaseErrors": 0,
+    "partialBatches": 0,
+    "missingBatches": 0,
+    "usbBytesRx": 211679,
+    "usbBytesTx": 3054550,
+    "usbRxErrors": 0,
+    "usbTxErrors": 0,
+    "usbDrops": 0,
+    "gattDrops": 0
+  },
+  "minimumInternalAtEnd": 29412,
+  "counterReset": false
+}

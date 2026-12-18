@@ -32,8 +32,13 @@ static esp_err_t read_plan(const char *key, uint32_t magic, void *items, size_t 
             e = ESP_OK;
         }
     } else if (!e) {
-        if (n != bytes + 8 || buf[0] != magic ||
-            buf[1] != esp_rom_crc32_le(0, (uint8_t *)(buf + 2), bytes))
+        if (n < 8)
+            e = ESP_ERR_INVALID_SIZE;
+        else if (buf[0] != magic)
+            e = ESP_ERR_INVALID_VERSION;
+        else if (n != bytes + 8)
+            e = ESP_ERR_INVALID_SIZE;
+        else if (buf[1] != esp_rom_crc32_le(0, (uint8_t *)(buf + 2), bytes))
             e = ESP_ERR_INVALID_CRC;
         else
             memcpy(items, buf + 2, bytes);

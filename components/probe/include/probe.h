@@ -40,6 +40,7 @@ typedef void (*probe_listener_t)(probe_event_t event);
 esp_err_t probe_subscribe(probe_listener_t listener);
 esp_err_t probe_publish(probe_event_t event);
 bool probe_dispatch(uint32_t wait_ms);
+void probe_capabilities(probe_cap_t *out, const probe_config_t *snapshot);
 probe_cap_t probe_capability(probe_feature_t feature);
 probe_state_t probe_select(uint32_t mode);
 esp_err_t probe_start(void);

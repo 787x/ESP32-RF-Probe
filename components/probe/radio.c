@@ -5,7 +5,7 @@ radio_grant_t radio_current(void){return atomic_load(&grant);}
 esp_err_t radio_grant(radio_grant_t next)
 {
     monitor_status_t s;
-    if(monitor_status(&s)!=ESP_OK||s.owner||s.command.state==CMD_EXECUTING||
+    if(monitor_status(&s)!=ESP_OK || (next==RF_BEACON && s.phase!=MON_IDLE)||s.owner||s.command.state==CMD_EXECUTING||
        s.command.state==CMD_PENDING||s.command.state==CMD_CANCEL_REQUESTED||
        (s.phase!=MON_IDLE&&s.phase!=MON_PAUSED))return ESP_ERR_INVALID_STATE;
     atomic_store(&grant,next);

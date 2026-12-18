@@ -2,6 +2,7 @@
 #include "esp_random.h"
 #include "lwip/inet.h"
 #include "management.h"
+#include "soc/soc_caps.h"
 #include <sys/time.h>
 
 void live_reset(void);
@@ -87,97 +88,115 @@ esp_err_t command_tick(void) {
 
 static esp_err_t status(cJSON *o) {
 
-    probe_info_t i;
-    CHECK_RPC(probe_info(&i));
-    NUM(o, "reset", i.reset);
-    STR(o, "firmware", i.firmware);
-    STR(o, "idf", i.idf);
-    NUM(o, "schema", i.schema);
-    NUM(o, "bootMode", i.mode);
-    NUM(o, "state", i.state);
-    NUM(o, "configState", i.config_state);
-    NUM(o, "configError", i.config_error);
+    // These two snapshots overlap while serializing diagnostics. Keep both off the RPC stack.
+    struct { probe_info_t system; history_status_t history; } *snapshot = EXT(sizeof(*snapshot));
+    if (!snapshot) return ESP_ERR_NO_MEM;
+    probe_info_t *info = &snapshot->system;
+    esp_err_t result = probe_info(info);
+    if (result) { free(snapshot); return result; }
+    NUM(o,"beaconBusy",beacon_busy());
+    NUM(o, "reset", info->reset);
+    STR(o, "firmware", info->firmware);
+    STR(o, "idf", info->idf);
+    NUM(o, "schema", info->schema);
+    NUM(o, "bootMode", info->mode);
+    NUM(o, "state", info->state);
+    NUM(o, "configState", info->config_state);
+    NUM(o, "configError", info->config_error);
     NUM(o, "pendingTicket", pending_command());
     NUM(o, "degradedConfig", degraded_config);
     NUM(o, "credentialReady", credential_ready);
     NUM(o, "pendingRestart", needs_restart(effective));
-    BIG(o, "uptime", i.uptime_us);
-    NUM(o, "internal", i.internal_free);
-    NUM(o, "minInternal", i.internal_min);
-    NUM(o, "internalLargest", i.internal_largest);
-    NUM(o, "psram", i.external_free);
-    NUM(o, "minPsram", i.external_min);
-    NUM(o, "psramLargest", i.external_largest);
+    BIG(o, "uptime", info->uptime_us);
+    NUM(o, "internal", info->internal_free);
+    NUM(o, "minInternal", info->internal_min);
+    NUM(o, "internalLargest", info->internal_largest);
+    NUM(o, "psram", info->external_free);
+    NUM(o, "minPsram", info->external_min);
+    NUM(o, "psramLargest", info->external_largest);
     NUM(o, "rpcStack", uxTaskGetStackHighWaterMark(NULL));
-    NUM(o, "radioStack", i.monitor.radio_stack);
-    NUM(o, "parserStack", i.monitor.parser_stack);
-    NUM(o, "phase", i.monitor.phase);
-    NUM(o, "owner", i.monitor.owner);
-    NUM(o, "channel", i.monitor.channel);
-    NUM(o, "session", i.monitor.session);
-    NUM(o, "plan", i.monitor.revision);
-    NUM(o, "mask", i.monitor.mask);
-    NUM(o, "csi", i.monitor.csi_valid);
-    NUM(o, "csiInvalid", i.monitor.csi_invalid);
-    NUM(o, "drops", i.monitor.subscriber_drops);
-    NUM(o, "ticket", i.monitor.command.id);
-    NUM(o, "commandState", i.monitor.command.state);
+    NUM(o, "radioStack", info->monitor.radio_stack);
+    NUM(o, "parserStack", info->monitor.parser_stack);
+    NUM(o, "phase", info->monitor.phase);
+    NUM(o, "owner", info->monitor.owner);
+    NUM(o, "channel", info->monitor.channel);
+    NUM(o, "session", info->monitor.session);
+    NUM(o, "plan", info->monitor.revision);
+    NUM(o, "mask", info->monitor.mask);
+    NUM(o, "csi", info->monitor.csi_valid);
+    NUM(o, "csiInvalid", info->monitor.csi_invalid);
+    NUM(o, "drops", info->monitor.subscriber_drops);
+    NUM(o, "framePeak", info->monitor.queue_peak[0]);
+    NUM(o, "shortPeak", info->monitor.queue_peak[1]);
+    NUM(o, "csiPeak", info->monitor.queue_peak[2]);
+    NUM(o, "driverAllocFailures", info->monitor.driver_alloc_failures);
+    NUM(o, "releaseErrors", info->monitor.release_errors);
+    NUM(o, "ticket", info->monitor.command.id);
+    NUM(o, "commandState", info->monitor.command.state);
     NUM(o, "savePhase", probe_save_phase());
     probe_persistence_t persistence = probe_persistence_status();
     NUM(o, "persistent", persistence.synchronized);
     NUM(o, "saveError", persistence.save_error);
     NUM(o, "rollbackError", persistence.rollback_error);
     cJSON *a = cJSON_AddArrayToObject(o, "radio");
-    if (!a)
-        return ESP_ERR_NO_MEM;
+    if (!a) { free(snapshot); return ESP_ERR_NO_MEM; }
     for (int k = 1; k < RF_COUNT; k++) {
         cJSON *r = cJSON_CreateObject();
         if (!r || !cJSON_AddItemToArray(a, r)) {
+            free(snapshot);
             cJSON_Delete(r);
             return ESP_ERR_NO_MEM;
         }
-        NUM(r, "rounds", i.monitor.radio[k].rounds);
+        NUM(r, "rounds", info->monitor.radio[k].rounds);
         NUM(r, "protocol", k);
-        BIG(r, "listen", i.monitor.radio[k].actual_us);
-        BIG(r, "wait", i.monitor.radio[k].wait_us);
-        NUM(r, "rx", i.monitor.counts[k].received);
-        NUM(r, "lost", i.monitor.counts[k].dropped);
-        NUM(r, "error", i.monitor.radio[k].error);
+        BIG(r, "listen", info->monitor.radio[k].actual_us);
+        BIG(r, "wait", info->monitor.radio[k].wait_us);
+        NUM(r, "rx", info->monitor.counts[k].received);
+        NUM(r, "lost", info->monitor.counts[k].dropped);
+        NUM(r, "error", info->monitor.radio[k].error);
     }
-    history_status_t h;
-    esp_err_t e = history_status(&h);
+    history_status_t *h = &snapshot->history;
+    esp_err_t e = history_status(h);
     NUM(o, "historyError", e);
     if (!e) {
-        NUM(o, "storageState", h.state);
-        NUM(o, "index", h.index_state);
-        NUM(o, "recording", i.running.recording);
-        NUM(o, "readonly", h.readonly);
-        NUM(o, "total", h.total);
-        NUM(o, "used", h.occupied);
-        NUM(o, "writable", h.writable);
-        NUM(o, "reclaimable", h.reclaimable);
-        NUM(o, "protected", h.protected_bytes);
-        NUM(o, "pending", h.pending);
-        NUM(o, "records", h.records);
-        NUM(o, "cache", h.cache);
-        NUM(o, "writeErrors", h.write_errors);
-        NUM(o, "historyStack", h.stack);
-        NUM(o, "stopState", h.stop_state);
-        BIG(o, "written", h.written);
-        BIG(o, "erased", h.erased);
-        BIG(o, "forecast", h.forecast_s);
-        if (h.index_state == H_INDEX_COMPLETE) {
-            BIG(o, "generation", h.generation);
-            BIG(o, "oldest", h.oldest);
-            BIG(o, "newest", h.newest);
-            BIG(o, "high", h.high_id);
+        NUM(o, "storageState", h->state);
+        NUM(o, "index", h->index_state);
+        NUM(o, "recording", info->running.recording);
+        NUM(o, "readonly", h->readonly);
+        NUM(o, "total", h->total);
+        NUM(o, "used", h->occupied);
+        NUM(o, "writable", h->writable);
+        NUM(o, "reclaimable", h->reclaimable);
+        NUM(o, "protected", h->protected_bytes);
+        NUM(o, "pending", h->pending);
+        NUM(o, "records", h->records);
+        NUM(o, "cache", h->cache);
+        NUM(o, "writeErrors", h->write_errors);
+        NUM(o, "eraseErrors", h->erase_errors);
+        NUM(o, "recoveryErrors", h->recovery_errors);
+        NUM(o, "cachePeak", h->peak);
+        NUM(o, "statsPeak", h->subscription_peak[0]);
+        NUM(o, "detailPeak", h->subscription_peak[1]);
+        NUM(o, "missingBatches", h->missing_batches);
+        NUM(o, "partialBatches", h->partial_batches);
+        NUM(o, "historyStack", h->stack);
+        NUM(o, "stopState", h->stop_state);
+        BIG(o, "written", h->written);
+        BIG(o, "erased", h->erased);
+        BIG(o, "forecast", h->forecast_s);
+        if (h->index_state == H_INDEX_COMPLETE) {
+            BIG(o, "generation", h->generation);
+            BIG(o, "oldest", h->oldest);
+            BIG(o, "newest", h->newest);
+            BIG(o, "high", h->high_id);
             for (int j = 0; j < 4; j++) {
                 char k[] = "ack0";
                 k[3] += j;
-                BIG(o, k, h.ack[j]);
+                BIG(o, k, h->ack[j]);
             }
         }
     }
+    free(snapshot);
     BIG(o, "utc", time(NULL));
     link_info(o);
     network_info(o);
@@ -273,7 +292,8 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
     const char *text = NULL;
     if (IS("defaults")) {
         probe_defaults_into(c);
-        c->beacon_test = effective->beacon_test;
+        // Preserve persisted RF Gate preference; never keep Beacon enabled or auto_start on defaults.
+        c->beacon_test.rf_gate = effective->beacon_test.rf_gate;
     } else if (IS("import") || IS("validateImport")) {
         if (!opt_str(p, "text", "", &text) || !*text)
             return ESP_ERR_INVALID_ARG;
@@ -327,11 +347,12 @@ bool rpc_is_io_cmd(const char *cmd) {
 }
 
 static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
-    bool read = IS("status") || IS("cap") || IS("task") || IS("schema") || IS("key") ||
+    bool read = IS("beacon.status") || IS("beacon.list") || IS("beacon.preview") || IS("status") || IS("cap") || IS("task") || IS("schema") || IS("key") ||
                 IS("config") || IS("jobs.list") || IS("targets.list") || IS("preset");
     bool repair = IS("reload") || IS("defaults") || IS("import") || IS("patch") || IS("validate") ||
                   IS("validateImport");
     bool emergency = IS("cancel") || IS("stop") || IS("ota.cancel");
+    if (beacon_busy() && !read && !IS("beacon.stop")) return ESP_ERR_INVALID_STATE;
     if (rpc_is_io_cmd(cmd) != io_owner())
         return ESP_ERR_INVALID_STATE;
     if (io_survey() && IS("stop"))
@@ -345,6 +366,7 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
     if (!read && ota_mutating_blocked() && !IS("ota.cancel") && !IS("ota.write") &&
         !IS("ota.end") && !IS("history") && !(IS("reboot") && upgrade_selected()))
         return ESP_ERR_INVALID_STATE;
+    if (!strncmp(cmd,"beacon.",7)) return beacon_rpc(cmd,p,o);
     if (IS("jobs.set") || IS("jobs.delete"))
         CHECK_RPC(jobs_ensure_loaded());
     if (IS("targets.set") || IS("targets.delete") || IS("targets.migrate"))
@@ -418,7 +440,7 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
             "history flush format ack protect unprotect preview clear time report "
             "targets.list targets.set targets.delete targets.migrate jobs.list jobs.set "
             "jobs.delete jobs.run jobs.cancel ota.begin ota.write ota.end ota.cancel ota.url "
-            "reboot tls.install");
+            "reboot tls.install beacon.list beacon.replace beacon.preview beacon.confirm beacon.start beacon.stop beacon.status");
         NUM(o, "input", INPUT);
         NUM(o, "output", OUTPUT);
 #ifdef CONFIG_ESP_HTTPS_SERVER_ENABLE
@@ -427,13 +449,26 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
         NUM(o, "https", 0);
 #endif
         NUM(o, "mdns", 0);
-        NUM(o, "beacon", 0);
+        NUM(o, "beacon", 1);
+        NUM(o, "maxProfiles", 32);
+        NUM(o, "beaconMaxConcurrent", 1);
+        NUM(o, "beaconMaxSameChannel", 32);
+#ifdef SOC_WIFI_SUPPORT_5G
+        NUM(o, "beaconTx5Candidate", SOC_WIFI_SUPPORT_5G ? 1 : 0);
+#else
+        NUM(o, "beaconTx5Candidate", 0);
+#endif
+        NUM(o, "beaconAirVerified", 0);
+        NUM(o, "beacon24AirVerified", 0);
+        NUM(o, "beacon5AirVerified", 0);
         NUM(o, "maxTargets", 4);
         NUM(o, "maxJobs", 8);
+        probe_cap_t caps[FEATURE_RAW_FRAMES+1];
+        probe_capabilities(caps,config_operational()?effective:NULL);
         for (int k = 0; k <= FEATURE_RAW_FRAMES; k++) {
             char name[12];
             snprintf(name, sizeof name, "cap%d", k);
-            NUM(o, name, probe_capability(k));
+            NUM(o, name, caps[k]);
         }
         return ESP_OK;
     }

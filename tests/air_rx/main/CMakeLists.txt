@@ -1,0 +1,5 @@
+idf_component_register(SRCS "capture.c" INCLUDE_DIRS "." PRIV_REQUIRES esp_wifi esp_event esp_netif)
+if(NOT LAB_BSSID)
+    message(FATAL_ERROR "Set LAB_BSSID to your C5 STA MAC")
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE LAB_BSSID="${LAB_BSSID}")

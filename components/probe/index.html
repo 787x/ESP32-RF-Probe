@@ -741,6 +741,8 @@
       noticeTimer = setTimeout(() => ($("notice").textContent = ""), 6500);
     }
     function offline() {
+      if ($("labStatus")) $("labStatus").textContent = "连接中断，状态未知";
+      labState = null;
       $("conn").textContent = "已断开 · 等待恢复";
       $("conn").className = "pill off";
     }
@@ -837,6 +839,7 @@
       "系统与诊断",
       "固件升级",
       "首次设置",
+      "Beacon 实验",
     ];
     const icons = [
       "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
@@ -851,6 +854,7 @@
       "M3 7h18M3 17h18M8 4v6m8 4v6",
       "M12 16V3m-6 6 6-6 6 6M4 15v6h16v-6",
       "M4 13l5 5L21 5",
+      "M12 21V10m-4 4a6 6 0 1 1 8 0M5 17a10 10 0 1 1 14 0",
     ];
     const phases = [
         "待命",
@@ -900,7 +904,7 @@
       target: "上报目标",
       limits: "资源预算",
       clock: "时间同步",
-      beacon_test: "Beacon 预留配置",
+      beacon_test: "Beacon 开关和旧版配置",
     };
     const btn = (a, t, c = "") =>
       '<button data-act="' + a + '" class="' + c + '">' + esc(t) + "</button>";
@@ -1050,6 +1054,9 @@
       port: "UDP 端口",
       topic: "MQTT Topic",
       timeout_ms: "发送超时",
+      auto_start: "开机自动实验",
+      rf_gate: "RF Gate · 每次启动需确认",
+      country: "设备监管区域",
     };
     function field(f) {
       let k = f.key,
@@ -1065,7 +1072,7 @@
           "手动",
           "自动监测",
           "按计划",
-          "Beacon · 未实现",
+          "Beacon 实验自动启动",
         ],
         "net.mode": ["禁用", "STA", "SoftAP", "AP + STA"],
         "net.policy": ["网络优先", "扫描优先", "分时轮换", "固定信道", "离线"],
@@ -1810,8 +1817,171 @@
       "reporting.push",
       "target.url",
     ];
+    let lab = [], labRev, labState, selected = 0, labDirty = false, labLoadError = "";
+    function labCurrentForm() {
+      if (!$("lab-name")) return null;
+      let val = x => $("lab-" + x).value, checked = x => $("lab-" + x).checked;
+      return {
+        id: selected, name: val("name"), ssid: val("ssid"), note: val("note"),
+        country: val("cc").toUpperCase() + val("env"),
+        enabled: checked("enabled"), hidden: checked("hidden"), rsn: checked("rsn"),
+        channel: +val("channel"), seconds: +val("seconds")
+      };
+    }
+    function labIsDirty() {
+      let cur = labCurrentForm();
+      if (!cur) return false;
+      let saved = lab.find(q => q.id === selected) || {
+        id: selected, name: "Lab-" + selected, ssid: "RF-Lab", country: "CN ",
+        channel: 1, seconds: 10, note: "", enabled: false, hidden: false, rsn: false
+      };
+      let keys = Object.keys(cur).sort();
+      return JSON.stringify(cur, keys) !== JSON.stringify(saved, keys);
+    }
+    async function readLab() {
+      labLoadError = "";
+      labState = await rpc("beacon.status");
+      try {
+        let r = await rpc("beacon.list");
+        lab = r.profiles;
+        labRev = r.rev;
+      } catch (e) {
+        lab = [];
+        labRev = labState.rev;
+        labLoadError = e.message || String(e);
+      }
+      labDirty = false;
+    }
+    function labSummary() {
+      if (!link) return "连接中断，状态未知";
+      let s = labState;
+      if (!s) return "状态未知，请重新读取";
+      let reason = ({
+        idle: "待命", waiting_ota: "等待固件确认", waiting_gate: "等待本次开机确认",
+        waiting_ready: "等待系统就绪", retry_wait: "等待自动重试", starting: "启动中",
+        running: "测试中", timeout: "到时结束", cancelled: "已停止",
+        start_failed: "启动失败", auto_failed: "自动启动失败",
+        driver_failed: "驱动失败", release_failed: "释放失败，请重试停止"
+      })[s.reason] || s.reason;
+      let storeMap = {
+        ok: "正常", empty: "未保存（沿用旧槽）", read_error: "读取失败",
+        crc_error: "CRC 损坏", version_error: "版本/长度异常",
+        content_error: "内容非法", ambiguous: "提交结果不确定", unloaded: "未加载"
+      };
+      let storeLabel = storeMap[s.storeState] || s.storeState || "未知";
+      let verText = (s.offlinePreviewSupported ? "离线预览可用" : "离线预览不可用") +
+        " · 2.4G 空口" + (s.tx24Verified ? "已验" : "未验") +
+        " · 5G 候选" + (s.tx5Verified ? "已验" : (s.tx5Supported ? "区域允许/未空口验" : "当前区域未允许"));
+      let drvText = s.lastDriverChannel
+        ? ("上次信道 " + s.lastDriverChannel + (s.lastDriverAccepted ? " 已接受" : " 拒绝(" + s.lastDriverError + ")"))
+        : "本次启动尚无驱动记录";
+      let modeText = s.runCount > 1
+        ? ("同信道轮发 " + s.runCount + " 项")
+        : ("单项运行(1/" + (caps.maxProfiles || 32) + ")");
+      return '<div class="grid">' +
+        card(reason, "实例 " + s.instance, "配置版本 " + s.runRev + " · 错误码 " + s.result + (s.releaseError ? " · 释放错 " + s.releaseError : "")) +
+        card("设备配置 / 驱动区域", s.region + " / " + (state.driverCountry || "未读取"), "RF Gate " + (s.required ? "待确认" : s.gate ? "已确认" : "关闭") + " · 存储 " + storeLabel) +
+        card("驱动接受 / 剩余秒数", s.accepted + " / " + Math.ceil(s.remainingMs / 1000), "驱动计数 · 已用 " + s.elapsedMs + " ms · " + modeText) +
+        card("候选 / 区域允许信道", (s.candidateChannels || "—") + " / " + (s.regionAllowedChannels || "无"), verText + " · " + drvText) + "</div>" +
+        (s.storeState && !["ok", "empty", "unloaded"].includes(s.storeState)
+          ? '<p class="warn">Beacon 列表存储异常（' + esc(storeLabel) + '，错误 ' + esc(s.storeError) + '）。可通过下方保存或导入覆盖恢复，不影响其他配置或历史。</p>' : "") +
+        (labLoadError ? '<p class="warn">列表读取失败：' + esc(labLoadError) + '</p>' : "") +
+        (s.managementConflict ? '<p class="warn">管理无线服务占用射频，仍可离线预览。</p>' : "") +
+        (s.admissionError ? '<p class="warn">上次启动未通过 · ' + esc(s.admissionError) + '，请检查配置、区域、任务和资源。</p>' : "") +
+        (s.instance ? "<p>上次实例 · " + (s.runCount > 1 ? ("同信道轮发 " + esc(s.runCount) + " 项（首槽 " + esc(s.index) + "）") : ("槽 " + esc(s.index))) + " · 信道 " + esc(s.runChannel) + " · 首项帧内 " + esc(s.runCountry) + "</p>" : "");
+    }
+    function labPage() {
+      if (!caps.beacon) return section("Beacon","固件未提供此服务");
+      let q = lab.find(x=>x.id===selected) || {id:selected, name:"Lab-"+selected,ssid:"RF-Lab",country:"CN ",channel:1,seconds:10,note:""};
+      let input=(k,t,attr="")=>'<label>'+t+'<input id="lab-'+k+'" value="'+esc(q[k])+'" '+attr+'></label>';
+      let flag=(k,t)=>'<label><input type="checkbox" id="lab-'+k+'" '+(q[k]?"checked":"")+'> '+t+'</label>';
+      return section("屏蔽实验 · 2.4 / 5 GHz",'<div id="labStatus">'+labSummary()+'</div>'+
+        '<p>仅限合规屏蔽环境。先停止监测，关闭 BLE 和 Wi-Fi 管理，重启后用 USB 操作。选择真实设备区域。只列出候选信道，实际可用范围受设备区域和驱动限制。</p>'+
+        btn("lab:read","重新读取")+btn("lab:confirm","确认本次开机 RF Gate")+btn("lab:stop","停止实验","danger")+
+        fields(schema.filter(f=>["region.country","beacon_test.enabled","beacon_test.rf_gate","beacon_test.auto_start","system.mode"].includes(f.key)))+
+        btn("review","审阅系统配置")+'<p>自动模式按首个已启用项的信道，同信道轮发该信道下全部已启用项（单射频不支持跨信道并发）。系统开关与下方列表分别保存。</p>')+
+        section("测试配置 · "+lab.length+" / 32",'<select style="max-width:100%" id="labSelect">'+Array.from({length:32},(_,i)=>{
+          let x=lab.find(t=>t.id===i);
+          return '<option value="'+i+'" '+(i===selected?"selected":"")+'>'+i+' · '+(x?esc(x.name)+(x.enabled?" · 启用":" · 停用"):"空位")+'</option>';
+        }).join("")+'</select><div class="grid">'+input("name","名称 · 16 字节")+input("ssid","SSID · 32 字节")+
+        '<label>帧内国家码<input id="lab-cc" maxlength="2" list="labCodes" value="'+esc(q.country.slice(0,2))+'"><datalist id="labCodes">'+
+        ["CN","US","JP","GB","DE","AU","CA","KR"].map(c=>'<option>'+c+'</option>').join("")+'</datalist></label>'+
+        '<label>环境<select id="lab-env">'+[" ","I","O"].map((v,i)=>'<option value="'+v+'" '+(q.country[2]===v?"selected":"")+'>'+["不限","室内","室外"][i]+'</option>').join("")+'</select></label>'+
+        '<label>频段与信道<select id="lab-channel">'+[1,2,3,4,5,6,7,8,9,10,11,36,40,44,48].map(ch=>
+          '<option value="'+ch+'" '+(q.channel===ch?"selected":"")+'>'+(ch>14?"5":"2.4")+" GHz · "+ch+"</option>").join("")+"</select></label>"+input("seconds","时长 · 1–120 秒",'type="number" min="1" max="120"')+
+        input("note","备注 · 32 字节")+flag("enabled","启用此项")+flag("hidden","隐藏 SSID")+flag("rsn","声明 WPA2-PSK")+
+        '</div><p>Country IE 只影响帧内容。安全声明不提供接入。切换前请保存当前项。</p>'+
+        btn("lab:preview","校验并预览")+btn("lab:frame","导出离线帧")+btn("lab:save","保存当前项","primary")+btn("lab:copy","复制到空位")+btn("lab:delete","删除")+
+        btn("lab:start","启动当前已保存项")+btn("lab:startAll","轮发当前信道全部启用项")+'<pre style="white-space:pre-wrap;overflow-wrap:anywhere" id="labHex"></pre>')+
+        section("列表备份",'<input type="file" id="labFile" accept=".json">'+btn("lab:import","导入并替换列表")+btn("lab:export","导出已保存列表"));
+    }
+    document.addEventListener("change", e => {
+      if (e.target.id === "labSelect") {
+        let next = +e.target.value;
+        if (labIsDirty() && !confirm("当前槽位有未保存的修改，切换将放弃草稿，是否继续？")) {
+          e.target.value = String(selected);
+          return;
+        }
+        selected = next;
+        labDirty = false;
+        render();
+      } else if (e.target.id && e.target.id.startsWith("lab-")) {
+        labDirty = labIsDirty();
+      }
+    });
+    document.addEventListener("input", e => {
+      if (e.target.id && e.target.id.startsWith("lab-")) labDirty = labIsDirty();
+    });
+    async function labAction(k){
+      let val=x=>$("lab-"+x).value, checked=x=>$("lab-"+x).checked;
+      let profile={id:selected,name:val("name"),ssid:val("ssid"),note:val("note"),country:val("cc").toUpperCase()+val("env"),
+        enabled:checked("enabled"),hidden:checked("hidden"),rsn:checked("rsn"),channel:+val("channel"),seconds:+val("seconds")};
+      if(k==="export") return saveFile("profiles.json",[JSON.stringify(lab,null,2)]);
+      if(k==="preview"||k==="frame"){
+        let r=await rpc("beacon.preview",{profile});
+        if(k==="frame")saveFile("preview-"+selected+".bin",[Uint8Array.from(r.frame.match(/../g),h=>parseInt(h,16))]);
+        $("labHex").textContent="离线样本 · 无 FCS\n"+r.frame;
+        return;
+      }
+      if(k==="stop"||k==="confirm"){
+        await rpc("beacon."+k,k==="stop"?(labState?{instance:labState.instance}:{}):{});
+        labState=await rpc("beacon.status");
+        await refresh();
+        $("labStatus").innerHTML=labSummary();
+        return;
+      }
+      else if(k==="start"){
+        if(JSON.stringify(profile,Object.keys(profile).sort())!==JSON.stringify(lab.find(q=>q.id===selected),Object.keys(profile).sort()))throw Error("请先保存当前项");
+        await rpc("beacon.start",{index:selected,rev:labRev});
+      } else if(k==="startAll"){
+        if(labIsDirty())throw Error("当前槽位有未保存修改，请先保存后再启动轮发");
+        await rpc("beacon.start",{all:true,channel:profile.channel,rev:labRev});
+      } else if(k==="read"){
+        if(labIsDirty() && !confirm("当前槽位有未保存的修改，重新读取将放弃草稿，是否继续？"))return;
+      } else {
+        let profiles=lab.filter(q=>q.id!==selected);
+        if(k==="copy"){
+          profile.id=Array.from({length:32},(_,i)=>i).find(i=>!lab.some(q=>q.id===i));
+          if(profile.id===undefined)throw Error("32 个位置已满");
+          profiles=[...lab,profile];
+        } else if(k==="import"){
+          let file=$("labFile").files[0];
+          if(!file||file.size>32768)throw Error("请选择列表 JSON（最多 32 KiB）");
+          profiles=JSON.parse(await file.text());
+          if(!confirm("替换设备上完整的实验列表？"))return;
+        } else if(k==="delete"){
+          if(!confirm("删除当前项？"))return;
+        } else profiles.push(profile);
+        let r = await rpc("beacon.replace", { profiles, rev: labRev });
+        if (rev === labRev) rev = r.rev;
+        selected = profile.id;
+        labDirty = false;
+      }
+      await readLab();await refresh();render();
+    }
     function content() {
       if (!state.firmware) return welcome();
+      if (page===12) return labPage();
       if (!page) return overview();
       if (page <= 4) return monitorView();
       if (page === 5) return historyPage();
@@ -1861,7 +2031,7 @@
                   j.mask,
                   j.runs + "/" + j.failures + (j.retryCount ? " (重试" + j.retryCount + ")" : ""),
                   raw(
-                    btn("runJob:" + j.id, "运行") +
+                    btn("editJob:" + j.id, "编辑") + btn("runJob:" + j.id, "运行") +
                       " " +
                       btn("cancelJob:" + j.id, "取消") +
                       (j.id > 0 ? " " + btn("delJob:" + j.id, "删除", "danger") : ""),
@@ -1870,6 +2040,15 @@
               ) +
               '<div class="grid"><label>槽位 ID (0-7，0仅存扩展重试)<input id="jId" type="number" min="0" max="7" value="1"></label>' +
               '<label>名称<input id="jName" value="job-1"></label>' +
+              '<label>启用任务<input id="jEnabled" type="checkbox" checked></label>' +
+              '<label>日历起始 · 当天分钟<input id="jMinute" type="number" min="0" max="1439" value="0"></label>' +
+              '<label>结束分钟 · 0 使用默认窗口<input id="jEnd" type="number" min="0" max="1440" value="0"></label>' +
+              '<label>星期掩码 · 周日 1 至周六 64，每天 127<input id="jDays" type="number" min="0" max="127" value="127"></label>' +
+              '<label>阈值 · 字节或次数<input id="jThreshold" type="number" min="1" max="10000000" value="1"></label>' +
+              '<label>持续秒数<input id="jHold" type="number" min="1" max="86400" value="5"></label>' +
+              '<label>冷却秒数<input id="jCool" type="number" min="0" max="86400" value="60"></label>' +
+              '<label>轮次上限 · 0 不限<input id="jRounds" type="number" min="0" max="100000" value="0"></label>' +
+              '<label>上报目标 · -1 使用默认<input id="jTarget" type="number" min="-1" max="3" value="-1"></label>' +
               '<label>触发<select id="jTrig"><option value="0">手动</option><option value="1">周期</option><option value="2">日历</option><option value="3">低空间</option><option value="4">写错</option><option value="5">活跃度</option></select></label>' +
               '<label>动作<select id="jAct"><option value="0">监测</option><option value="1">上报</option></select></label>' +
               '<label>周期(秒)<input id="jPer" type="number" value="300"></label>' +
@@ -1950,7 +2129,7 @@
                   t.ackError +
                   (t.bindConflict ? " · 目的地冲突(需迁移)" : ""),
                 raw(
-                  btn("runTarget:" + t.id, "触发") +
+                  btn("editTarget:" + t.id, "编辑") + btn("runTarget:" + t.id, "触发") +
                     (t.source === 2 && t.ackMode
                       ? " " + btn("migrateTarget:" + t.id, "核验迁移")
                       : "") +
@@ -1958,9 +2137,14 @@
                 ),
               ]),
             ) +
-              '<p>槽位 0 的地址、主题、周期、格式和归档模式由下方 target.*/reporting.* 管理；此处对槽位 0 仅保存名称、归档确认主题与令牌。</p>' +
+              '<p>槽位 0 的地址、主题、周期、格式和归档模式由下方 target.*/reporting.* 管理；此处对槽位 0 仅保存名称、过滤条件、归档确认主题与令牌。</p>' +
               '<div class="grid"><label>目标 ID (0-3)<input id="tId" type="number" min="0" max="3" value="1"></label>' +
               '<label>名称<input id="tName" value="target-1"></label>' +
+              '<label>端口<input id="tPort" type="number" min="1" max="65535" value="9010"></label>' +
+              '<label>记录类型掩码 · 0 全部<input id="tTypes" type="number" min="0" max="4095" value="0"></label>' +
+              '<label>协议<select id="tProto"><option value="0">全部</option><option value="1">Wi-Fi</option><option value="2">BLE</option><option value="3">802.15.4</option><option value="4">ED</option></select></label>' +
+              '<label>频段<select id="tBand"><option value="0">全部</option><option value="24">2.4 GHz</option><option value="5">5 GHz</option></select></label>' +
+              '<label>信道 · 0 全部<input id="tChannel" type="number" min="0" max="177" value="0"></label>' +
               '<label>目标 URL<input id="tUrl" placeholder="http://192.168.1.10:9010/"></label>' +
               '<label>来源<select id="tSrc"><option value="0">状态</option><option value="1">摘要</option><option value="2">历史增量</option></select></label>' +
               '<label>归档槽(0-3)<input id="tCli" type="number" min="0" max="3" value="1"></label>' +
@@ -1988,7 +2172,11 @@
                 [
                   caps.https ? "支持" : "未编译",
                   caps.mdns ? "支持" : "未支持",
-                  caps.beacon ? "支持" : "PR5 预留",
+                  caps.beacon
+                    ? ("已编入 · 同信道轮发(最多" + (caps.beaconMaxSameChannel || caps.maxProfiles || 32) + "项) · 2.4G空口" +
+                       (caps.beacon24AirVerified ? "已验" : "未验") + " · 5G候选" +
+                       (caps.beacon5AirVerified ? "已验" : "未验"))
+                    : "未编入",
                   caps.maxTargets || 4,
                   caps.maxJobs || 8,
                   state.degradedConfig ? "降级恢复" : "正常",
@@ -2193,7 +2381,7 @@
         jobList = (await rpc("jobs.list").catch(() => ({ jobs: [] }))).jobs || [];
         targetList = (await rpc("targets.list").catch(() => ({ targets: [] }))).targets || [];
         await refresh();
-        let nextKey = (base["system.name"] || "") + "|" + (state.generation || "");
+        let nextKey = (base["system.name"] || "") + "|" + (state.generation || "") + "|" + (state.firmware || "");
         let sameDevice = Boolean(lastDeviceKey && lastDeviceKey === nextKey);
         lastDeviceKey = nextKey;
         if (!sameDevice) {
@@ -2204,12 +2392,19 @@
           liveGen = 0;
           missing = 0;
           query = download = pending = null;
+          lab = [];
+          labRev = undefined;
+          labState = null;
+          selected = 0;
+          labDirty = false;
+          labLoadError = "";
         } else if (pending) {
           let p = pending;
           rpc(p.cmd, {}, p.id)
             .then(() => toast("已恢复待定请求终态：" + p.cmd))
             .catch(err);
         }
+        if (page === 12 && caps.beacon) await readLab();
         schema = [];
         do {
           let r = await rpc("schema", { offset: schema.length });
@@ -2312,6 +2507,7 @@
         $("review").close();
         await loadConfig();
         caps = await rpc("cap").catch(() => ({}));
+        if (page === 12 && caps.beacon) await readLab();
         jobList = (await rpc("jobs.list").catch(() => ({ jobs: [] }))).jobs || [];
         targetList = (await rpc("targets.list").catch(() => ({ targets: [] }))).targets || [];
         await refresh();
@@ -2342,7 +2538,26 @@
       }
       if (a === "bonds.clear" && !confirm("清除已绑定的 BLE 设备？")) return;
       if (a === "connect") return $("connect").click();
+      if(a==="lab")return labAction(k);
+      if(a==="editJob"||a==="editTarget"){
+        const job=a==="editJob", item=(job?jobList:targetList).find(x=>x.id===+k);
+        const map=job?{jId:"id",jName:"name",jTrig:"trigger",jAct:"action",jPer:"periodS",
+          jDur:"durationS",jMask:"mask",jConf:"conflict",jPrio:"priority",jMiss:"missPolicy",
+          jGrace:"graceMin",jMaxR:"maxRetries",jRetS:"retryS",jMinute:"minute",jEnd:"endMinute",
+          jDays:"days",jThreshold:"threshold",jHold:"holdS",jCool:"cooldownS",jRounds:"rounds",jTarget:"targetId"}:
+          {tId:"id",tName:"name",tReply:"ackTopic",tUrl:"url",tPort:"port",tTopic:"topic",
+          tFmt:"format",tAck:"ackMode",tTimeout:"timeoutMs",tBatch:"batch",tRetry:"retryS",tSrc:"source",
+          tCli:"client",tPer:"periodS",tTypes:"types",tProto:"protocol",tBand:"band",tChannel:"channel"};
+        for(const [id,key] of Object.entries(map))$(id).value=item[key];
+        $(job?"jEnabled":"tEnabled").checked=!!item.enabled;
+        if(!job)$("tTok").value="";
+        $(job?"jName":"tName").focus();
+        return;
+      }
       if (a === "go") {
+        if (page === 12 && +k !== 12 && labIsDirty() && !confirm("Beacon 配置槽有未保存的修改，离开将放弃草稿，是否继续？"))
+          return;
+        if (+k === 12 && caps.beacon) await readLab();
         page = +k;
         $("side").classList.remove("open");
         render();
@@ -2441,6 +2656,7 @@
           let jp = {
             id: jid,
             name: $("jName").value,
+            cooldownS: +$("jCool").value, endMinute: +$("jEnd").value,
             conflict: +$("jConf").value,
             priority: +$("jPrio").value,
             missPolicy: +$("jMiss").value,
@@ -2450,7 +2666,10 @@
           };
           if (jid > 0) {
             Object.assign(jp, {
-              enabled: true,
+              enabled: $("jEnabled").checked,
+              minute: +$("jMinute").value, days: +$("jDays").value,
+              holdS: +$("jHold").value, threshold: +$("jThreshold").value,
+              rounds: +$("jRounds").value, targetId: +$("jTarget").value,
               trigger: +$("jTrig").value,
               action: +$("jAct").value,
               periodS: +$("jPer").value,
@@ -2479,10 +2698,12 @@
             id: tid,
             name: $("tName").value,
             ackTopic: $("tReply").value,
+            types: +$("tTypes").value, protocol: +$("tProto").value,
+            band: +$("tBand").value, channel: +$("tChannel").value,
           };
           if (tid > 0) {
             Object.assign(tp, {
-              enabled: $("tEnabled").checked,
+              enabled: $("tEnabled").checked, port: +$("tPort").value,
               format: +$("tFmt").value,
               ackMode: +$("tAck").value,
               topic: $("tTopic").value,
@@ -2669,6 +2890,10 @@
           if (r.stale) { events = []; missing = 0; }
           missing += Number(r.missing || 0);
           events = events.concat(r.events).slice(-160);
+        }
+        if (page===12 && $("labStatus")){
+          labState=await rpc("beacon.status");
+          if($("labStatus"))$("labStatus").innerHTML=labSummary();
         }
         if (!page) render();
         else if (page <= 4) {

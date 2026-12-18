@@ -1,6 +1,7 @@
 #include "monitor_internal.h"
 #include "radio.h"
 #include "history_internal.h"
+#include "esp_heap_caps.h"
 #include "esp_random.h"
 #include "filters.h"
 #include "freertos/semphr.h"
@@ -17,13 +18,16 @@ typedef struct {
     unsigned mask, enabled;
 } plan_t;
 typedef enum { START, STOP, PAUSE, RESUME, APPLY, SELECT_MASK } operation_t;
-static struct {
+typedef struct {
     plan_t plan;
+    plan_t next_plan;
     radio_t radio;
     int64_t deadline, paused_at, confirmed;
     bool running, paused, cancelling, failed, early;
     uint64_t before;
-} worker;
+} worker_state_t;
+static worker_state_t *worker_mem;
+#define worker (*worker_mem)
 static monitor_status_t snapshot;
 static int64_t transition_start, confirmed_at;
 static SemaphoreHandle_t view, clients, done;
@@ -91,10 +95,12 @@ static void shuffle(scan_t *w)
         w->channels[k] = tmp;
     }
 }
-static struct {
+typedef struct {
     probe_config_t config;
     unsigned mask;
-} request;
+} request_state_t;
+static request_state_t *request_mem;
+#define request (*request_mem)
 static atomic_bool initialized, initializing;
 
 static void publish(const monitor_status_t *s)
@@ -277,16 +283,16 @@ static esp_err_t change(operation_t op)
         }
     }
     r->status.failed_driver = RF_NONE;
-    static plan_t next;
+    plan_t *next = &worker.next_plan;
     r->status.restore_error = ESP_OK;
 
-    esp_err_t err = prepare(&next, &request.config, op == APPLY ? worker.plan.mask : request.mask);
+    esp_err_t err = prepare(next, &request.config, op == APPLY ? worker.plan.mask : request.mask);
     if (!err && !accept()) err = ESP_ERR_TIMEOUT;
     r->status.plan_error = err;
     if (err) {
         if (worker.running) {
             // The SDK may already have changed filter/country. Restore before resuming.
-            r->status.restore_error = prepare(&next, &worker.plan.config, worker.plan.mask);
+            r->status.restore_error = prepare(next, &worker.plan.config, worker.plan.mask);
             if (r->status.restore_error) {
                 pipeline_finish(MON_FAULT);
                 worker.running = false;
@@ -299,11 +305,11 @@ static esp_err_t change(operation_t op)
         return err;
     }
     if (worker.paused) worker.paused_at = esp_timer_get_time();
-    worker.plan = next;
+    worker.plan = *next;
     worker.running = true;
     r->cursor = r->credit = 0;
-    pipeline_begin(&next.config, next.enabled, worker.paused, op == START, op == APPLY || op == START);
-    driver_commit_plan(next.enabled);
+    pipeline_begin(&next->config, next->enabled, worker.paused, op == START, op == APPLY || op == START);
+    driver_commit_plan(next->enabled);
     phase(worker.paused ? MON_PAUSED : MON_READY);
     return ESP_OK;
 }
@@ -476,14 +482,21 @@ esp_err_t monitor_init(void)
     if (atomic_exchange(&initializing, true)) return ESP_ERR_INVALID_STATE;
     esp_err_t err = pipeline_init();
     if (!err) {
+        if (!worker_mem)
+            worker_mem = heap_caps_calloc(1, sizeof(*worker_mem), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!request_mem)
+            request_mem = heap_caps_calloc(1, sizeof(*request_mem), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (!clients) clients = xSemaphoreCreateMutex();
         if (!view) view = xSemaphoreCreateMutex();
         if (!done) done = xSemaphoreCreateBinary();
         if (!commands) commands = xQueueCreate(1, sizeof(operation_t));
-        worker.radio.ops = &drivers;
-        if (!clients || !view || !done || !commands ||
-            xTaskCreate(scheduler, "radio", 8192, NULL, 6, &task) != pdPASS)
+        if (!worker_mem || !request_mem || !clients || !view || !done || !commands) {
             err = ESP_ERR_NO_MEM;
+        } else {
+            worker.radio.ops = &drivers;
+            if (xTaskCreate(scheduler, "radio", 8192, NULL, 6, &task) != pdPASS)
+                err = ESP_ERR_NO_MEM;
+        }
     }
     atomic_store(&initialized, !err);
     atomic_store(&initializing, false);

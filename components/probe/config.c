@@ -129,7 +129,7 @@ static const field_t fields[] = {
     OPT(reporting.push), OPT(reporting.pull), SEC(reporting.period_s,1,86400),
     ENUM(reporting.format,3,false), FLAG(transport.usb), OPT(transport.ble), OPT(transport.wifi),
     NUMBER(transport.usb_chunk,64,4096,false,FIELD_UINT,"bytes"), NUMBER(transport.ble_chunk,20,512,false,FIELD_UINT,"bytes"),
-    NUM(transport.wifi_port,1,65535,false), FLAG(beacon_test.enabled),
+    NUM(transport.wifi_port,1,65535,false), OPT(beacon_test.enabled),
     NUMBER(beacon_test.auto_start,0,1,false,FIELD_BOOL,NULL), NUMBER(beacon_test.rf_gate,0,1,false,FIELD_BOOL,NULL),
     NUM(beacon_test.count,0,PROBE_PROFILES,false),
     STR(beacon_test.profiles[0].ssid,0,NULL), STR(beacon_test.profiles[0].country_ie,0,NULL),
@@ -323,6 +323,13 @@ static bool listed(const char *value, const char *choices)
     return false;
 }
 
+bool probe_country_ie(const char *ie)
+{
+    if (!ie || strlen(ie)!=3) return false;
+    char cc[] = {ie[0],ie[1],0};
+    return listed(cc,countries+3) && strchr(" IO",ie[2]);
+}
+
 esp_err_t probe_validate(const probe_config_t *c)
 {
     if (!c) return ESP_ERR_INVALID_ARG;
@@ -361,7 +368,7 @@ esp_err_t probe_validate(const probe_config_t *c)
         strpbrk(c->target.url,"@?#") || (c->reporting.push && !*c->target.url) ||
         strspn(c->net.host,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")!=strlen(c->net.host))
         return ESP_ERR_INVALID_ARG;
-    if (c->transport.wifi || c->wifi_monitor.enabled || *c->wifi_monitor.channels) {
+    if (c->beacon_test.enabled || c->transport.wifi || c->wifi_monitor.enabled || *c->wifi_monitor.channels) {
         // esp_wifi_set_country_code list in the pinned v5.5.4 esp_wifi.h.
         static const char supported[]="00|AT|AU|BE|BG|BR|CA|CH|CN|CY|CZ|DE|DK|EE|ES|FI|FR|GB|GR|HK|HR|HU|IE|IN|IS|IT|JP|KR|LI|LT|LU|LV|MT|MX|NL|NO|NZ|PL|PT|RO|SE|SI|SK|TW|US";
         if (!listed(c->region.country,supported)) return ESP_ERR_NOT_SUPPORTED;
@@ -401,9 +408,7 @@ esp_err_t probe_validate(const probe_config_t *c)
             if (*p->ssid || *p->country_ie) return ESP_ERR_INVALID_ARG;
             continue;
         }
-        char cc[] = {p->country_ie[0], p->country_ie[1], 0};
-        if (!*p->ssid || strlen(p->country_ie) != 3 || !listed(cc,countries+3) ||
-             !strchr(" IO", p->country_ie[2])) return ESP_ERR_INVALID_ARG;
+        if (!*p->ssid || !probe_country_ie(p->country_ie)) return ESP_ERR_INVALID_ARG;
     }
     return unsupported ? ESP_ERR_NOT_SUPPORTED : ESP_OK;
 }

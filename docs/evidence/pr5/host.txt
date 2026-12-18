@@ -1,0 +1,46 @@
+tests/check_history.py
+schema maximum 7946 bytes cfg=4036
+configuration PASS
+PASS damaged first/middle/latest HM3, interrupted index, exact salvage, sync barrier
+PASS Flash STOP, busy, timeout, cancellation, async success/failure, expiry and cap
+PASS codecs 12 types compressed/raw, bounds, CRC, version, IQ and NaN
+PASS blank, unknown, IO, torn record, CRC quarantine, rollover, committed before index
+PASS multi-reader snapshot, gap vs filters, latest ID tombstone, protection, ACK and journal wrap
+PASS ordered/drop/stop, priorities, ACK masks, minima, hard cap, expiry and UTC rollback
+PASS rollup weighted stats, replacement cutpoints, uncertain time and session boundaries
+PASS partial, middle and tail loss, purge, new reader, cache overflow and flush failure
+PASS torn metadata, middle corruption, write limit, soft borrowing and cursor binding
+PASS reference ledger over 10020 appends and 15 remounts
+PASS same-page reuse, stale intent rejection, write allowance retry, rollup loss snapshots
+PASS first-record byte cuts, control witnesses, repeated interruption, unapproved damage
+PASS actual AP/BLE walks, independent Hz, overrun, retry TTL, collisions, metadata loss and deletion
+PASS accepted AP/BLE changes, RAM stop and drain, loss snapshots and batch deltas
+PASS provisional tokens, reverse bounds, stale filter, end, gap after persistence
+PASS full physical directory, cleanup off, sealed protection, ordered rollup across budgets
+PASS ordinary and rollup retirement: torn intent, 0/25/50/75/100% erase, replay cuts, reuse
+PASS HM3 v1 import, rotation cuts, partial deletion and interrupted bootstrap
+PASS streaming exports, cancellation and retry
+history PASS
+PASS independent HR3 v1 / CBOR / JSONL / CSV cross-check
+PASS SQLite rollback, uint64, idempotency, conflicts, gap and client isolation
+PASS HTTP socket, MQTT envelope, verify-prefix migration and four C export formats
+PASS nine negative closeout cases
+tests/check_parsers.py
+PASS ASan: 100000 exact-length inputs per parser, multi-service BLE, PHY IEs and legacy airtime
+tests/check_pr4.py
+PASS plan write/commit ambiguity, quarantine, reload Revision bump, read failure and corruption
+PASS SUBACK, wrong topic, incomplete, discontinuous and complete MQTT fragments
+PASS URL OTA streaming header across split chunks, truncation and wrong chip rejection
+PASS primary target preflight error propagation, quarantined Revision bump and validation
+PASS ACK loss/replay, local ACK failure, generation reset, receiver/client binding, migration verify, cooperative cancel, gap and partial index
+PASS primary epoch, queue cancellation, pause preservation and uncertain commit reload
+PASS 25ms polls, burst, silence, cooldown, missed windows, no listen, wrap, irregular cadence
+PASS queued job waits for I/O lease release after timed stop
+PASS queued job plan_gen, slot reuse, priority replacement and expiry
+PASS calendar retry queuing defers reservation, maxRetries=0 and NVS error reporting
+PASS wireless activity trigger session reset, pause, holdS and priority preservation
+PASS unselected activity expires on a silent window
+tests/check_pr5.py
+PASS ambiguous commit, corruption, gate, auto, conflicts, timeout, TX failure, release retry
+PASS 4 combinations, truncations, malformed IEs, negative expectations, synthetic pcap
+PASS 6 USB previews (offline samples only)

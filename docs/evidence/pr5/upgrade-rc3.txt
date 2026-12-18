@@ -1,0 +1,10 @@
+baseline 0dbad0bb94cf866b1462023de62c79841b688485b390eda3f2c35562a7973a5e [('0.5.0-rc3', 'ota_1', 2, '31672'), ('0.4.0', 'ota_0', 1, '31673'), ('0.4.0', 'ota_0', 2, '31673')] PASS config, key, TLS, generation, ACK, history sample and primary names
+baseline PASS duration_ms 105105 windows 2 resumes 2 high_delta 292
+{"minInternal": 13604, "internalLargest": 10240, "minPsram": 4713756, "rpcStack": 880, "radioStack": 2168, "parserStack": 4436}
+radio rx [486, 1142, 0, 56]
+rollback 5b9ef8faa8898a6b0901d5fac33b064b4c09aecb78a08870c8f18f6384f47f1a [('0.4.0', 'ota_0', 2, '31967'), ('0.5.0-rc3', 'ota_1', 1, '31968'), ('0.4.0', 'ota_0', 2, '31969')] PASS config, key, TLS, generation, ACK, history sample and primary names
+upgrade 8ea94a23d7b5824a3bd7b0278ccfbdd07ca1f8889cbb35514a4652b31966bbf5 [('0.4.0', 'ota_0', 2, '31969'), ('0.5.0-rc3', 'ota_1', 1, '31970'), ('0.5.0-rc3', 'ota_1', 2, '31970')] PASS config, key, TLS, generation, ACK, history sample and primary names
+upgrade PASS duration_ms 105109 windows 2 resumes 2 high_delta 295
+{"minInternal": 32104, "internalLargest": 16384, "minPsram": 4694096, "rpcStack": 1800, "radioStack": 2148, "parserStack": 4432}
+radio rx [511, 1115, 0, 56]
+PASS exact settings readback

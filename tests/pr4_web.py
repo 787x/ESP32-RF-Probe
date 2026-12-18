@@ -65,14 +65,38 @@ with create(0, port) as server, sync_playwright() as pw:
     page.wait_for_function("rows.length>0&&!busy")
     print("history rows", page.evaluate("rows.length"), flush=True)
     page.set_viewport_size({"width": 390, "height": 844})
-    for i in range(12):
+    for i in range(13):
         page.click("#menu")
         page.click(f'[data-act="go:{i}"]')
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), i
         if i == 0:
             page.screenshot(path="build-mgmt/mobile.png")
     assert not errors, errors
-    print("12 mobile pages PASS")
+    page.wait_for_selector("#labSelect")
+    assert page.evaluate("lab.length===0 && !labState.enabled && !labState.autoStart")
+    page.fill("#lab-ssid","RF-Test")
+    page.fill("#lab-cc","DE")
+    page.select_option("#lab-env","I")
+    page.check("#lab-hidden")
+    page.check("#lab-rsn")
+    page.click('[data-act="lab:preview"]')
+    page.wait_for_function("document.querySelector('#labHex').textContent.includes('0706444549')")
+    assert not page.evaluate("document.documentElement.scrollWidth>innerWidth")
+    assert not errors, errors
+    page.screenshot(path="build-mgmt/mobile-beacon.png")
+    page.click('[data-act="lab:save"]')
+    page.wait_for_function("!busy && lab.length===1 && lab[0].country==='DEI' && lab[0].hidden && lab[0].rsn")
+    page.click('[data-act="lab:copy"]')
+    page.wait_for_function("!busy && lab.length===2 && selected===1")
+    page.fill("#lab-cc","US")
+    page.click('[data-act="lab:save"]')
+    page.wait_for_function("!busy && lab[0].country==='DEI' && lab[1].country==='USI'")
+    page.on("dialog", lambda dialog: dialog.accept())
+    for i in [1,0]:
+        page.select_option("#labSelect",str(i))
+        page.click('[data-act="lab:delete"]')
+        page.wait_for_function("n=>!busy && lab.length===n",arg=i)
+    print("13 mobile pages, USB preview, save, copy, independent Country IE and delete PASS")
     browser.close()
     server.shutdown()
 port.close()
