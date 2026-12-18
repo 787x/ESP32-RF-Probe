@@ -747,6 +747,10 @@ static void rotate(int64_t now)
                         .airtime_fraction = a->airtime_fraction,
                         .estimated = a->estimated,
                         .ed_samples = a->ed.samples,
+                        .unique_bssid = a->unique_bssid,
+                        .bss_load = a->bss_load.samples
+                                        ? (int16_t)(a->bss_load.sum / a->bss_load.samples)
+                                        : -1,
                         .dbm = a->ed.samples ? (double)a->ed.sum / a->ed.samples : 0.0,
                     };
                 } else if (id == RF_ED && ch >= 11 && ch <= 26) {
@@ -764,6 +768,10 @@ static void rotate(int64_t now)
                         .airtime_fraction = a->airtime_fraction,
                         .estimated = a->estimated,
                         .ed_samples = a->ed.samples,
+                        .unique_bssid = a->unique_bssid,
+                        .bss_load = a->bss_load.samples
+                                        ? (int16_t)(a->bss_load.sum / a->bss_load.samples)
+                                        : -1,
                         .dbm = a->ed.samples ? (double)a->ed.sum / a->ed.samples : 0.0,
                     };
                 }

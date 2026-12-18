@@ -268,7 +268,8 @@ typedef struct {
     uint32_t frames;
     uint64_t listen_us, wait_us;
     float coverage, estimate_coverage, airtime_fraction;
-    uint32_t estimated, ed_samples;
+    uint32_t estimated, ed_samples, unique_bssid;
+    int16_t bss_load;
     double dbm;
 } monitor_channel_snapshot_t;
 

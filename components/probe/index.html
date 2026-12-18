@@ -298,6 +298,123 @@
       overflow: auto;
       max-height: 440px;
     }
+    .wBar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .wSeg {
+      display: inline-flex;
+      background: #eef3f5;
+      border-radius: 9px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .wSeg button {
+      border: 0;
+      background: transparent;
+      color: #46606e;
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .wSeg button.on {
+      background: #0d7a68;
+      color: #fff;
+    }
+    .apGrid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 10px;
+    }
+    .apCard {
+      border: 1px solid #dde7ea;
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: #fbfdfe;
+    }
+    .apTop {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .apSsid {
+      font-weight: 700;
+      font-size: 14px;
+      color: #132c38;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .apRssi {
+      font-weight: 700;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .apMeta {
+      font-size: 12px;
+      color: #546e7a;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .pill {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #e9f2f4;
+      color: #214554;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .pill.cc {
+      background: #e3f5ef;
+      color: #0b6e5c;
+    }
+    .pill.sec {
+      background: #f2eefb;
+      color: #553599;
+    }
+    .pill.warn {
+      background: #fff1df;
+      color: #9e5200;
+    }
+    .svgBox {
+      background: #141c24;
+      border-radius: 10px;
+      padding: 10px;
+      overflow-x: auto;
+    }
+    .svgBox svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .bestBox {
+      background: #f0f8f6;
+      border: 1px solid #cce7e1;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      font-size: 13px;
+      line-height: 1.8;
+    }
+    .stars {
+      letter-spacing: 1px;
+      font-size: 13px;
+    }
+    .mono {
+      font-family: Consolas, monospace;
+      font-size: 12px;
+    }
     progress {
       width: 100%;
       height: 10px;
@@ -839,12 +956,20 @@
       events = [],
       channelStats = {},
       channelPlan = {},
+      liveDevices = [],
+      bleDevices = [],
+      longRows = [],
+      longJob = null,
+      wifiTab = 0,
+      wifiBand = 5,
+      wifiSource = "live",
+      wifiTimeMode = "rssi",
       liveAfter,
       missing = 0,
       aps = [],
       rows = [],
       cursor = {},
-      filter = {},
+      filter = { reverse: true },
       busy = false,
       download,
       importText = "";
@@ -1470,15 +1595,415 @@
       for (let i = 0; i < a.length; i += 2) r += btn(a[i], a[i + 1]);
       return '<div class="row">' + r + "</div>";
     }
+    function hexToUtf8(h) {
+      if (!h || typeof h !== "string") return "";
+      try {
+        let a = new Uint8Array(h.length >> 1);
+        for (let i = 0; i < a.length; i++) a[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
+        return dec.decode(a).replace(/\0/g, "");
+      } catch {
+        return h;
+      }
+    }
+    function fmtMac(h) {
+      if (!h || h.length < 12) return h || "";
+      return h.slice(0, 12).match(/../g).join(":");
+    }
+    function fmtSec(sec) {
+      if (sec == null) return "";
+      let s = Number(sec), out = [];
+      if (s & 16) out.push("OWE");
+      if (s & 2) out.push("WPA");
+      if (s & 4) out.push("WPA2");
+      if (s & 8) out.push("WPA3");
+      if (!out.length) return s & 1 ? "WEP" : "OPEN";
+      return out.join(" / ");
+    }
+    function fmtAuth(a) {
+      return ["OPEN", "WEP", "WPA", "WPA2", "WPA/WPA2", "EAP", "WPA3", "WPA2/WPA3", "WAPI", "OWE"][a] || String(a ?? "");
+    }
+    function fmtBw(b) {
+      return { 1: "20 MHz", 2: "40 MHz", 3: "80 MHz", 4: "160 MHz", 5: "80+80 MHz" }[b] || String(b ?? "");
+    }
+    function fmtClock(utcUs, monoUs, valid) {
+      if (valid && utcUs && Number(utcUs) > 0) {
+        let d = new Date(Number(BigInt(utcUs) / 1000n));
+        let p = (n) => String(n).padStart(2, "0");
+        return p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+      }
+      return secs(monoUs);
+    }
+    function fmtSummary(e) {
+      if (!e) return "";
+      if (e.gap) return "历史缺口 " + e.b + "–" + e.c;
+      if (e.type === 0 || e.type === 1) {
+        let ssid = e.hidden ? "[隐藏 SSID]" : hexToUtf8(e.ssid) || (e.ssid ? e.ssid : "");
+        let parts = [];
+        if (ssid) parts.push(ssid);
+        if (e.bssid) parts.push(fmtMac(e.bssid));
+        if (e.country) parts.push("国家:" + e.country);
+        if (e.width) parts.push(e.width + "MHz");
+        if (e.gen >= 4) parts.push("Wi-Fi " + e.gen);
+        if (e.sec != null) parts.push(fmtSec(e.sec));
+        if (e.bssLoad != null) parts.push("负载 " + Math.round((e.bssLoad * 100) / 255) + "%");
+        return parts.join(" · ") || "—";
+      }
+      if (e.type === 3) {
+        let nm = hexToUtf8(e.name);
+        return [nm || "[无名称]", fmtMac(e.address || e.addr)].filter(Boolean).join(" · ") || "—";
+      }
+      if (e.type === 8) {
+        let fr = e.frames != null ? e.frames : e.b;
+        let ls = e.listen != null ? e.listen : e.a;
+        let parts = ["帧 " + (fr ?? 0)];
+        if (ls != null) parts.push("监听 " + (Number(ls) / 1000).toFixed(0) + " ms");
+        if (e.airtime != null) parts.push("空口 " + (Number(e.airtime) * 100).toFixed(1) + "%");
+        if (e.uniqueBssid != null) parts.push("AP " + e.uniqueBssid);
+        if (e.bssLoad != null) parts.push("负载 " + Math.round((e.bssLoad * 100) / 255) + "%");
+        return parts.join(" · ");
+      }
+      if (e.type === 6) {
+        return [e.bssids != null ? "BSSID " + e.bssids : "", e.ssids != null ? "SSID " + e.ssids : ""].filter(Boolean).join(" · ") || "窗口统计";
+      }
+      if (e.type === 5) return "能量 " + (e.dbm ?? e.a) + " dBm";
+      return "—";
+    }
+    const PALETTE = ["#2ecc71", "#c06cf5", "#f1c40f", "#ff6b6b", "#38bdf8", "#fb923c", "#34d399", "#e879f9", "#60a5fa", "#a3e635", "#f472b6", "#2dd4bf"];
+    function apColor(key) {
+      let h = 0;
+      for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+      return PALETTE[h % PALETTE.length];
+    }
+    function chFreq(ch) {
+      if (ch === 14) return 2484;
+      if (ch <= 13) return 2407 + ch * 5;
+      return 5000 + ch * 5;
+    }
+    function wifiAnalyze() {
+      let apMap = new Map(), chAgg = new Map();
+      let srcAps = wifiSource === "history"
+        ? longRows.filter((r) => !r.gap && (r.type === 1 || r.type === 0) && r.bssid)
+        : [
+            ...liveDevices.filter((r) => r.bssid),
+            ...events.filter((e) => (e.type === 1 || e.type === 0) && e.bssid),
+          ];
+      let srcChs = wifiSource === "history"
+        ? longRows.filter((r) => !r.gap && r.type === 8 && r.protocol === 1)
+        : Object.values(channelStats).filter((e) => e && e.protocol === 1);
+      for (let r of srcAps) {
+        let ch = Number(r.primary || r.ch || r.channel || 0);
+        if (!ch) continue;
+        let band = ch <= 14 ? 24 : 5;
+        if (band !== wifiBand) continue;
+        let bssid = fmtMac(r.bssid);
+        let rssi = Number(r.rssi);
+        let ts = r.utc_valid && Number(r.utc_us) ? Number(BigInt(r.utc_us) / 1000n) : Number(r.mono_us || r.us || 0) / 1000;
+        let cur = apMap.get(bssid);
+        if (!cur) {
+          cur = {
+            bssid,
+            ssid: r.hidden ? "" : hexToUtf8(r.ssid),
+            hidden: Boolean(r.hidden),
+            country: r.country || "",
+            primary: ch,
+            center0: Number(r.center0 || ch),
+            width: Number(r.width || 20),
+            gen: Number(r.gen || 0),
+            sec: r.sec,
+            bssLoad: r.bssLoad,
+            stations: r.stations,
+            rssi: Number.isFinite(rssi) ? rssi : -100,
+            minRssi: Number.isFinite(rssi) ? rssi : -100,
+            maxRssi: Number.isFinite(rssi) ? rssi : -100,
+            sumRssi: Number.isFinite(rssi) ? rssi : 0,
+            count: Number.isFinite(rssi) ? 1 : 0,
+            firstTs: ts,
+            lastTs: ts,
+            utcValid: Boolean(r.utc_valid),
+            points: [],
+          };
+          apMap.set(bssid, cur);
+        } else {
+          if (!cur.ssid && !r.hidden && r.ssid) cur.ssid = hexToUtf8(r.ssid);
+          if (!cur.country && r.country) cur.country = r.country;
+          if (r.width && r.width > cur.width) cur.width = Number(r.width);
+          if (r.center0) cur.center0 = Number(r.center0);
+          if (r.gen && r.gen > cur.gen) cur.gen = Number(r.gen);
+          if (r.sec != null) cur.sec = r.sec;
+          if (r.bssLoad != null) cur.bssLoad = r.bssLoad;
+          if (r.stations != null) cur.stations = r.stations;
+          if (Number.isFinite(rssi)) {
+            cur.rssi = rssi;
+            cur.minRssi = Math.min(cur.minRssi, rssi);
+            cur.maxRssi = Math.max(cur.maxRssi, rssi);
+            cur.sumRssi += rssi;
+            cur.count++;
+          }
+          if (ts) {
+            if (!cur.firstTs || ts < cur.firstTs) cur.firstTs = ts;
+            if (ts > cur.lastTs) cur.lastTs = ts;
+          }
+        }
+        if (Number.isFinite(rssi)) cur.points.push({ ts, rssi });
+      }
+      for (let c of srcChs) {
+        let ch = Number(c.ch || c.channel || 0);
+        if (!ch || (ch <= 14 ? 24 : 5) !== wifiBand) continue;
+        let listen = Number(c.listen ?? c.a ?? 0);
+        let frames = Number(c.frames ?? c.b ?? 0);
+        let air = c.airtime != null ? Number(c.airtime) : null;
+        let load = c.bssLoad != null ? Number(c.bssLoad) : null;
+        let ts = c.utc_valid && Number(c.utc_us) ? Number(BigInt(c.utc_us) / 1000n) : Number(c.mono_us || c.ts || 0) / 1000;
+        let cur = chAgg.get(ch) || { ch, samples: 0, framesSum: 0, listenSum: 0, airSum: 0, airN: 0, loadSum: 0, loadN: 0, points: [] };
+        if (listen > 0) {
+          cur.samples++;
+          cur.framesSum += frames;
+          cur.listenSum += listen;
+          if (air != null && Number.isFinite(air)) { cur.airSum += air; cur.airN++; }
+          if (load != null && Number.isFinite(load)) { cur.loadSum += load; cur.loadN++; }
+          cur.points.push({ ts, frames, air: air ?? 0 });
+        }
+        chAgg.set(ch, cur);
+      }
+      let apList = Array.from(apMap.values())
+        .map((a) => ({
+          ...a,
+          avgRssi: a.count ? Math.round(a.sumRssi / a.count) : a.rssi,
+          center0: a.center0 || a.primary,
+          width: a.width || 20,
+          points: a.points.sort((x, y) => x.ts - y.ts),
+        }))
+        .sort((x, y) => y.avgRssi - x.avgRssi);
+      return { apList, chAgg };
+    }
+    function apSpansCh(ap, ch) {
+      let half = (ap.width || 20) / 10;
+      return Math.abs(ch - (ap.center0 || ap.primary)) < half;
+    }
+    function renderWifiApCards(data) {
+      if (!data.apList.length) {
+        return "<p>当前" + (wifiSource === "history" ? "历史分析缓存" : "实时窗口") + "中暂无 " + (wifiBand === 24 ? "2.4 GHz" : "5 GHz") + " AP 数据。" + (wifiSource === "history" ? "请点击上方「加载最近 200 / 500 条历史」。" : "请先启动监测或点击「读取设备表」。") + "</p>";
+      }
+      return (
+        '<div class="apGrid">' +
+        data.apList
+          .map((a) => {
+            let col = a.avgRssi >= -60 ? "#0e9f6e" : a.avgRssi >= -75 ? "#d97706" : "#dc2626";
+            let chTxt = a.width > 20 && a.center0 !== a.primary ? a.primary + "(" + a.center0 + ")" : String(a.primary);
+            return (
+              '<div class="apCard">' +
+              '<div class="apTop"><span class="apSsid" title="' + esc(a.ssid || "[隐藏 SSID]") + '">' + esc(a.ssid || "[隐藏 SSID]") + '</span><span class="apRssi" style="color:' + col + '">' + a.avgRssi + " dBm</span></div>" +
+              '<div class="mono" style="color:#5e7584">' + esc(a.bssid) + " · 信道 " + chTxt + " · " + chFreq(a.primary) + " MHz · " + a.width + " MHz</div>" +
+              '<div class="apMeta">' +
+              (a.country ? '<span class="pill cc">国家码 ' + esc(a.country) + "</span>" : "") +
+              (a.gen >= 4 ? '<span class="pill">Wi-Fi ' + a.gen + "</span>" : "") +
+              (a.sec != null ? '<span class="pill sec">' + esc(fmtSec(a.sec)) + "</span>" : "") +
+              (a.bssLoad != null ? '<span class="pill warn">负载 ' + Math.round((a.bssLoad * 100) / 255) + "%" + (a.stations != null ? " · " + a.stations + " 终端" : "") + "</span>" : "") +
+              (a.count > 1 ? '<span class="pill">出现 ' + a.count + " 次 · " + a.minRssi + "~" + a.maxRssi + " dBm</span>" : "") +
+              "</div></div>"
+            );
+          })
+          .join("") +
+        "</div>"
+      );
+    }
+    function renderChannelRating(data) {
+      let chs = wifiBand === 24
+        ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        : [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165, 169, 173, 177];
+      let allowed = chs.filter((ch) => ![0, 1, 2, 3].includes(channelPlan[ch]));
+      let scoreCh = (ch) => {
+        let overlap = data.apList.filter((a) => apSpansCh(a, ch));
+        let penalty = 0;
+        for (let a of overlap) {
+          let w = Math.max(0.2, (a.avgRssi + 100) / 55);
+          penalty += (a.primary === ch ? 2.4 : 1.5) * w;
+        }
+        let agg = data.chAgg.get(ch);
+        let avgFrames = agg && agg.samples ? agg.framesSum / agg.samples : 0;
+        let avgAir = agg && agg.airN ? agg.airSum / agg.airN : 0;
+        let avgLoad = agg && agg.loadN ? agg.loadSum / agg.loadN : 0;
+        penalty += Math.min(3, avgFrames / 40) + Math.min(3, avgAir * 10) + Math.min(2, avgLoad / 128);
+        let stars = Math.max(0, Math.min(10, Math.round(10 - penalty)));
+        return { ch, stars, aps: overlap.length, avgFrames, avgAir, avgLoad, samples: agg ? agg.samples : 0 };
+      };
+      let rated20 = allowed.map(scoreCh);
+      let best20 = rated20.slice().sort((a, b) => b.stars - a.stars || a.aps - b.aps).slice(0, 6).map((x) => x.ch);
+      let groupBest = (groups) =>
+        groups
+          .filter((g) => g.chs.every((c) => allowed.includes(c)))
+          .map((g) => {
+            let sub = g.chs.map((c) => rated20.find((r) => r.ch === c));
+            return { center: g.center, stars: Math.min(...sub.map((s) => s.stars)), aps: Math.max(...sub.map((s) => s.aps)) };
+          })
+          .sort((a, b) => b.stars - a.stars || a.aps - b.aps)
+          .slice(0, 5)
+          .map((x) => x.center);
+      let b40 = wifiBand === 5 ? groupBest([[36,40,38],[44,48,46],[52,56,54],[60,64,62],[100,104,102],[108,112,110],[116,120,118],[124,128,126],[132,136,134],[140,144,142],[149,153,151],[157,161,159]].map(([a,b,c]) => ({ chs: [a, b], center: c }))) : [];
+      let b80 = wifiBand === 5 ? groupBest([[36,40,44,48,42],[52,56,60,64,58],[100,104,108,112,106],[116,120,124,128,122],[132,136,140,144,138],[149,153,157,161,155]].map((x) => ({ chs: x.slice(0, 4), center: x[4] }))) : [];
+      let b160 = wifiBand === 5 ? groupBest([[36,40,44,48,52,56,60,64,50],[100,104,108,112,116,120,124,128,114]].map((x) => ({ chs: x.slice(0, 8), center: x[8] }))) : [];
+      let starHtml = (n) => {
+        let col = n >= 7 ? "#16a34a" : n >= 4 ? "#d97706" : "#dc2626";
+        return '<span class="stars"><span style="color:' + col + '">' + "★".repeat(n) + '</span><span style="color:#cbd5e1">' + "★".repeat(10 - n) + "</span></span>";
+      };
+      return (
+        '<div class="bestBox"><b>推荐空闲信道（已排除当前监管受限/DFS关闭信道）</b><br>' +
+        "<b>20 MHz：</b>" + (best20.join(", ") || "—") +
+        (wifiBand === 5
+          ? "<br><b>40 MHz（中心）：</b>" + (b40.join(", ") || "—") +
+            "<br><b>80 MHz（中心）：</b>" + (b80.join(", ") || "—") +
+            "<br><b>160 MHz（中心）：</b>" + (b160.join(", ") || "—")
+          : "") +
+        "</div>" +
+        table(
+          ["信道评级", "信道", "重叠 AP 数", "窗均帧数", "空口估算", "平均 BSS Load", "统计窗口数"],
+          rated20.map((r) => [
+            { __html: starHtml(r.stars) },
+            r.ch + " (20 MHz)",
+            r.aps,
+            r.samples ? r.avgFrames.toFixed(1) : "—",
+            r.avgAir ? (r.avgAir * 100).toFixed(1) + "%" : "—",
+            r.avgLoad ? Math.round((r.avgLoad * 100) / 255) + "%" : "—",
+            r.samples || "—",
+          ]),
+        ) +
+        "<small>综合评分参考重叠 AP 数量与信号强度、窗均帧数、空口估算及 BSS Load，属于辅助选道参考而非物理频谱占空比。</small>"
+      );
+    }
+    function renderSpectrumSvg(data) {
+      let W = 820, H = 320, L = 46, R = 16, T = 20, B = 34;
+      let minX = wifiBand === 24 ? 0 : 32, maxX = wifiBand === 24 ? 15 : 181;
+      let sx = (ch) => L + ((ch - minX) / (maxX - minX)) * (W - L - R);
+      let sy = (dbm) => T + ((-20 - Math.max(-100, Math.min(-20, dbm))) / 80) * (H - T - B);
+      let grid = "";
+      for (let d = -20; d >= -100; d -= 10) {
+        let y = sy(d);
+        grid += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="#283542" stroke-width="1"/>';
+        grid += '<text x="' + (L - 6) + '" y="' + (y + 4) + '" fill="#8ea3b0" font-size="11" text-anchor="end">' + d + "</text>";
+      }
+      let ticks = wifiBand === 24 ? [1,2,3,4,5,6,7,8,9,10,11,12,13,14] : [36,48,60,100,112,124,136,149,161,173];
+      for (let ch of ticks) {
+        let x = sx(ch);
+        grid += '<line x1="' + x + '" y1="' + T + '" x2="' + x + '" y2="' + (H - B) + '" stroke="#222e3a" stroke-width="1"/>';
+        grid += '<text x="' + x + '" y="' + (H - 12) + '" fill="#8ea3b0" font-size="11" text-anchor="middle">' + ch + "</text>";
+      }
+      let shapes = "";
+      for (let a of data.apList) {
+        let col = apColor(a.bssid);
+        let half = wifiBand === 24 ? (a.width >= 40 ? 4 : 2) : a.width / 10;
+        let x1 = sx(Math.max(minX, a.center0 - half)), x2 = sx(Math.min(maxX, a.center0 + half));
+        let yTop = sy(a.avgRssi), yBot = sy(-100);
+        let lbl = (a.ssid || "[隐藏]") + " " + a.primary + (a.width > 20 ? "(" + a.center0 + ")" : "");
+        shapes += '<g><title>' + esc(lbl + " · " + a.bssid + " · " + a.avgRssi + " dBm · " + a.width + " MHz" + (a.country ? " · " + a.country : "")) + "</title>";
+        shapes += '<rect x="' + x1.toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + Math.max(4, x2 - x1).toFixed(1) + '" height="' + Math.max(2, yBot - yTop).toFixed(1) + '" fill="' + col + '" fill-opacity="0.22" stroke="' + col + '" stroke-width="2" rx="3"/>';
+        shapes += '<text x="' + ((x1 + x2) / 2).toFixed(1) + '" y="' + Math.max(T + 10, yTop - 4).toFixed(1) + '" fill="' + col + '" font-size="11" font-weight="600" text-anchor="middle">' + esc(lbl.slice(0, 22)) + "</text></g>";
+      }
+      return (
+        '<div class="svgBox"><svg viewBox="0 0 ' + W + " " + H + '">' +
+        grid + shapes +
+        '<text x="14" y="' + (H / 2) + '" fill="#8ea3b0" font-size="11" transform="rotate(-90 14 ' + (H / 2) + ')" text-anchor="middle">信号强度 (dBm)</text>' +
+        "</svg></div>" +
+        "<small>色块宽度按路由器实际中心信道与带宽（20/40/80/160 MHz）绘制；悬停可查看国家码与 BSSID。</small>"
+      );
+    }
+    function renderTimeSvg(data) {
+      let W = 820, H = 300, L = 48, R = 160, T = 18, B = 32;
+      let series = [];
+      if (wifiTimeMode === "rssi") {
+        series = data.apList
+          .filter((a) => a.points.length)
+          .slice(0, 10)
+          .map((a) => ({
+            name: (a.ssid || "[隐藏]").slice(0, 16) + " ch" + a.primary,
+            color: apColor(a.bssid),
+            pts: a.points.map((p) => ({ x: p.ts, y: p.rssi })),
+          }));
+      } else {
+        series = Array.from(data.chAgg.values())
+          .filter((c) => c.points.length && c.framesSum > 0)
+          .sort((a, b) => b.framesSum - a.framesSum)
+          .slice(0, 8)
+          .map((c, i) => ({
+            name: "信道 " + c.ch + " (" + c.framesSum + "帧)",
+            color: PALETTE[i % PALETTE.length],
+            pts: c.points.map((p) => ({ x: p.ts, y: p.frames })),
+          }));
+      }
+      let bar =
+        '<div class="wBar"><div class="wSeg">' +
+        '<button type="button" class="' + (wifiTimeMode === "rssi" ? "on" : "") + '" data-act="wTimeMode:rssi">AP 信号趋势 (dBm)</button>' +
+        '<button type="button" class="' + (wifiTimeMode === "channel" ? "on" : "") + '" data-act="wTimeMode:channel">信道繁忙度趋势 (帧数)</button>' +
+        "</div></div>";
+      if (!series.length) return bar + "<p>暂无足够的时间序列样本。切换到「长期历史聚合」并加载最近 200 / 500 条历史可查看跨时段趋势。</p>";
+      let allX = series.flatMap((s) => s.pts.map((p) => p.x));
+      let minX = Math.min(...allX), maxX = Math.max(...allX);
+      if (maxX <= minX) maxX = minX + 1;
+      let minY = wifiTimeMode === "rssi" ? -100 : 0;
+      let maxY = wifiTimeMode === "rssi" ? -20 : Math.max(10, ...series.flatMap((s) => s.pts.map((p) => p.y)));
+      let sx = (x) => L + ((x - minX) / (maxX - minX)) * (W - L - R);
+      let sy = (y) => T + ((maxY - Math.max(minY, Math.min(maxY, y))) / (maxY - minY)) * (H - T - B);
+      let grid = "";
+      for (let i = 0; i <= 4; i++) {
+        let v = minY + ((maxY - minY) * i) / 4, y = sy(v);
+        grid += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="#283542" stroke-width="1"/>';
+        grid += '<text x="' + (L - 6) + '" y="' + (y + 4) + '" fill="#8ea3b0" font-size="11" text-anchor="end">' + Math.round(v) + "</text>";
+      }
+      let lines = "";
+      series.forEach((s, idx) => {
+        if (s.pts.length === 1) {
+          let y = sy(s.pts[0].y);
+          lines += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="' + s.color + '" stroke-width="2" stroke-dasharray="4 3"/>';
+        } else {
+          let d = s.pts.map((p, i) => (i ? "L" : "M") + sx(p.x).toFixed(1) + "," + sy(p.y).toFixed(1)).join(" ");
+          lines += '<path d="' + d + '" fill="none" stroke="' + s.color + '" stroke-width="2"/>';
+        }
+        let ly = T + 14 + idx * 20;
+        lines += '<rect x="' + (W - R + 10) + '" y="' + (ly - 8) + '" width="10" height="10" rx="2" fill="' + s.color + '"/>';
+        lines += '<text x="' + (W - R + 24) + '" y="' + ly + '" fill="#d6e2e8" font-size="11">' + esc(s.name) + "</text>";
+      });
+      return bar + '<div class="svgBox"><svg viewBox="0 0 ' + W + " " + H + '">' + grid + lines + "</svg></div>";
+    }
+    function wifiAnalyzerView() {
+      let data = wifiAnalyze();
+      let controls =
+        '<div class="wBar">' +
+        '<div class="wSeg">' +
+        ["接入点", "信道评级", "信道图", "时间图"]
+          .map((t, i) => '<button type="button" class="' + (wifiTab === i ? "on" : "") + '" data-act="wTab:' + i + '">' + t + "</button>")
+          .join("") +
+        "</div>" +
+        '<div class="wSeg">' +
+        '<button type="button" class="' + (wifiBand === 24 ? "on" : "") + '" data-act="wBand:24">2.4 GHz</button>' +
+        '<button type="button" class="' + (wifiBand === 5 ? "on" : "") + '" data-act="wBand:5">5 GHz</button>' +
+        "</div>" +
+        '<div class="wSeg">' +
+        '<button type="button" class="' + (wifiSource === "live" ? "on" : "") + '" data-act="wSrc:live">实时窗口</button>' +
+        '<button type="button" class="' + (wifiSource === "history" ? "on" : "") + '" data-act="wSrc:history">长期历史 (' + longRows.length + ")</button>" +
+        "</div>" +
+        btn("loadLong:200", "加载最近 200 条历史") +
+        btn("loadLong:500", "500 条") +
+        (longJob && !longJob.done ? btn("stopLong", "停止加载") : "") +
+        "</div>" +
+        '<p id="longProgress" style="margin:0 0 10px;font-size:12px;color:#5e7584"></p>';
+      let body =
+        wifiTab === 0
+          ? renderWifiApCards(data)
+          : wifiTab === 1
+            ? renderChannelRating(data)
+            : wifiTab === 2
+              ? renderSpectrumSvg(data)
+              : renderTimeSvg(data);
+      return section("Wi-Fi 频谱与空闲信道分析", controls + body);
+    }
     function eventTable(list) {
       return table(
-        ["类型", "单调时间", "信道", "RSSI / ED", "质量", "窗口", "详情"],
+        ["类型", "时间", "信道", "RSSI / ED", "质量", "窗口", "详情"],
         list
           .slice()
           .reverse()
           .map((e) => [
             names[e.type],
-            secs(e.us),
+            fmtClock(e.utc_us, e.us, Boolean(e.utc_us)),
             e.ch || "—",
             e.rssi ?? e.dbm,
             e.partial
@@ -1487,7 +2012,7 @@
                 ? "归属未知"
                 : qualities[e.quality] || "已观测",
             e.window,
-            JSON.stringify(e),
+            { __html: '<span title="' + esc(JSON.stringify(e)) + '">' + esc(fmtSummary(e)) + "</span>" },
           ]),
       );
     }
@@ -1576,15 +2101,39 @@
         "</small>"
       );
     }
+    function renderDeviceList(forBle) {
+      let arr = forBle ? bleDevices : liveDevices;
+      if (!arr.length) return "<p>暂无当前窗口设备，点击「刷新设备表」或开启监测后自动刷新。</p>";
+      return forBle
+        ? table(
+            ["名称", "地址", "RSSI", "出现次数", "类型"],
+            arr.map((r) => [hexToUtf8(r.name) || "[无名称]", fmtMac(r.address), r.rssi, r.appearances || 1, r.advType]),
+          )
+        : table(
+            ["SSID", "BSSID", "信道", "带宽", "RSSI", "国家码", "代际", "加密", "BSS Load"],
+            arr.map((r) => [
+              r.hidden ? "[隐藏]" : hexToUtf8(r.ssid) || "—",
+              fmtMac(r.bssid),
+              r.primary || r.ch,
+              (r.width || 20) + " MHz",
+              r.rssi,
+              r.country || "—",
+              r.gen >= 4 ? "Wi-Fi " + r.gen : "—",
+              fmtSec(r.sec),
+              r.bssLoad != null ? Math.round((r.bssLoad * 100) / 255) + "%" : "—",
+            ]),
+          );
+    }
     function monitorView() {
       let list = events.filter((e) =>
         [[0, 1, 8], [3], [4, 5], [2]][page - 1].includes(e.type),
       );
       return (
+        (page === 1 ? '<div id="wifiAnalyzer">' + wifiAnalyzerView() + "</div>" : "") +
         ([1, 2].includes(page)
           ? section(
               "当前窗口设备",
-              btn("table", "读取设备表") + '<div id="devices"></div>',
+              btn("table", "刷新设备表") + '<div id="devices">' + renderDeviceList(page === 2) + "</div>",
             )
           : "") +
         (page === 1
@@ -1593,14 +2142,14 @@
               buttonRow("survey", "被动扫描", "active", "主动扫描") +
                 "<p>主动调查需先启用许可。仅 SoftAP 模式无法执行。</p>" +
                 table(
-                  ["SSID", "信道", "RSSI", "认证", "11ax", "带宽编码"],
+                  ["SSID", "信道", "RSSI", "认证", "11ax", "带宽"],
                   aps.map((a) => [
                     a.ssid,
                     a.channel,
                     a.rssi,
-                    a.auth,
-                    a.ax,
-                    a.bandwidth,
+                    fmtAuth(a.auth),
+                    a.ax ? "Wi-Fi 6" : "—",
+                    fmtBw(a.bandwidth),
                   ]),
                 ),
             )
@@ -1685,35 +2234,17 @@
     }
     function historyPage() {
       return (
+        '<div id="wifiAnalyzer">' +
+        wifiAnalyzerView() +
+        "</div>" +
         section(
           "离线取数快捷操作",
           "<p>从静默采集模式切回取数时，建议先停止采集并将 PSRAM 缓存刷盘到 Flash，再下载完整记录。</p>" +
             buttonRow("stopFlush", "停止采集并刷盘到 Flash", "flush", "仅手动刷盘"),
         ) +
         section(
-          "历史筛选",
+          "历史记录检索与导出",
           '<div class="grid">' +
-            [
-              ["from", "起始 ID"],
-              ["to", "截止 ID"],
-              ["since", "起始 µs"],
-              ["until", "结束 µs（不含）"],
-              ["boot", "Boot ID"],
-              ["session", "会话"],
-              ["revision", "监测版本"],
-              ["channel", "信道"],
-            ]
-              .map(
-                ([k, t]) =>
-                  "<label>" +
-                  t +
-                  '<input id="f_' +
-                  k +
-                  '" inputmode="numeric" value="' +
-                  esc(filter[k] ?? "") +
-                  '"></label>',
-              )
-              .join("") +
             '<label>类型<select id="ft">' +
             opts(
               ["全部", ...names],
@@ -1726,7 +2257,9 @@
               ["全部", "2.4 GHz", "5 GHz"],
               filter.band === 24 ? 1 : filter.band === 5 ? 2 : 0,
             ) +
-            '</select></label><label>导出格式<select id="fmt">' +
+            '</select></label><label>信道<input id="f_channel" inputmode="numeric" value="' +
+            esc(filter.channel ?? "") +
+            '"></label><label>导出格式<select id="fmt">' +
             opts(["Binary", "CBOR", "JSONL", "CSV"], 2) +
             "</select></label></div><p>" +
             ["cache", "reverse", "utc"]
@@ -1742,6 +2275,31 @@
               )
               .join("") +
             "</p>" +
+            details(
+              "高级筛选（ID / 时间戳 / Boot / 会话）",
+              '<div class="grid">' +
+                [
+                  ["from", "起始 ID"],
+                  ["to", "截止 ID"],
+                  ["since", "起始 µs"],
+                  ["until", "结束 µs（不含）"],
+                  ["boot", "Boot ID"],
+                  ["session", "会话"],
+                  ["revision", "监测版本"],
+                ]
+                  .map(
+                    ([k, t]) =>
+                      "<label>" +
+                      t +
+                      '<input id="f_' +
+                      k +
+                      '" inputmode="numeric" value="' +
+                      esc(filter[k] ?? "") +
+                      '"></label>',
+                  )
+                  .join("") +
+                "</div>",
+            ) +
             buttonRow(
               "query",
               "查询",
@@ -1786,41 +2344,39 @@
       );
     }
     function results() {
+      let sigVals = rows.map((r) =>
+        r.rssi_valid ? r.rssi : r.type === 5 && r.detail ? Number(r.a) : null,
+      );
+      let hasSig = sigVals.some(Number.isFinite);
+      let chVals = rows.map((r) => (r.type === 8 && r.detail ? Number(r.b) : null));
+      let useCh = !hasSig && chVals.some(Number.isFinite);
       return section(
-        "最近读取 · RSSI / ED",
-        chart(
-          rows.map((r) =>
-            r.rssi_valid ? r.rssi : r.type === 5 && r.detail ? r.a : null,
-          ),
-        ) +
+        useCh ? "最近读取 · 信道帧数" : "最近读取 · RSSI / ED",
+        chart(useCh ? chVals : sigVals) +
           table(
             [
-              "ID / RAM token",
+              "ID / RAM",
               "类型",
               "时间",
               "信道",
               "信号",
+              "详情",
               "完整性",
-              "保护",
-              "归档",
             ],
             rows.map((r) => [
               r.gap ? r.b + "–" + r.c : r.id === "0" ? "RAM " + r.token : r.id,
               names[r.type],
-              r.utc_valid
-                ? new Date(Number(BigInt(r.utc_us) / 1000n)).toISOString()
-                : secs(r.mono_us) + " · 未校时",
+              fmtClock(r.utc_us, r.mono_us, r.utc_valid),
               r.channel || "—",
-              r.rssi_valid ? r.rssi : r.type === 5 && r.detail ? r.a : "—",
+              r.rssi_valid ? r.rssi + " dBm" : r.type === 5 && r.detail ? r.a + " dBm" : "—",
+              { __html: '<span title="' + esc(JSON.stringify(r)) + '">' + esc(fmtSummary(r)) + "</span>" },
               r.gap
                 ? "缺口"
                 : r.partial || r.storage_missing || r.delivery_missing
                   ? "不完整"
                   : r.uncertain
                     ? "归属未知"
-                    : "未标记缺失",
-              r.protected,
-              r.archived,
+                    : "正常",
             ]),
           ),
       );
@@ -1868,7 +2424,7 @@
             job.size += data.length;
           } else {
             rows.push(JSON.parse(dec.decode(data)));
-            rows = rows.slice(-100);
+            rows = rows.slice(-200);
           }
           if (r.code === 1) job.gaps++;
           count++;
@@ -2486,6 +3042,10 @@
         jobList = (await rpc("jobs.list").catch(() => ({ jobs: [] }))).jobs || [];
         targetList = (await rpc("targets.list").catch(() => ({ targets: [] }))).targets || [];
         await refresh();
+        if (!Number(state.utc) || Math.abs(Date.now() / 1000 - Number(state.utc)) > 300) {
+          await rpc("time", { utc_us: String(Date.now() * 1000) }).catch(() => {});
+          await refresh().catch(() => {});
+        }
         if (t === "http" && secret) rememberKey(secret);
         let nextKey = (base["system.name"] || "") + "|" + (state.generation || "") + "|" + (state.firmware || "");
         let sameDevice = Boolean(lastDeviceKey && lastDeviceKey === nextKey);
@@ -2494,6 +3054,10 @@
           events = [];
           channelStats = {};
           channelPlan = {};
+          liveDevices = [];
+          bleDevices = [];
+          longRows = [];
+          longJob = null;
           rows = [];
           aps = [];
           liveAfter = undefined;
@@ -2514,6 +3078,7 @@
         }
         if (page === 12 && caps.beacon) await readLab();
         await loadChannelSnapshot();
+        await loadDeviceTable(1);
         schema = [];
         do {
           let r = await rpc("schema", { offset: schema.length });
@@ -2636,6 +3201,7 @@
         caps = await rpc("cap").catch(() => ({}));
         if (page === 12 && caps.beacon) await readLab();
         await loadChannelSnapshot();
+        await loadDeviceTable(1);
         jobList = (await rpc("jobs.list").catch(() => ({ jobs: [] }))).jobs || [];
         targetList = (await rpc("targets.list").catch(() => ({ targets: [] }))).targets || [];
         await refresh();
@@ -2644,6 +3210,7 @@
         channelPlan = {};
         liveAfter = undefined;
         await loadChannelSnapshot();
+        await loadDeviceTable(1);
         render();
         toast(
           r.restart ? "已保存，请重启应用启动参数" : "已保存 · 阶段 " + r.phase,
@@ -2660,14 +3227,10 @@
     async function act(action) {
       const [a, k, x] = action.split(":");
       if (a === "table") {
-        let offset = 0,
-          items = [];
-        do {
-          let r = await rpc("table", { type: page === 1 ? 1 : 3, offset });
-          items.push(...r.rows);
-          offset = r.next;
-        } while (offset && items.length < 128);
-        $("devices").innerHTML = eventTable(items);
+        let t = page === 1 ? 1 : 3;
+        await loadDeviceTable(t);
+        if ($("devices")) $("devices").innerHTML = renderDeviceList(t === 3);
+        if (t === 1 && $("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
         return;
       }
       if (a === "bonds.clear" && !confirm("清除已绑定的 BLE 设备？")) return;
@@ -2927,6 +3490,67 @@
         toast("上报目标已更新");
         return;
       }
+      if (a === "wTab") {
+        wifiTab = +k;
+        if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
+        return;
+      }
+      if (a === "wBand") {
+        wifiBand = +k;
+        if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
+        return;
+      }
+      if (a === "wSrc") {
+        wifiSource = k;
+        if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
+        return;
+      }
+      if (a === "wTimeMode") {
+        wifiTimeMode = k;
+        if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
+        return;
+      }
+      if (a === "loadLong") {
+        let limit = Math.max(50, Math.min(1000, +k || 200));
+        longRows = [];
+        wifiSource = "history";
+        longJob = { stop: false, done: false, cursor: {} };
+        if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
+        let count = 0;
+        for (let i = 0; i < limit && !longJob.stop && !longJob.done; i++) {
+          let r = await rpc("history", {
+            types: (1 << 1) | (1 << 8),
+            protocol: 1,
+            reverse: true,
+            ...longJob.cursor,
+            format: 2,
+          });
+          if (![0, 1, 2, 5].includes(r.code)) break;
+          if (r.code === 0 || r.code === 1) {
+            try {
+              longRows.push(JSON.parse(dec.decode(bytes(r.data))));
+              count++;
+            } catch {}
+          }
+          longJob.cursor = {
+            generation: r.generation,
+            after: r.after,
+            limit: r.limit,
+            hash: r.hash,
+            epoch: r.epoch,
+          };
+          longJob.done = r.done || r.code === 2;
+          if ($("longProgress"))
+            $("longProgress").textContent =
+              "已加载 " + count + " / " + limit + " 条历史 AP 与信道统计" + (longJob.done ? "（已到末尾）" : "…");
+          if (count % 25 === 0 && $("wifiAnalyzer"))
+            $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
+        }
+        longJob.done = true;
+        if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
+        toast("长期历史分析已加载 " + longRows.length + " 条记录");
+        return;
+      }
       if (a === "query" || a === "more") {
         if (a === "query") {
           rows = [];
@@ -2934,7 +3558,7 @@
           query = { filter, cursor: {}, fmt: 2, gaps: 0 };
         }
         if (!query) throw Error("请先查询");
-        await readPage(query, 12);
+        await readPage(query, 48);
         return;
       }
       if (a === "download" || a === "continue") {
@@ -3047,6 +3671,10 @@
         if (download) download.stop = true;
         return;
       }
+      if (a === "stopLong") {
+        if (longJob) longJob.stop = true;
+        return;
+      }
       if (a === "abort") {
         abort = true;
         rpc("ota.cancel", {otaSession: otaSession || state.otaSession})
@@ -3067,6 +3695,19 @@
         b.disabled = false;
       }
     });
+    async function loadDeviceTable(type) {
+      try {
+        let out = [], offset = 0;
+        for (let i = 0; i < 4; i++) {
+          let r = await rpc("table", { type, offset, limit: 32 });
+          out = out.concat(r.rows || []);
+          if (!r.next) break;
+          offset = r.next;
+        }
+        if (type === 1) liveDevices = out;
+        else bleDevices = out;
+      } catch {}
+    }
     async function loadChannelSnapshot() {
       try {
         let r = await rpc("channels");
@@ -3112,6 +3753,14 @@
           events = events.concat(r.events).slice(-160);
         }
         if (page === 1 || page === 3) await loadChannelSnapshot();
+        if (page === 1) {
+          await loadDeviceTable(1);
+          if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
+          if ($("devices")) $("devices").innerHTML = renderDeviceList(false);
+        } else if (page === 2) {
+          await loadDeviceTable(3);
+          if ($("devices")) $("devices").innerHTML = renderDeviceList(true);
+        }
         if (page===12 && $("labStatus")){
           labState=await rpc("beacon.status");
           if($("labStatus"))$("labStatus").innerHTML=labSummary();

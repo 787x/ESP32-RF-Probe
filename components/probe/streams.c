@@ -97,6 +97,22 @@ static bool render(cJSON *r, const monitor_event_t *e, bool include_csi_iq) {
         hex(r, "bssid", w->bssid, 6);
         NUM(r, "phy", w->phy);
         NUM(r, "width", w->width_mhz);
+        NUM(r, "primary", w->primary);
+        NUM(r, "center0", w->center0);
+        if (w->center1)
+            NUM(r, "center1", w->center1);
+        NUM(r, "gen", w->he ? 6 : w->vht ? 5 : w->ht ? 4 : 3);
+        NUM(r, "sec", (w->privacy ? 1 : 0) | (w->wpa ? 2 : 0) | (w->rsn ? 4 : 0) |
+                          (w->sae ? 8 : 0) | (w->owe ? 16 : 0));
+        if (w->hidden)
+            NUM(r, "hidden", 1);
+        if (w->country[0] >= 0x20 && w->country[0] < 0x7f && w->country[1] >= 0x20 &&
+            w->country[1] < 0x7f) {
+            char cc[4] = {(char)w->country[0], (char)w->country[1], 0, 0};
+            if (w->country[2] == 'I' || w->country[2] == 'O')
+                cc[2] = (char)w->country[2];
+            STR(r, "country", cc);
+        }
         NUM(r, "retry", w->retry);
         NUM(r, "truncated", w->truncated);
         NUM(r, "frame", w->type);

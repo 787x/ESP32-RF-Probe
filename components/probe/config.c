@@ -199,7 +199,7 @@ static const probe_config_t defaults = {
         "0,1,1,0,0,0,0","2,1,3,5,0,0,0","0,1,1,0,0,0,0","2,1,2,5,0,0,0",
         "0,1,1,0,0,0,0","0,1,2,0,0,0,0","2,1,8,0,0,0,0","2,1,8,1,0,0,0",
         "2,1,7,0,0,0,0","2,1,9,0,0,0,0","2,1,9,0,0,0,0","2,1,8,0,0,0,0"}},
-    .limits={.clients=3,.idle_s=2,.internal_kib=14,.external_kib=256,.live=128,.queue=4,.mtu=244,.survey=64},
+    .limits={.clients=3,.idle_s=2,.internal_kib=14,.external_kib=256,.live=256,.queue=4,.mtu=244,.survey=64},
     .reporting = {.pull=1,.period_s = 60,.format=2,.batch=4,.usb_mode=0,.ble_mode=0,.ack_mode=1},
 #if PROBE_QS_ENABLED
     .transport = {.wifi = 1, .usb_chunk = 512, .ble_chunk = 20, .wifi_port = 80},

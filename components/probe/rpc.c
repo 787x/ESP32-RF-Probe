@@ -451,6 +451,9 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
             NUM(r, "coverage", s->coverage);
             NUM(r, "estimateCoverage", s->estimate_coverage);
             NUM(r, "estimated", s->estimated);
+            NUM(r, "uniqueBssid", s->unique_bssid);
+            if (s->bss_load >= 0)
+                NUM(r, "bssLoad", s->bss_load);
             if (s->listen_us && s->estimated)
                 NUM(r, "airtime", s->airtime_fraction);
             if (s->ed_samples) {
