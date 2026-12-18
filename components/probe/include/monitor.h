@@ -258,3 +258,19 @@ esp_err_t monitor_queue(monitor_subscription_t id, monitor_queue_t *out);
 
 // Atomic device cache observation with its original source. No new RX sequence.
 esp_err_t monitor_snapshot(unsigned type, unsigned index, monitor_event_t *out);
+
+typedef struct {
+    bool valid;
+    int64_t ts_us;
+    rf_id_t protocol;
+    sample_state_t state;
+    uint8_t channel;
+    uint32_t frames;
+    uint64_t listen_us, wait_us;
+    float coverage, estimate_coverage, airtime_fraction;
+    uint32_t estimated, ed_samples;
+    double dbm;
+} monitor_channel_snapshot_t;
+
+size_t monitor_channel_snapshots(monitor_channel_snapshot_t *out, size_t max, uint64_t *window_out,
+                                 int64_t *ts_out);

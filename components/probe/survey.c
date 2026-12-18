@@ -124,8 +124,8 @@ void survey_close(monitor_channel_stats_t *a, rf_id_t id, unsigned ch, const mon
     if (id == RF_WIFI)
         a->scope = c->wifi_monitor.management | c->wifi_monitor.control << 1 | c->wifi_monitor.data << 2;
     a->incomplete |= w->incomplete || a->dropped || ((a->frames || a->ed.samples) && !a->listen_us);
-    a->state = a->incomplete                  ? SAMPLE_INCOMPLETE
-               : unavailable                  ? SAMPLE_UNAVAILABLE
+    a->state = unavailable                    ? SAMPLE_UNAVAILABLE
+               : a->incomplete                ? SAMPLE_INCOMPLETE
                : a->failures && !a->listen_us ? SAMPLE_FAILED
                : !a->listen_us                ? SAMPLE_NONE
                : a->frames || a->ed.samples   ? SAMPLE_ACTIVITY
