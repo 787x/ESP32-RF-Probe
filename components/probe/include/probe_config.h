@@ -141,5 +141,6 @@ esp_err_t probe_save(const probe_config_t *cfg);
 esp_err_t probe_restore(void);
 esp_err_t probe_export(char *out, size_t size);
 esp_err_t probe_import(const char *text);
+bool probe_country_ie(const char *ie);
 void probe_gate_confirm(void);
 bool probe_gate_required(void);

@@ -38,6 +38,8 @@ static bool usb_driver_installed;
 typedef struct {
     char data[512];
 } notice_t;
+static StaticQueue_t report_control;
+static uint8_t *report_storage;
 
 bool memory_available(unsigned extra) {
     if (!startup)
@@ -67,7 +69,7 @@ void io_request_cancel(void) {
 }
 bool io_cancel_pending(void) { return io_cancel_flag; }
 static bool enqueue(io_item_t item) {
-    if (io_busy() || pending_command() || !config_operational() || ota_mutating_blocked() ||
+    if (beacon_busy() || io_busy() || pending_command() || !config_operational() || ota_mutating_blocked() ||
         restart_at || !io_queue)
         return false;
     surveying = item.slot && !strcmp(item.slot->cmd, "survey");
@@ -424,6 +426,8 @@ static void executor(void *arg) {
         if (restart_at && NOW >= restart_at)
             esp_restart();
         ota_tick();
+        beacon_tick();
+        if (beacon_busy()) continue;
         if (!pending_command() && !restart_at && config_operational() && !ota_mutating_blocked()) {
             jobs_urgent_tick();
             if (!pending_command() && !io_busy()) {
@@ -657,6 +661,8 @@ static void cleanup_management(void) {
     if (reports) {
         vQueueDelete(reports);
         reports = NULL;
+        free(report_storage);
+        report_storage = NULL;
     }
     if (mutex) {
         vSemaphoreDelete(mutex);
@@ -683,7 +689,9 @@ static void *json_alloc(size_t bytes) { return EXT(bytes); }
 esp_err_t management_start(void) {
     cJSON_InitHooks(&(cJSON_Hooks){.malloc_fn = json_alloc, .free_fn = free});
     slots = EXT(sizeof(*slots) * SLOTS);
-    reports = xQueueCreate(2, sizeof(notice_t));
+    report_storage = EXT(2*sizeof(notice_t));
+    if (report_storage)
+        reports = xQueueCreateStatic(2,sizeof(notice_t),report_storage,&report_control);
     io_queue = xQueueCreate(4, sizeof(io_item_t));
     mutex = xSemaphoreCreateMutex();
     effective = EXT(sizeof(*effective));

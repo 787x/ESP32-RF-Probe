@@ -272,7 +272,8 @@ void h_consume(h_store_t *s, h_cache_t *c, bool snapshot)
     unsigned t = e->meta.type;
     if (t >= OBS_COUNT)
         return;
-    if (!snapshot)
+    bool experiment = t == OBS_STATE && e->state.phase >= MON_LAB_START;
+    if (!snapshot && !experiment)
         c->source = e->meta;
     s->boot = e->meta.boot_id;
     r->reader = snapshot ? 0 : c->sub[t < OBS_STATS];
@@ -309,7 +310,7 @@ void h_consume(h_store_t *s, h_cache_t *c, bool snapshot)
         return;
     }
     int64_t until = requested ? c->requests[slot].until : 0;
-    if (rule.hz &&
+    if (rule.hz && !experiment &&
          !(t == OBS_STATE && (e->state.error || e->state.phase == MON_FAULT)) && c->last[t] &&
          (snapshot ? s->now : e->meta.timestamp_us) - c->last[t] < 1000000LL / rule.hz) {
         if (different)

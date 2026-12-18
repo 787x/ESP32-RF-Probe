@@ -7,6 +7,12 @@
 #include "history.h"
 #include "probe.h"
 #include "radio.h"
+esp_err_t beacon_rpc(const char *cmd,cJSON *p,cJSON *o);
+void beacon_tick(void);
+bool beacon_busy(void);
+bool beacon_running(void);
+esp_err_t shared_wifi_init(void);
+esp_err_t shared_wifi_stop(void);
 esp_err_t network_grant(unsigned mask);
 #include <stdatomic.h>
 #include <stdio.h>

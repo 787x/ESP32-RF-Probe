@@ -65,14 +65,25 @@ with create(0, port) as server, sync_playwright() as pw:
     page.wait_for_function("rows.length>0&&!busy")
     print("history rows", page.evaluate("rows.length"), flush=True)
     page.set_viewport_size({"width": 390, "height": 844})
-    for i in range(12):
+    for i in range(13):
         page.click("#menu")
         page.click(f'[data-act="go:{i}"]')
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), i
         if i == 0:
             page.screenshot(path="build-mgmt/mobile.png")
     assert not errors, errors
-    print("12 mobile pages PASS")
+    page.wait_for_selector("#labSelect")
+    page.fill("#lab-ssid","RF-Test")
+    page.fill("#lab-cc","DE")
+    page.select_option("#lab-env","I")
+    page.check("#lab-hidden")
+    page.check("#lab-rsn")
+    page.click('[data-act="lab:preview"]')
+    page.wait_for_function("document.querySelector('#labHex').textContent.includes('0706444549')")
+    assert not page.evaluate("document.documentElement.scrollWidth>innerWidth")
+    assert not errors, errors
+    page.screenshot(path="build-mgmt/mobile-beacon.png")
+    print("13 mobile pages and real USB preview PASS")
     browser.close()
     server.shutdown()
 port.close()

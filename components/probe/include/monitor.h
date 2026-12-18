@@ -19,8 +19,9 @@ typedef enum {
     MON_ACTIVE,
     MON_STOPPING,
     MON_PAUSED,
-    MON_FAULT
+    MON_FAULT, MON_LAB_START, MON_LAB_DONE, MON_LAB_STOP, MON_LAB_ERROR
 } monitor_phase_t;
+void monitor_lab_event(monitor_phase_t phase, unsigned run, unsigned rev, uint8_t channel, esp_err_t error);
 typedef enum {
     OBS_WIFI,
     OBS_AP,

@@ -36,11 +36,23 @@ int main(void)
     assert(bound <= PROBE_TEXT_MAX && policy_fields == 3);
     probe_config_t c, d;
     char text[PROBE_TEXT_MAX];
-    for (int v = 1; v <= 7; v++) {
+    for (int v = 1; v <= PROBE_SCHEMA; v++) {
         sprintf(text, "version=%d\nbeacon_test.rf_gate=0", v);
         assert(!probe_decode(text, &c) && !c.storage.enabled && !c.beacon_test.rf_gate &&
                c.version == PROBE_SCHEMA && c.storage.compensate && c.storage.retry_s == 5 &&
                c.storage.retry_ttl_s == 60);
+    }
+    for (int v = 1; v <= PROBE_SCHEMA; v++) {
+        sprintf(text, "version=%d\nbeacon_test.rf_gate=0\nbeacon_test.auto_start=1\n"
+                      "beacon_test.count=2\nbeacon_test.profiles[0].ssid=one\n"
+                      "beacon_test.profiles[0].country_ie=DEI\nbeacon_test.profiles[1].ssid=two\n"
+                      "beacon_test.profiles[1].country_ie=US ",v);
+        assert(!probe_decode(text,&c) && !c.beacon_test.enabled && !c.beacon_test.rf_gate &&
+               c.beacon_test.auto_start && c.beacon_test.count==2 &&
+               !strcmp(c.beacon_test.profiles[0].country_ie,"DEI") &&
+               !strcmp(c.beacon_test.profiles[1].country_ie,"US "));
+        assert(!probe_encode(&c,text,sizeof text) && !probe_decode(text,&d));
+        assert(!memcmp(&c,&d,sizeof c));
     }
     for (int i = 0; i <= STATS_ONLY; i++) {
         assert(!probe_preset(i, &c));
