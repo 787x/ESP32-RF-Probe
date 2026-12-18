@@ -310,7 +310,7 @@ class CfeReader:
             raise ValueError("invalid metric")
         return v
 
-    def decode_record(self, gen: int, ident: int, size: int, raw: int, t: int, codec: int) -> dict:
+    def decode_record(self, gen: int, ident: int, size: int, raw: int, t: int, codec: int, *, keep_rssi=False) -> dict:
         f = self.uvar()
         if f >> 26:
             raise ValueError("unknown CFE flags")
@@ -376,7 +376,7 @@ class CfeReader:
         out["snapshot_us"] = first_window if snap else None
         out["source_valid"] = bool(boot_id and (not snap or out["snapshot_us"]))
         out["rssi_valid"] = t in (0, 1, 2, 3, 4) and out["source_valid"] and rssi != 127
-        if not out["rssi_valid"]:
+        if not keep_rssi and not out["rssi_valid"]:
             out["rssi"] = None
         out["provisional"] = bool(token)
         out["pending"] = pending
@@ -756,6 +756,163 @@ class CfeReader:
         raise ValueError("unknown payload")
 
 
+def _pack_energy(e: dict) -> bytes:
+    return struct.pack("<Iqhh", e["samples"], e["sum"], e["min"], e["max"])
+
+
+def serialize_raw(rec: dict) -> bytes:
+    """Serialize normalized record dict into exact HR3 v1 raw body bytes."""
+    t = rec["type"]
+    out = bytearray()
+    out += struct.pack("<HQIIqB",
+                       rec["schema"], rec["boot_id"], rec["session"], rec["revision"],
+                       rec["timestamp_us"], 1 if rec["utc_us"] is not None else 0)
+    if rec["utc_us"] is not None:
+        out += struct.pack("<q", rec["utc_us"])
+    out += struct.pack(
+        "<QQIIHHHHHHBBBHBBIIIIBQQQB",
+        rec["sequence"], rec["window_id"], rec["capture_id"], rec["delivery_window"],
+        rec["dumped"], rec["copied"], rec["payload_bytes"], rec["batch_index"],
+        rec["batch_count"], rec["generated"],
+        rec["detail"], rec["partial"], rec["attribution_uncertain"],
+        rec["length"], rec["channel"], rec["rssi_raw"],
+        rec["reader"], rec["windows"], rec["delivery_missing"], rec["storage_missing"],
+        rec["rolled"], rec["first_window"], rec["first_sequence"], rec["token"], rec["pending"],
+    )
+    if t >= 9 or rec["rolled"]:
+        out += struct.pack("<IIQQ", rec["reason"], rec["subject"], rec["value"], rec["end"])
+    if not rec["detail"]:
+        return bytes(out)
+    p = rec["payload"]
+    if t in (0, 1):
+        for k in (
+            "retry", "truncated", "has_load", "ht", "vht", "he", "ht_op", "vht_op", "he_op",
+            "cap40", "cap80", "cap160", "wpa", "sae", "owe", "pmf", "pmf_required",
+            "suites_clipped", "utilization", "primary", "center0", "center1", "width_mhz",
+            "multiple_bssid", "pair_count", "akm_count",
+        ):
+            out.append(p[k])
+        out += struct.pack("<HH", p["stations"], p["admission"])
+        for v in p["ciphers"]:
+            out += struct.pack("<I", v)
+        for v in p["akms"]:
+            out += struct.pack("<I", v)
+        out += struct.pack("<bBIH", p["noise"], p["secondary"], p["signal1"], p["signal2"])
+        for k in ("type", "subtype", "phy", "rate", "has_src", "has_dst", "has_bssid",
+                  "has_ssid", "hidden", "rsn", "privacy"):
+            out.append(p[k])
+        if p["has_src"]:
+            out += bytes(p["src"])
+        if p["has_dst"]:
+            out += bytes(p["dst"])
+        if p["has_bssid"]:
+            out += bytes(p["bssid"])
+        out.append(len(p["ssid"]))
+        out += bytes(p["ssid"])
+        out += struct.pack("<HH", p["beacon_interval"], p["capabilities"])
+        out.append(len(p["rates"]))
+        out += bytes(p["rates"])
+        out += bytes(p["country"])
+        out.append(len(p["vendor"]))
+        out += bytes(p["vendor"])
+        out += struct.pack("<III", p["group_cipher"], p["pairwise"], p["akm"])
+    elif t == 2:
+        out += bytes(p["src"])
+        out += struct.pack("<BBBBBIH", p["phy"], p["rate"], p["first_word_invalid"],
+                           p["raw"], p["summary"], p["sum_squares"], len(p["iq"]))
+        out += struct.pack(f"<{len(p['iq'])}b", *p["iq"])
+    elif t == 3:
+        out += bytes(p["addr"])
+        for k in ("addr_type", "props", "sid", "status", "adv_type", "flags", "extended",
+                  "response", "complete_name", "has_flags", "has_tx", "has_company",
+                  "truncated", "changed"):
+            out.append(p[k])
+        out += struct.pack("<bH", p["tx"], p["company"])
+        for k in ("name", "manufacturer", "service"):
+            out.append(len(p[k]))
+            out += bytes(p[k])
+        out.append(len(p["uuid"]))
+        for u in p["uuid"]:
+            out.append(len(u))
+            out += bytes(u)
+        out += struct.pack("<qBB", p["first_us"], p["primary_phy"], p["secondary_phy"])
+        out.append(len(p["services"]))
+        for sv in p["services"]:
+            out.append(len(sv))
+            out += bytes(sv)
+        out += struct.pack("<Iqqbb", p["appearances"], p["rssi_sum"], p["last_us"],
+                           p["min"], p["max"])
+    elif t == 4:
+        for k in ("type", "version", "seq", "src_mode", "dst_mode", "lqi", "security_control",
+                  "has_seq", "has_src_pan", "has_dst_pan", "security", "ack", "compressed"):
+            out.append(p[k])
+        out += bytes(p["src"]) + bytes(p["dst"])
+        out += struct.pack("<HH", p["src_pan"], p["dst_pan"])
+    elif t == 5:
+        out += struct.pack("<b", p["dbm"])
+    elif t == 6:
+        out += struct.pack("<qqBBBII", p["from_us"], p["to_us"], p["incomplete"],
+                           p["mask"], p["phase"], p["unassigned"], p["stale_callbacks"])
+        for rad in p["radio"]:
+            out += struct.pack("<Q", rad["listening_us"])
+            out += struct.pack(
+                "<IIIIIIIIIqqbb",
+                rad["fragments"], rad["received"], rad["parsed"], rad["invalid"],
+                rad["filtered"], rad["duplicates"], rad["dropped"], rad["allocation_failures"],
+                rad["accepted"], rad["last_us"], rad["sum"], rad["min"], rad["max"],
+            )
+        out += struct.pack("<3I", *p["wifi_type"])
+        out += struct.pack("<178I", *p["wifi_channel"])
+        out += struct.pack("<III",
+                           0xffffffff if p["unique_bssid"] is None else p["unique_bssid"],
+                           0xffffffff if p["unique_ssid"] is None else p["unique_ssid"],
+                           p["overflow"])
+        for ed in p["ed"]:
+            out += _pack_energy(ed)
+    elif t == 7:
+        out += struct.pack("<BBi", p["phase"], p["owner"], p["error"])
+    elif t == 8:
+        out += struct.pack(
+            "<qqqQQQQQQQQBBBBBBIIIIIIIIIIII",
+            p["from_us"], p["to_us"], p["last_success_us"],
+            p["estimated_bytes"], p["unknown_bytes"], p["uncertain_us"], p["planned_us"],
+            p["listen_us"], p["wait_us"], p["bytes"], p["airtime_us"],
+            p["protocol"], p["state"], p["band"], p["channel"], p["scope"], p["histogram_db"],
+            p["visits"], p["successes"], p["failures"], p["frames"], p["invalid"],
+            p["filtered"], p["duplicates"], p["dropped"], p["retries"],
+            0xffffffff if p["unique_bssid"] is None else p["unique_bssid"],
+            p["estimated"], p["unknown"],
+        )
+        out += struct.pack("<8I", *p["types"])
+        for sub in p["subtypes"]:
+            out += struct.pack("<16I", *sub)
+        out += struct.pack("<16I", *p["histogram"])
+        out += struct.pack("<16I", *p["phy"])
+        out += struct.pack("<32I", *p["rates"])
+        for k in ("rssi", "noise", "bss_load", "bss_by_ap", "lqi", "ed"):
+            out += _pack_energy(p[k])
+        out += struct.pack("<BB", p["incomplete"], p["unavailable"])
+        for k in ("coverage", "frames_s", "bytes_s", "airtime_fraction", "estimate_coverage"):
+            v = p[k]
+            if v is None:
+                out.append(0)
+            else:
+                out.append(1)
+                out += struct.pack("<f", v)
+    return bytes(out)
+
+
+def _checked_cfe(cfe, gen, ident, size, raw, t, codec):
+    record = CfeReader(cfe).decode_record(gen, ident, size, raw, t, codec)
+    try:
+        canonical = serialize_raw(dict(record, rssi_raw=(record["rssi"] or 0) & 255))
+    except (OverflowError, struct.error) as exc:
+        raise ValueError("CFE field out of range") from exc
+    if len(canonical) != raw:
+        raise ValueError("CFE raw length mismatch")
+    return record
+
+
 def decode(data):
     magic, gen, ident, size, raw, t, codec, reserved, crc = struct.unpack_from("<4sQQHHBBHI", data)
     if (magic != b"HR3\x01" or reserved or size + 32 != len(data) or len(data) > 2048
@@ -766,7 +923,7 @@ def decode(data):
 
     body = data[32:]
     if codec == 2:
-        return CfeReader(body).decode_record(gen, ident, size, raw, t, codec)
+        return _checked_cfe(body, gen, ident, size, raw, t, codec)
     if codec in (3, 4):
         hr = CfeReader(body)
         cfe_len = hr.uvar()
@@ -774,7 +931,7 @@ def decode(data):
             raise ValueError("bad CFE compressed header")
         comp = body[hr.pos:]
         cfe = _lz4_decompress(comp, cfe_len) if codec == 3 else _raw_inflate(comp, cfe_len)
-        return CfeReader(cfe).decode_record(gen, ident, size, raw, t, codec)
+        return _checked_cfe(cfe, gen, ident, size, raw, t, codec)
 
     if codec == 5:
         payload = _raw_inflate(body, raw)

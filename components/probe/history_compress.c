@@ -262,6 +262,8 @@ typedef struct {
 
 static void bw_put(bw_t *w, uint32_t val, unsigned n)
 {
+    if (w->overflow)
+        return;
     w->bits |= val << w->nbits;
     w->nbits += n;
     while (w->nbits >= 8) {

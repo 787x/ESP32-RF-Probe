@@ -1604,7 +1604,15 @@
         (s.compFallbacks || 0) +
         " · 压力降级 " +
         (s.compPressureFallbacks || 0) +
+        "（含预算 " + (s.compBudgetFallbacks || 0) + " · 工作区不足 " + (s.compMemoryFallbacks || 0) + "）" +
         "</p>";
+      if (Array.isArray(s.compTypes)) {
+        const labels = ["Wi-Fi", "AP", "CSI", "BLE", "802.15.4", "ED", "统计", "状态", "信道", "丢失", "归档", "诊断"];
+        cLine += "<details><summary>各类记录占用（原始 / 编码 / 含帧）</summary>" +
+          s.compTypes.map((v, i) => +v.raw ? "<p>" + labels[i] + "　" +
+            [v.raw, v.enc, v.span].map(n => kib(+n)).join(" / ") + "</p>" : "").join("") +
+          "</details>";
+      }
       return (
         '<progress max="' +
         (s.total || 1) +

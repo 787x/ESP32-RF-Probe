@@ -791,7 +791,6 @@ static bool commit(h_store_t *s, history_record_t *r, unsigned i, unsigned n)
     STATUS.comp_raw_bytes += r->raw_bytes;
     STATUS.comp_enc_bytes += r->encoded_bytes;
     STATUS.comp_span_bytes += rec_span;
-    STATUS.comp_encode_us += s->last_encode.encode_us;
     if (r->codec < HCODEC_COUNT)
         STATUS.comp_codec_count[r->codec]++;
     if (rec_type < STORAGE_TYPES) {
@@ -803,6 +802,10 @@ static bool commit(h_store_t *s, history_record_t *r, unsigned i, unsigned n)
         STATUS.comp_fallbacks++;
     if (s->last_encode.fallback_pressure)
         STATUS.comp_pressure_fallbacks++;
+    if (s->last_encode.fallback_budget)
+        STATUS.comp_budget_fallbacks++;
+    if (s->last_encode.fallback_memory)
+        STATUS.comp_memory_fallbacks++;
     if (r->codec) {
         STATUS.compressed++;
         if (r->raw_bytes > r->encoded_bytes)
@@ -836,6 +839,7 @@ static unsigned prepare(h_store_t *s, history_record_t *r)
                                                                          : s->config.compression);
     STATUS.comp_legacy_locked = s->legacy_only;
     unsigned n = h_encode_ex(&s->codec, r, &pol, &s->last_encode);
+    STATUS.comp_encode_us += s->last_encode.encode_us;
     if (!n)
         STATUS.comp_errors++;
     return n;

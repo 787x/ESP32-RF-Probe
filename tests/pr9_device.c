@@ -49,7 +49,7 @@ static void make_bench_rec(history_record_t *r, unsigned t, unsigned idx)
     e->meta.session = 3;
     e->meta.revision = 12;
     e->meta.timestamp_us = 10000000LL + (int64_t)idx * 1000000LL;
-    e->meta.wall_time_valid = (idx % 3 != 0);
+    e->meta.wall_time_valid = ((idx / STORAGE_TYPES) % 3 != 0);
     if (e->meta.wall_time_valid)
         e->meta.wall_us = 1797600000000000LL + e->meta.timestamp_us;
     e->sequence = 100 + idx;
@@ -66,7 +66,7 @@ static void make_bench_rec(history_record_t *r, unsigned t, unsigned idx)
         wifi_obs_t *a = &e->wifi;
         a->has_src = a->has_dst = a->has_bssid = a->has_ssid = a->rsn = a->privacy = a->ht = true;
         a->vht = (e->channel > 14);
-        a->he = (idx % 3 == 0);
+        a->he = ((idx / STORAGE_TYPES) % 3 == 0);
         a->has_load = true;
         a->utilization = (uint8_t)(10 + (idx * 7) % 150);
         a->stations = (uint16_t)(idx % 20);
@@ -103,27 +103,27 @@ static void make_bench_rec(history_record_t *r, unsigned t, unsigned idx)
         a->vendor[3] = 0x02;
     } else if (t == OBS_CSI) {
         e->channel = 36;
-        e->detail = (idx % 3 == 0) ? 2 : 3;
+        e->detail = ((idx / STORAGE_TYPES) % 3 == 0) ? 2 : 3;
         e->csi.phy = 1;
         e->csi.rate = 11;
         e->csi.summary = true;
-        e->csi.raw = (idx % 3 != 0);
+        e->csi.raw = ((idx / STORAGE_TYPES) % 3 != 0);
         e->csi.sum_squares = 543210;
         for (unsigned k = 0; k < 6; k++)
             e->csi.src[k] = (uint8_t)(0x20 + k);
-        if (idx % 3 == 1) {
+        if ((idx / STORAGE_TYPES) % 3 == 1) {
             e->csi.size = 512;
             for (unsigned k = 0; k < 256; k++) {
                 e->csi.iq[2 * k] = (int8_t)(40 * cos(k * 0.12));
                 e->csi.iq[2 * k + 1] = (int8_t)(40 * sin(k * 0.12));
             }
-        } else if (idx % 3 == 2) {
+        } else if ((idx / STORAGE_TYPES) % 3 == 2) {
             e->csi.size = 512;
             for (unsigned k = 0; k < 512; k++)
                 e->csi.iq[k] = (int8_t)(xrand() & 0xFF);
         }
     } else if (t == OBS_BLE) {
-        e->channel = 37 + (idx % 3);
+        e->channel = 37 + ((idx / STORAGE_TYPES) % 3);
         ble_obs_t *a = &e->ble;
         for (unsigned k = 0; k < 6; k++)
             a->addr[k] = (uint8_t)(0xC0 + k + idx);
@@ -245,7 +245,8 @@ static void run_deterministic_bench(void)
     history_record_t *dec = heap_caps_malloc(sizeof(*dec), MALLOC_CAP_SPIRAM);
     uint32_t *enc_lat = heap_caps_malloc(N * sizeof(uint32_t), MALLOC_CAP_SPIRAM);
     uint32_t *dec_lat = heap_caps_malloc(N * sizeof(uint32_t), MALLOC_CAP_SPIRAM);
-    CHECK(codec && rec && dec && enc_lat && dec_lat);
+    uint8_t *reference = heap_caps_malloc(H_MAX, MALLOC_CAP_SPIRAM);
+    CHECK(reference && codec && rec && dec && enc_lat && dec_lat);
     h_codec_init(codec, true);
     CHECK(codec->comp != NULL);
 
@@ -253,11 +254,15 @@ static void run_deterministic_bench(void)
     uint64_t leg_span = 0;
 
     for (unsigned mode = 0; mode <= 4; mode++) {
+        rng_s = 0x20261218u;
         uint64_t raw_tot = 0, enc_tot = 0, span_tot = 0, enc_us_tot = 0, dec_us_tot = 0;
         uint32_t ccounts[HCODEC_COUNT] = {0};
         for (unsigned i = 0; i < N; i++) {
             unsigned t = i % STORAGE_TYPES;
             make_bench_rec(rec, t, i);
+            unsigned ref_len = h_encode(codec, rec, false);
+            CHECK(ref_len > H_HEADER);
+            memcpy(reference, codec->wire, ref_len);
             h_comp_policy_t pol = {.mode = (uint8_t)mode, .algo = HALGO_AUTO, .level = 6};
             int64_t t0 = esp_timer_get_time();
             unsigned n = h_encode_ex(codec, rec, &pol, NULL);
@@ -276,6 +281,8 @@ static void run_deterministic_bench(void)
             CHECK(ok && dec->event.meta.id == rec->event.meta.id &&
                   dec->event.meta.type == rec->event.meta.type &&
                   dec->raw_bytes == rec->raw_bytes);
+            CHECK(h_encode(codec, dec, false) == ref_len &&
+                  memcmp(reference, codec->wire, ref_len) == 0);
             uint32_t eu = (uint32_t)(t1 - t0);
             uint32_t du = (uint32_t)(t3 - t2);
             enc_lat[i] = eu;
@@ -308,6 +315,7 @@ static void run_deterministic_bench(void)
                (unsigned long)ccounts[0], (unsigned long)ccounts[1], (unsigned long)ccounts[2],
                (unsigned long)ccounts[3], (unsigned long)ccounts[4], (unsigned long)ccounts[5]);
     }
+    free(reference);
     h_codec_deinit(codec);
     free(codec);
     free(rec);

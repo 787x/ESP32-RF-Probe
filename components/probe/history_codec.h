@@ -42,7 +42,7 @@ typedef struct {
     uint32_t encode_us;
     bool fallback_no_gain;
     bool fallback_pressure;
-    bool comp_error;
+    bool fallback_budget, fallback_memory;
 } h_encode_meta_t;
 
 typedef struct {

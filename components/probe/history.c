@@ -221,8 +221,13 @@ void history_finish(const probe_config_t *cfg)
         return;
     xSemaphoreTake(guard, portMAX_DELAY);
     if (reuse) {
-        if (cfg)
-            h_configure(store, &cfg->storage);
+        if (cfg) {
+            // same_storage already verified all non-compression settings.
+            store->config = cfg->storage;
+            ST.comp_mode_active = store->legacy_only && cfg->storage.compression > HCOMP_LEGACY
+                                      ? HCOMP_LEGACY : cfg->storage.compression;
+            ST.comp_legacy_locked = store->legacy_only;
+        }
         staging = reuse = false;
         leave();
         return;
@@ -309,8 +314,10 @@ static void receive(h_cache_t *c, unsigned ix, unsigned budget)
         h_consume(store, c, false);
     }
     monitor_queue_t q;
-    if (!monitor_queue(c->sub[ix], &q))
+    if (!monitor_queue(c->sub[ix], &q)) {
         h_queue(store, c, ix, &q);
+        c->queue[ix].queued = q.queued;
+    }
 }
 static void run(void *arg)
 {
@@ -335,6 +342,11 @@ static void run(void *arg)
             store->under_pressure =
                 (cap_bytes && ST.cache * 100 >= cap_bytes * store->config.high) ||
                 heap_caps_get_free_size(EXTERNAL) < store->config.reserve_kib * 1024;
+            for (unsigned i = 0; i < 2; ++i) {
+                const monitor_queue_t *q = &active->queue[i];
+                if (q->capacity && q->queued * 100 >= q->capacity * store->config.high)
+                    store->under_pressure = true;
+            }
             if (!active->flushing && !ST.write_limited &&
                 (ST.state == H_READY || ST.state == H_BLANK) && !(ST.stopped && ST.full) &&
                 !h_drain(store, active, store->config.writes, false) && !ST.stopped &&

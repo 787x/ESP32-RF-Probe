@@ -505,7 +505,7 @@ static unsigned fields(uint8_t *start, unsigned left, history_record_t *r, bool 
 }
 
 // ---------------------------------------------------------------------------
-// Compact Field Encoding v2 (CFE v2) — lossless, bounds-checked, PR10-reusable
+// Compact Field Encoding v2 (CFE v2) â€” lossless, bounds-checked, PR10-reusable
 // ---------------------------------------------------------------------------
 
 typedef struct {
@@ -612,6 +612,22 @@ static int64_t cr_svar(cfe_r_t *r)
 {
     uint64_t u = cr_uvar(r);
     return (u & 1ULL) ? -(int64_t)(u >> 1) - 1 : (int64_t)(u >> 1);
+}
+
+static uint64_t cr_bounded(cfe_r_t *r, uint64_t limit)
+{
+    uint64_t v = cr_uvar(r);
+    if (v > limit)
+        r->err = true;
+    return v;
+}
+
+static int64_t cr_signed(cfe_r_t *r, int64_t limit)
+{
+    int64_t v = cr_svar(r);
+    if (v < -limit - 1 || v > limit)
+        r->err = true;
+    return v;
 }
 
 static uint64_t cr_fixed(cfe_r_t *r, unsigned n)
@@ -742,6 +758,10 @@ static void cr_energy(cfe_r_t *r, energy_stats_t *e)
     int64_t mn = cr_svar(r);
     int64_t sp = cr_svar(r);
     int64_t res = cr_svar(r);
+    if (mn < INT16_MIN || mn > INT16_MAX || sp < INT16_MIN - mn || sp > INT16_MAX - mn) {
+        r->err = true;
+        return;
+    }
     int64_t mx = mn + sp;
     if (r->err || s > UINT32_MAX || mn < INT16_MIN || mn > INT16_MAX || mx < INT16_MIN ||
         mx > INT16_MAX) {
@@ -1352,31 +1372,31 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
         m->boot_id = cr_uvar(&rd);
     else if (bmode == 2)
         m->boot_id = cr_fixed(&rd, 8);
-    if (f & (1ULL << 9)) m->session = (uint32_t)cr_uvar(&rd);
-    if (f & (1ULL << 10)) m->revision = (uint32_t)cr_uvar(&rd);
+    if (f & (1ULL << 9)) m->session = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+    if (f & (1ULL << 10)) m->revision = (uint32_t)cr_bounded(&rd, UINT32_MAX);
     if (f & (1ULL << 11)) e->sequence = cr_uvar(&rd);
     if (f & (1ULL << 12)) e->window_id = cr_uvar(&rd);
-    if (f & (1ULL << 13)) e->capture_id = (uint32_t)cr_uvar(&rd);
-    if (f & (1ULL << 14)) e->delivery_window = (uint32_t)cr_uvar(&rd);
+    if (f & (1ULL << 13)) e->capture_id = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+    if (f & (1ULL << 14)) e->delivery_window = (uint32_t)cr_bounded(&rd, UINT32_MAX);
     if (f & (1ULL << 15)) {
         uint8_t bm = cr_byte(&rd);
         if (bm & ~0x3Fu)
             return false;
-        if (bm & 1) e->dumped = (uint16_t)cr_uvar(&rd);
-        if (bm & 2) e->copied = (uint16_t)cr_uvar(&rd);
-        if (bm & 4) e->payload_bytes = (uint16_t)cr_uvar(&rd);
-        if (bm & 8) e->batch_index = (uint16_t)cr_uvar(&rd);
-        if (bm & 16) e->batch_count = (uint16_t)cr_uvar(&rd);
-        if (bm & 32) e->generated = (uint16_t)cr_uvar(&rd);
+        if (bm & 1) e->dumped = (uint16_t)cr_bounded(&rd, UINT16_MAX);
+        if (bm & 2) e->copied = (uint16_t)cr_bounded(&rd, UINT16_MAX);
+        if (bm & 4) e->payload_bytes = (uint16_t)cr_bounded(&rd, UINT16_MAX);
+        if (bm & 8) e->batch_index = (uint16_t)cr_bounded(&rd, UINT16_MAX);
+        if (bm & 16) e->batch_count = (uint16_t)cr_bounded(&rd, UINT16_MAX);
+        if (bm & 32) e->generated = (uint16_t)cr_bounded(&rd, UINT16_MAX);
     }
-    if (f & (1ULL << 16)) e->length = (uint16_t)cr_uvar(&rd);
+    if (f & (1ULL << 16)) e->length = (uint16_t)cr_bounded(&rd, UINT16_MAX);
     if (f & (1ULL << 17)) e->channel = cr_byte(&rd);
     e->rssi = (f & (1ULL << 18)) ? (int8_t)cr_byte(&rd) : 127;
-    if (f & (1ULL << 19)) rec->reader = (uint32_t)cr_uvar(&rd);
-    rec->windows = wmode == 0 ? 0 : (wmode == 1 ? 1 : (uint32_t)cr_uvar(&rd));
+    if (f & (1ULL << 19)) rec->reader = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+    rec->windows = wmode == 0 ? 0 : (wmode == 1 ? 1 : (uint32_t)cr_bounded(&rd, UINT32_MAX));
     if (f & (1ULL << 22)) {
-        rec->delivery_missing = (uint32_t)cr_uvar(&rd);
-        rec->storage_missing = (uint32_t)cr_uvar(&rd);
+        rec->delivery_missing = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        rec->storage_missing = (uint32_t)cr_bounded(&rd, UINT32_MAX);
     }
     rec->first_window = (f & (1ULL << 23))
                             ? (uint64_t)i64_add((int64_t)e->window_id, cr_svar(&rd))
@@ -1393,8 +1413,8 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
         uint8_t sm = cr_byte(&rd);
         if (rd.err || (sm & ~0x0Fu))
             return false;
-        if (sm & 1) rec->reason = (uint32_t)cr_uvar(&rd);
-        if (sm & 2) rec->subject = (uint32_t)cr_uvar(&rd);
+        if (sm & 1) rec->reason = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        if (sm & 2) rec->subject = (uint32_t)cr_bounded(&rd, UINT32_MAX);
         if (sm & 4) rec->value = cr_uvar(&rd);
         if (sm & 8) rec->end = cr_uvar(&rd);
     }
@@ -1459,27 +1479,27 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
                 cr_bytes(&rd, a->bssid, 6);
         }
 
-        if (pm & (1ULL << 0)) a->utilization = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 1)) a->primary = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 2)) a->center0 = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 3)) a->center1 = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 4)) a->width_mhz = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 5)) a->multiple_bssid = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 6)) a->stations = (uint16_t)cr_uvar(&rd);
-        if (pm & (1ULL << 7)) a->admission = (uint16_t)cr_uvar(&rd);
-        if (pm & (1ULL << 8)) a->noise = (int8_t)cr_svar(&rd);
-        if (pm & (1ULL << 9)) a->secondary = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 10)) a->signal1 = (uint32_t)cr_uvar(&rd);
-        if (pm & (1ULL << 11)) a->signal2 = (uint16_t)cr_uvar(&rd);
-        if (pm & (1ULL << 12)) a->type = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 13)) a->subtype = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 14)) a->phy = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 15)) a->rate = (uint8_t)cr_uvar(&rd);
+        if (pm & (1ULL << 0)) a->utilization = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 1)) a->primary = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 2)) a->center0 = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 3)) a->center1 = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 4)) a->width_mhz = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 5)) a->multiple_bssid = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 6)) a->stations = (uint16_t)cr_bounded(&rd, UINT16_MAX);
+        if (pm & (1ULL << 7)) a->admission = (uint16_t)cr_bounded(&rd, UINT16_MAX);
+        if (pm & (1ULL << 8)) a->noise = (int8_t)cr_signed(&rd, INT8_MAX);
+        if (pm & (1ULL << 9)) a->secondary = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 10)) a->signal1 = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        if (pm & (1ULL << 11)) a->signal2 = (uint16_t)cr_bounded(&rd, UINT16_MAX);
+        if (pm & (1ULL << 12)) a->type = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 13)) a->subtype = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 14)) a->phy = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 15)) a->rate = (uint8_t)cr_bounded(&rd, UINT8_MAX);
         if (pm & (1ULL << 16))
-            a->beacon_interval = (uint16_t)cr_uvar(&rd);
+            a->beacon_interval = (uint16_t)cr_bounded(&rd, UINT16_MAX);
         else if (bi_100)
             a->beacon_interval = 100;
-        if (pm & (1ULL << 17)) a->capabilities = (uint16_t)cr_uvar(&rd);
+        if (pm & (1ULL << 17)) a->capabilities = (uint16_t)cr_bounded(&rd, UINT16_MAX);
         if (pm & (1ULL << 18)) a->group_cipher = cr_suite(&rd);
         if (pm & (1ULL << 19)) a->pairwise = cr_suite(&rd);
         if (pm & (1ULL << 20)) a->akm = cr_suite(&rd);
@@ -1546,7 +1566,7 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
         e->csi.summary = (bf >> 2) & 1;
         if (bf & (1u << 3)) e->csi.phy = cr_byte(&rd);
         if (bf & (1u << 4)) e->csi.rate = cr_byte(&rd);
-        if (bf & (1u << 5)) e->csi.sum_squares = (uint32_t)cr_uvar(&rd);
+        if (bf & (1u << 5)) e->csi.sum_squares = (uint32_t)cr_bounded(&rd, UINT32_MAX);
         if (bf & (1u << 6)) {
             uint64_t sz = cr_uvar(&rd);
             if (rd.err || sz > CSI_MAX || (sz % 2) || (!e->csi.raw && sz))
@@ -1587,22 +1607,22 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
         bool last_eq_ts = (bf >> 8) & 1;
         bool sid_ff = (bf >> 9) & 1;
 
-        if (pm & (1ULL << 0)) a->addr_type = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 1)) a->props = (uint8_t)cr_uvar(&rd);
+        if (pm & (1ULL << 0)) a->addr_type = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 1)) a->props = (uint8_t)cr_bounded(&rd, UINT8_MAX);
         if (pm & (1ULL << 2))
-            a->sid = (uint8_t)cr_uvar(&rd);
+            a->sid = (uint8_t)cr_bounded(&rd, UINT8_MAX);
         else if (sid_ff)
             a->sid = 0xFF;
-        if (pm & (1ULL << 3)) a->status = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 4)) a->adv_type = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 5)) a->flags = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 6)) a->tx = (int8_t)cr_svar(&rd);
-        if (pm & (1ULL << 7)) a->company = (uint16_t)cr_uvar(&rd);
-        if (pm & (1ULL << 8)) a->primary_phy = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 9)) a->secondary_phy = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 10)) a->appearances = (uint32_t)cr_uvar(&rd);
-        if (pm & (1ULL << 11)) a->min = (int8_t)cr_svar(&rd);
-        if (pm & (1ULL << 12)) a->max = (int8_t)cr_svar(&rd);
+        if (pm & (1ULL << 3)) a->status = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 4)) a->adv_type = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 5)) a->flags = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 6)) a->tx = (int8_t)cr_signed(&rd, INT8_MAX);
+        if (pm & (1ULL << 7)) a->company = (uint16_t)cr_bounded(&rd, UINT16_MAX);
+        if (pm & (1ULL << 8)) a->primary_phy = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 9)) a->secondary_phy = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 10)) a->appearances = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        if (pm & (1ULL << 11)) a->min = (int8_t)cr_signed(&rd, INT8_MAX);
+        if (pm & (1ULL << 12)) a->max = (int8_t)cr_signed(&rd, INT8_MAX);
         if (pm & (1ULL << 13)) a->first_us = i64_sub(m->timestamp_us, cr_svar(&rd));
         if (pm & (1ULL << 14))
             a->last_us = i64_sub(m->timestamp_us, cr_svar(&rd));
@@ -1674,15 +1694,15 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
         a->security = (bf >> 3) & 1;
         a->ack = (bf >> 4) & 1;
         a->compressed = (bf >> 5) & 1;
-        if (pm & (1ULL << 0)) a->type = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 1)) a->version = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 2)) a->seq = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 3)) a->src_mode = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 4)) a->dst_mode = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 5)) a->lqi = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 6)) a->security_control = (uint8_t)cr_uvar(&rd);
-        if (pm & (1ULL << 7)) a->src_pan = (uint16_t)cr_uvar(&rd);
-        if (pm & (1ULL << 8)) a->dst_pan = (uint16_t)cr_uvar(&rd);
+        if (pm & (1ULL << 0)) a->type = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 1)) a->version = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 2)) a->seq = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 3)) a->src_mode = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 4)) a->dst_mode = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 5)) a->lqi = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 6)) a->security_control = (uint8_t)cr_bounded(&rd, UINT8_MAX);
+        if (pm & (1ULL << 7)) a->src_pan = (uint16_t)cr_bounded(&rd, UINT16_MAX);
+        if (pm & (1ULL << 8)) a->dst_pan = (uint16_t)cr_bounded(&rd, UINT16_MAX);
         if (pm & (1ULL << 9)) {
             uint8_t n = cr_byte(&rd);
             if (rd.err || n > 8)
@@ -1703,7 +1723,7 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
     case OBS_STATE:
         e->state.phase = (monitor_phase_t)cr_byte(&rd);
         e->state.owner = (rf_id_t)cr_byte(&rd);
-        e->state.error = (esp_err_t)cr_svar(&rd);
+        e->state.error = (esp_err_t)cr_signed(&rd, INT32_MAX);
         break;
     case OBS_STATS: {
         monitor_stats_t *a = &e->stats;
@@ -1716,11 +1736,11 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
         a->from_us = i64_sub(a->to_us, cr_svar(&rd));
         if (hm & (1ULL << 1)) a->mask = cr_byte(&rd);
         if (hm & (1ULL << 2)) a->phase = cr_byte(&rd);
-        if (hm & (1ULL << 3)) a->unassigned = (uint32_t)cr_uvar(&rd);
-        if (hm & (1ULL << 4)) a->stale_callbacks = (uint32_t)cr_uvar(&rd);
-        a->unique_bssid = (hm & (1ULL << 5)) ? (uint32_t)cr_uvar(&rd) : 0xFFFFFFFFu;
-        a->unique_ssid = (hm & (1ULL << 6)) ? (uint32_t)cr_uvar(&rd) : 0xFFFFFFFFu;
-        if (hm & (1ULL << 7)) a->overflow = (uint32_t)cr_uvar(&rd);
+        if (hm & (1ULL << 3)) a->unassigned = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        if (hm & (1ULL << 4)) a->stale_callbacks = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        a->unique_bssid = (hm & (1ULL << 5)) ? (uint32_t)cr_bounded(&rd, UINT32_MAX) : 0xFFFFFFFFu;
+        a->unique_ssid = (hm & (1ULL << 6)) ? (uint32_t)cr_bounded(&rd, UINT32_MAX) : 0xFFFFFFFFu;
+        if (hm & (1ULL << 7)) a->overflow = (uint32_t)cr_bounded(&rd, UINT32_MAX);
 
         uint8_t rm = cr_byte(&rd);
         if (rd.err || (rm & ~0x1Fu))
@@ -1733,19 +1753,19 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
             if (rd.err || (fm >> 16))
                 return false;
             if (fm & (1ULL << 0)) a->listening_us[i] = cr_uvar(&rd);
-            if (fm & (1ULL << 1)) b->fragments = (uint32_t)cr_uvar(&rd);
-            if (fm & (1ULL << 2)) b->received = (uint32_t)cr_uvar(&rd);
+            if (fm & (1ULL << 1)) b->fragments = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+            if (fm & (1ULL << 2)) b->received = (uint32_t)cr_bounded(&rd, UINT32_MAX);
             if (fm & (1ULL << 3))
-                b->parsed = (uint32_t)cr_uvar(&rd);
+                b->parsed = (uint32_t)cr_bounded(&rd, UINT32_MAX);
             else if (fm & (1ULL << 14))
                 b->parsed = b->received;
-            if (fm & (1ULL << 4)) b->invalid = (uint32_t)cr_uvar(&rd);
-            if (fm & (1ULL << 5)) b->filtered = (uint32_t)cr_uvar(&rd);
-            if (fm & (1ULL << 6)) b->duplicates = (uint32_t)cr_uvar(&rd);
-            if (fm & (1ULL << 7)) b->dropped = (uint32_t)cr_uvar(&rd);
-            if (fm & (1ULL << 8)) b->allocation_failures = (uint32_t)cr_uvar(&rd);
+            if (fm & (1ULL << 4)) b->invalid = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+            if (fm & (1ULL << 5)) b->filtered = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+            if (fm & (1ULL << 6)) b->duplicates = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+            if (fm & (1ULL << 7)) b->dropped = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+            if (fm & (1ULL << 8)) b->allocation_failures = (uint32_t)cr_bounded(&rd, UINT32_MAX);
             if (fm & (1ULL << 9))
-                b->accepted = (uint32_t)cr_uvar(&rd);
+                b->accepted = (uint32_t)cr_bounded(&rd, UINT32_MAX);
             else if (fm & (1ULL << 15))
                 b->accepted = b->parsed;
             if (fm & (1ULL << 10)) b->last_us = i64_sub(a->to_us, cr_svar(&rd));
@@ -1763,7 +1783,7 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
             return false;
         for (unsigned i = 0; i < 3; i++)
             if (tm & (1u << i))
-                a->wifi_type[i] = (uint32_t)cr_uvar(&rd);
+                a->wifi_type[i] = (uint32_t)cr_bounded(&rd, UINT32_MAX);
         cr_sparse_u32(&rd, a->wifi_channel, 178);
         uint64_t em = cr_uvar(&rd);
         if (rd.err || (em >> 16))
@@ -1799,7 +1819,7 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
         if (pm & (1ULL << 1)) a->scope = cr_byte(&rd);
         if (pm & (1ULL << 2)) a->histogram_db = cr_byte(&rd);
         if (pm & (1ULL << 3)) a->last_success_us = i64_sub(a->to_us, cr_svar(&rd));
-        a->unique_bssid = (pm & (1ULL << 4)) ? (uint32_t)cr_uvar(&rd) : 0xFFFFFFFFu;
+        a->unique_bssid = (pm & (1ULL << 4)) ? (uint32_t)cr_bounded(&rd, UINT32_MAX) : 0xFFFFFFFFu;
         if (pm & (1ULL << 5)) a->estimated_bytes = cr_uvar(&rd);
         if (pm & (1ULL << 6)) a->unknown_bytes = cr_uvar(&rd);
         if (pm & (1ULL << 7)) a->uncertain_us = cr_uvar(&rd);
@@ -1809,19 +1829,19 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
         if (pm & (1ULL << 11)) a->bytes = cr_uvar(&rd);
         if (est_eq_b) a->estimated_bytes = a->bytes;
         if (pm & (1ULL << 12)) a->airtime_us = cr_uvar(&rd);
-        if (pm & (1ULL << 13)) a->visits = (uint32_t)cr_uvar(&rd);
-        if (pm & (1ULL << 14)) a->successes = (uint32_t)cr_uvar(&rd);
+        if (pm & (1ULL << 13)) a->visits = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        if (pm & (1ULL << 14)) a->successes = (uint32_t)cr_bounded(&rd, UINT32_MAX);
         if (suc_eq_v) a->successes = a->visits;
-        if (pm & (1ULL << 15)) a->failures = (uint32_t)cr_uvar(&rd);
-        if (pm & (1ULL << 16)) a->frames = (uint32_t)cr_uvar(&rd);
-        if (pm & (1ULL << 17)) a->invalid = (uint32_t)cr_uvar(&rd);
-        if (pm & (1ULL << 18)) a->filtered = (uint32_t)cr_uvar(&rd);
-        if (pm & (1ULL << 19)) a->duplicates = (uint32_t)cr_uvar(&rd);
-        if (pm & (1ULL << 20)) a->dropped = (uint32_t)cr_uvar(&rd);
-        if (pm & (1ULL << 21)) a->retries = (uint32_t)cr_uvar(&rd);
-        if (pm & (1ULL << 22)) a->estimated = (uint32_t)cr_uvar(&rd);
+        if (pm & (1ULL << 15)) a->failures = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        if (pm & (1ULL << 16)) a->frames = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        if (pm & (1ULL << 17)) a->invalid = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        if (pm & (1ULL << 18)) a->filtered = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        if (pm & (1ULL << 19)) a->duplicates = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        if (pm & (1ULL << 20)) a->dropped = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        if (pm & (1ULL << 21)) a->retries = (uint32_t)cr_bounded(&rd, UINT32_MAX);
+        if (pm & (1ULL << 22)) a->estimated = (uint32_t)cr_bounded(&rd, UINT32_MAX);
         if (est_eq_f) a->estimated = a->frames;
-        if (pm & (1ULL << 23)) a->unknown = (uint32_t)cr_uvar(&rd);
+        if (pm & (1ULL << 23)) a->unknown = (uint32_t)cr_bounded(&rd, UINT32_MAX);
 
         uint32_t flat[120] = {0};
         cr_sparse_u32(&rd, flat, 120);
@@ -1955,8 +1975,11 @@ unsigned h_encode_ex(history_codec_t *c, history_record_t *r, const h_comp_polic
                 (now_us() - t0) >= policy->budget_us)
                 skip = true;
             if (skip) {
-                if (meta)
+                if (meta) {
                     meta->fallback_pressure = true;
+                    meta->fallback_memory = !c->comp;
+                    meta->fallback_budget = c->comp && !policy->under_pressure;
+                }
             } else {
                 unsigned dlevel = mode == HCOMP_BALANCED ? (level > 3 ? 3 : level) : level;
                 unsigned hlen = put_uvar_hdr(c->trial, cfe_len);
@@ -1970,9 +1993,12 @@ unsigned h_encode_ex(history_codec_t *c, history_record_t *r, const h_comp_polic
                     }
                 }
                 // In MAX mode, also check RAW+DEFLATE for records with long raw runs
-                if (mode == HCOMP_MAX && n >= 160 && best_len > 1 &&
-                    (!policy || !policy->budget_us || !t0 ||
-                     (now_us() - t0) < policy->budget_us)) {
+                bool try_raw = mode == HCOMP_MAX && n >= 160 && best_len > 1;
+                if (try_raw && policy && policy->budget_us && t0 &&
+                    now_us() - t0 >= policy->budget_us) {
+                    if (meta)
+                        meta->fallback_pressure = meta->fallback_budget = true;
+                } else if (try_raw) {
                     unsigned clen = h_deflate_compress(c->comp, c->raw, n, c->trial,
                                                        best_len - 1, dlevel);
                     if (clen && clen < best_len) {
@@ -2102,6 +2128,9 @@ bool h_decode(history_codec_t *c, history_record_t *r, unsigned n)
         return false;
     }
 
+    if (codec >= HCODEC_CFE && codec <= HCODEC_CFE_DEFLATE &&
+        fields(c->raw, H_MAX - H_HEADER, r, false) != raw)
+        return false;
     h_source(r);
     r->persistent = r->event.meta.id != 0;
     return true;

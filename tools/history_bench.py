@@ -46,150 +46,7 @@ def span_bytes(body_len: int) -> int:
     return ((total + 3) & ~3) + 8
 
 
-def _pack_energy(e: dict) -> bytes:
-    return struct.pack("<Iqhh", e["samples"], e["sum"], e["min"], e["max"])
-
-
-def serialize_raw(rec: dict) -> bytes:
-    """Serialize normalized record dict into exact HR3 v1 raw body bytes."""
-    t = rec["type"]
-    out = bytearray()
-    out += struct.pack("<HQIIqB",
-                       rec["schema"], rec["boot_id"], rec["session"], rec["revision"],
-                       rec["timestamp_us"], 1 if rec["utc_us"] is not None else 0)
-    if rec["utc_us"] is not None:
-        out += struct.pack("<q", rec["utc_us"])
-    out += struct.pack(
-        "<QQIIHHHHHHBBBHBBIIIIBQQQB",
-        rec["sequence"], rec["window_id"], rec["capture_id"], rec["delivery_window"],
-        rec["dumped"], rec["copied"], rec["payload_bytes"], rec["batch_index"],
-        rec["batch_count"], rec["generated"],
-        rec["detail"], rec["partial"], rec["attribution_uncertain"],
-        rec["length"], rec["channel"], rec["rssi_raw"],
-        rec["reader"], rec["windows"], rec["delivery_missing"], rec["storage_missing"],
-        rec["rolled"], rec["first_window"], rec["first_sequence"], rec["token"], rec["pending"],
-    )
-    if t >= 9 or rec["rolled"]:
-        out += struct.pack("<IIQQ", rec["reason"], rec["subject"], rec["value"], rec["end"])
-    if not rec["detail"]:
-        return bytes(out)
-    p = rec["payload"]
-    if t in (0, 1):
-        for k in (
-            "retry", "truncated", "has_load", "ht", "vht", "he", "ht_op", "vht_op", "he_op",
-            "cap40", "cap80", "cap160", "wpa", "sae", "owe", "pmf", "pmf_required",
-            "suites_clipped", "utilization", "primary", "center0", "center1", "width_mhz",
-            "multiple_bssid", "pair_count", "akm_count",
-        ):
-            out.append(p[k])
-        out += struct.pack("<HH", p["stations"], p["admission"])
-        for v in p["ciphers"]:
-            out += struct.pack("<I", v)
-        for v in p["akms"]:
-            out += struct.pack("<I", v)
-        out += struct.pack("<bBIH", p["noise"], p["secondary"], p["signal1"], p["signal2"])
-        for k in ("type", "subtype", "phy", "rate", "has_src", "has_dst", "has_bssid",
-                  "has_ssid", "hidden", "rsn", "privacy"):
-            out.append(p[k])
-        if p["has_src"]:
-            out += bytes(p["src"])
-        if p["has_dst"]:
-            out += bytes(p["dst"])
-        if p["has_bssid"]:
-            out += bytes(p["bssid"])
-        out.append(len(p["ssid"]))
-        out += bytes(p["ssid"])
-        out += struct.pack("<HH", p["beacon_interval"], p["capabilities"])
-        out.append(len(p["rates"]))
-        out += bytes(p["rates"])
-        out += bytes(p["country"])
-        out.append(len(p["vendor"]))
-        out += bytes(p["vendor"])
-        out += struct.pack("<III", p["group_cipher"], p["pairwise"], p["akm"])
-    elif t == 2:
-        out += bytes(p["src"])
-        out += struct.pack("<BBBBBIH", p["phy"], p["rate"], p["first_word_invalid"],
-                           p["raw"], p["summary"], p["sum_squares"], len(p["iq"]))
-        out += struct.pack(f"<{len(p['iq'])}b", *p["iq"])
-    elif t == 3:
-        out += bytes(p["addr"])
-        for k in ("addr_type", "props", "sid", "status", "adv_type", "flags", "extended",
-                  "response", "complete_name", "has_flags", "has_tx", "has_company",
-                  "truncated", "changed"):
-            out.append(p[k])
-        out += struct.pack("<bH", p["tx"], p["company"])
-        for k in ("name", "manufacturer", "service"):
-            out.append(len(p[k]))
-            out += bytes(p[k])
-        out.append(len(p["uuid"]))
-        for u in p["uuid"]:
-            out.append(len(u))
-            out += bytes(u)
-        out += struct.pack("<qBB", p["first_us"], p["primary_phy"], p["secondary_phy"])
-        out.append(len(p["services"]))
-        for sv in p["services"]:
-            out.append(len(sv))
-            out += bytes(sv)
-        out += struct.pack("<Iqqbb", p["appearances"], p["rssi_sum"], p["last_us"],
-                           p["min"], p["max"])
-    elif t == 4:
-        for k in ("type", "version", "seq", "src_mode", "dst_mode", "lqi", "security_control",
-                  "has_seq", "has_src_pan", "has_dst_pan", "security", "ack", "compressed"):
-            out.append(p[k])
-        out += bytes(p["src"]) + bytes(p["dst"])
-        out += struct.pack("<HH", p["src_pan"], p["dst_pan"])
-    elif t == 5:
-        out += struct.pack("<b", p["dbm"])
-    elif t == 6:
-        out += struct.pack("<qqBBBII", p["from_us"], p["to_us"], p["incomplete"],
-                           p["mask"], p["phase"], p["unassigned"], p["stale_callbacks"])
-        for rad in p["radio"]:
-            out += struct.pack("<Q", rad["listening_us"])
-            out += struct.pack(
-                "<IIIIIIIIIqqbb",
-                rad["fragments"], rad["received"], rad["parsed"], rad["invalid"],
-                rad["filtered"], rad["duplicates"], rad["dropped"], rad["allocation_failures"],
-                rad["accepted"], rad["last_us"], rad["sum"], rad["min"], rad["max"],
-            )
-        out += struct.pack("<3I", *p["wifi_type"])
-        out += struct.pack("<178I", *p["wifi_channel"])
-        out += struct.pack("<III",
-                           0xffffffff if p["unique_bssid"] is None else p["unique_bssid"],
-                           0xffffffff if p["unique_ssid"] is None else p["unique_ssid"],
-                           p["overflow"])
-        for ed in p["ed"]:
-            out += _pack_energy(ed)
-    elif t == 7:
-        out += struct.pack("<BBi", p["phase"], p["owner"], p["error"])
-    elif t == 8:
-        out += struct.pack(
-            "<qqqQQQQQQQQBBBBBBIIIIIIIIIIII",
-            p["from_us"], p["to_us"], p["last_success_us"],
-            p["estimated_bytes"], p["unknown_bytes"], p["uncertain_us"], p["planned_us"],
-            p["listen_us"], p["wait_us"], p["bytes"], p["airtime_us"],
-            p["protocol"], p["state"], p["band"], p["channel"], p["scope"], p["histogram_db"],
-            p["visits"], p["successes"], p["failures"], p["frames"], p["invalid"],
-            p["filtered"], p["duplicates"], p["dropped"], p["retries"],
-            0xffffffff if p["unique_bssid"] is None else p["unique_bssid"],
-            p["estimated"], p["unknown"],
-        )
-        out += struct.pack("<8I", *p["types"])
-        for sub in p["subtypes"]:
-            out += struct.pack("<16I", *sub)
-        out += struct.pack("<16I", *p["histogram"])
-        out += struct.pack("<16I", *p["phy"])
-        out += struct.pack("<32I", *p["rates"])
-        for k in ("rssi", "noise", "bss_load", "bss_by_ap", "lqi", "ed"):
-            out += _pack_energy(p[k])
-        out += struct.pack("<BB", p["incomplete"], p["unavailable"])
-        for k in ("coverage", "frames_s", "bytes_s", "airtime_fraction", "estimate_coverage"):
-            v = p[k]
-            if v is None:
-                out.append(0)
-            else:
-                out.append(1)
-                out += struct.pack("<f", v)
-    return bytes(out)
+from history_decode import serialize_raw
 
 
 def encode_zero_rle(raw: bytes) -> bytes:
@@ -272,7 +129,7 @@ def _put_energy_compact(buf: bytearray, e: dict) -> None:
     _put_uvar(buf, e["samples"])
     _put_svar(buf, e["min"])
     _put_svar(buf, e["max"] - e["min"])
-    pred = e["samples"] * ((e["min"] + e["max"]) // 2)
+    pred = e["samples"] * int((e["min"] + e["max"]) / 2)
     _put_svar(buf, e["sum"] - pred)
 
 
@@ -546,7 +403,7 @@ def encode_cfe_v2(rec: dict) -> bytes:
             elif kind in ("dt", "dtl"):
                 _put_svar(buf, rec["timestamp_us"] - val)
             elif kind == "rs":
-                pred = p["appearances"] * ((p["min"] + p["max"]) // 2)
+                pred = p["appearances"] * int((p["min"] + p["max"]) / 2)
                 _put_svar(buf, val - pred)
             elif kind == "b":
                 _put_uvar(buf, len(val))
@@ -649,7 +506,7 @@ def encode_cfe_v2(rec: dict) -> bytes:
             if fm & (1 << 10):
                 _put_svar(buf, p["to_us"] - rad["last_us"])
             if fm & (1 << 11):
-                pred = rad["received"] * ((rad["min"] + rad["max"]) // 2)
+                pred = rad["received"] * int((rad["min"] + rad["max"]) / 2)
                 _put_svar(buf, rad["sum"] - pred)
             if fm & (1 << 12):
                 buf.append(rad["min"] & 0xFF)
@@ -769,16 +626,20 @@ def lz4_compress_block(src: bytes) -> bytes:
             out.append(rem)
         out += src
         return bytes(out)
-    ht: dict[bytes, int] = {}
+    ht = [0] * 256
+
+    def slot(i):
+        return ((int.from_bytes(src[i:i+4], "little") * 2654435761) & 0xffffffff) >> 24
+
     out = bytearray()
     anchor = 0
     pos = 0
     limit = n - 12
     while pos < limit:
         key = src[pos:pos + 4]
-        ref = ht.get(key)
-        ht[key] = pos
-        if ref is None or pos - ref > 65535 or src[ref:ref + 4] != key:
+        ref = ht[slot(pos)]
+        ht[slot(pos)] = pos
+        if ref == pos or pos - ref > 65535 or src[ref:ref + 4] != key:
             pos += 1
             continue
         mlen = 4
@@ -806,7 +667,7 @@ def lz4_compress_block(src: bytes) -> bytes:
         pos += mlen
         anchor = pos
         if pos < limit:
-            ht[src[pos - 2:pos + 2]] = pos - 2
+            ht[slot(pos - 2)] = pos - 2
     lit_len = n - anchor
     out.append(min(lit_len, 15) << 4)
     if lit_len >= 15:
@@ -1105,7 +966,8 @@ def simulate_sectors(recs: list[dict], spans: list[int]) -> tuple[int, int, floa
     open_pages: dict[tuple, list[int]] = {}
     sealed_pages = 0
     for r, sp in zip(recs, spans):
-        key = (r["type"], r["channel"] if r["type"] == 8 else 0, r["rolled"])
+        key = (r["type"], r["boot_id"], r["rolled"],
+               (r["channel"], r["payload"]["protocol"]) if r["type"] == 8 else None)
         pg = open_pages.get(key)
         if pg is None or pg[0] + sp > PAGE or pg[1] >= SLOTS:
             if pg is not None:
@@ -1118,6 +980,33 @@ def simulate_sectors(recs: list[dict], spans: list[int]) -> tuple[int, int, floa
     phys_bytes = total_pages * PAGE
     util = sum(spans) / phys_bytes if phys_bytes else 0.0
     return total_pages, phys_bytes, util
+
+
+def verify_block(body, records):
+    from history_decode import CfeReader
+    reader = CfeReader(body)
+    boot, session, revision = reader.uvar(), reader.uvar(), reader.uvar()
+    if reader.uvar() != len(records):
+        raise ValueError("block count mismatch")
+    ts, seq, dt = reader.svar(), reader.uvar(), 0
+    stamps = [(ts, seq)]
+    for _ in records[1:]:
+        dt += reader.svar()
+        ts += dt
+        seq += reader.svar()
+        stamps.append((ts, seq))
+    for original, (ts, seq) in zip(records, stamps):
+        encoded = bytes(reader.take(reader.uvar()))
+        r = CfeReader(encoded).decode_record(1, 1, len(encoded), 0, original["type"], 2, keep_rssi=True)
+        if r["utc_us"] is not None:
+            r["utc_us"] += ts + 1797600000_000_000
+        r.update(boot_id=boot, session=session, revision=revision, sequence=seq,
+                 timestamp_us=ts, first_sequence=r["first_sequence"] + seq,
+                 rssi_raw=127 if r["rssi"] is None else r["rssi"] & 255)
+        if serialize_raw(r) != serialize_raw(original):
+            raise ValueError("block round-trip mismatch")
+    if reader.pos != len(body):
+        raise ValueError("trailing block bytes")
 
 
 def run_benchmark(scale: int = 2, json_out: str | None = None) -> None:
@@ -1170,9 +1059,17 @@ def run_benchmark(scale: int = 2, json_out: str | None = None) -> None:
             cfe_z3 = cfe_z19 = cfe_zd = cfe
         cfe_lzma = raw_lzma(cfe)
 
-        adapt_fast = min(len(raw), len(rle), len(cfe), len(cfe_lz4))
-        adapt_bal = min(len(raw), len(rle), len(cfe), len(cfe_lz4), len(cfe_d1))
-        adapt_max = min(len(raw), len(rle), len(cfe), len(cfe_lz4), len(cfe_d9), len(raw_d6))
+        prefix = bytearray()
+        _put_uvar(prefix, len(cfe))
+        cfe_lz4, cfe_d1, cfe_d6, cfe_d9, cfe_dd = [
+            prefix + b for b in (cfe_lz4, cfe_d1, cfe_d6, cfe_d9, cfe_dd)]
+        adapt_fast = min(len(raw), len(rle), len(cfe))
+        if len(cfe) >= 64:
+            adapt_fast = min(adapt_fast, len(cfe_lz4))
+        adapt_bal = min(adapt_fast, len(prefix) + len(raw_deflate(cfe, 3))) if len(cfe) >= 96 else adapt_fast
+        adapt_max = min(adapt_fast, len(cfe_d6)) if len(cfe) >= 64 else adapt_fast
+        if len(cfe) >= 64 and len(raw) >= 160:
+            adapt_max = min(adapt_max, len(raw_d6))
 
         for k, v in {
             "RAW": len(raw), "LEGACY_RLE": len(rle), "CFE_V2": len(cfe),
@@ -1286,10 +1183,11 @@ def run_benchmark(scale: int = 2, json_out: str | None = None) -> None:
                 for rr in cur_recs:
                     rc = dict(rr, boot_id=0, session=0, revision=0, timestamp_us=0,
                               utc_us=None if rr["utc_us"] is None else (rr["utc_us"] - rr["timestamp_us"] - 1797600000_000_000),
-                              sequence=0, first_sequence=0)
+                              sequence=0, first_sequence=rr["first_sequence"] - rr["sequence"])
                     b = encode_cfe_v2(rc)
                     _put_uvar(body, len(b))
                     body += b
+                verify_block(body, cur_recs)
                 delta_col_def += len(raw_deflate(bytes(body), 9)) + 24
                 if _zstd is not None:
                     delta_col_zstd += len(_zstd.compress(bytes(body), level=19)) + 24
@@ -1300,7 +1198,8 @@ def run_benchmark(scale: int = 2, json_out: str | None = None) -> None:
             for i in idxs:
                 b_raw = raws[i]
                 b_cfe = encode_cfe_v2(recs[i])
-                if cur_recs and len(cur_cfe) + len(b_cfe) > target_blk:
+                if cur_recs and (len(cur_cfe) + 2 + len(b_cfe) > target_blk or
+                                 any(cur_recs[0][k] != recs[i][k] for k in ("boot_id", "session", "revision"))):
                     flush_blk()
                 cur_raw += struct.pack("<H", len(b_raw)) + b_raw
                 cur_cfe += struct.pack("<H", len(b_cfe)) + b_cfe
@@ -1321,13 +1220,31 @@ def run_benchmark(scale: int = 2, json_out: str | None = None) -> None:
             delta_col_def=delta_col_def, delta_col_zstd=delta_col_zstd,
         )
 
+    # Payload sizes for alternative histogram representations (length known by schema).
+    arrays = {}
+    for r in recs:
+        if r["type"] not in (6, 8):
+            continue
+        p = r["payload"]
+        values = (p["wifi_channel"] if r["type"] == 6 else
+                  p["types"] + sum(p["subtypes"], []) + p["histogram"] + p["phy"] + p["rates"])
+        sizes = arrays.setdefault(TYPE_NAMES[r["type"]], collections.Counter())
+        packed = struct.pack(f"<{len(values)}I", *values)
+        sizes["zero_rle"] += len(encode_zero_rle(packed))
+        sizes["varint"] += sum(max(1, (v.bit_length()+6)//7) for v in values)
+        sizes["bitmap"] += (len(values)+7)//8 + sum((v.bit_length()+6)//7 for v in values)
+        sizes["bitpack"] += 1 + (max(values).bit_length()*len(values)+7)//8
+        sparse = bytearray()
+        _put_sparse_u32(sparse, values)
+        sizes["sparse"] += len(sparse)
+
     if json_out:
         out_path = pathlib.Path(json_out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(dict(
             seed=20261218, scale=scale, records=len(recs), dataset_sha256=dataset_hash,
-            overall=summary_json, per_type=per_type_json, presets=preset_json, pr10=pr10_json,
-        ), indent=2))
+            arrays=arrays, overall=summary_json, per_type=per_type_json, presets=preset_json, pr10=pr10_json,
+        ), indent=2), newline="\n")
         print(f"\nSaved machine-readable benchmark JSON to {out_path}")
 
 

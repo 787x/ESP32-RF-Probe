@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as folder:
                  "/Dstrncasecmp=_strnicmp", "/D_CRT_SECURE_NO_WARNINGS", "/wd4114", f"/Fe:{exe}"]
     else:
         flags = ["-std=gnu17", "-O1", "-g", "-fsanitize=address,undefined",
-                 "-fno-omit-frame-pointer", "-o", exe]
+                 "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-o", exe]
     includes = [root / "tests/host", probe, probe / "include"]
     sources = ["config", "filters", "posix_tz", "history_cache", "history_codec",
                "history_compress", "history_merge", "history_policy", "history_store"]
@@ -31,12 +31,37 @@ with tempfile.TemporaryDirectory() as folder:
            *(f"-I{x}" for x in includes), root / "tests/pr9_compression_host.c",
            *(probe / f"{s}.c" for s in sources)]
     subprocess.run(cmd, cwd=work, check=True)
+    import struct
+    import zlib
+    from history_bench import gen_dataset, serialize_raw, encode_cfe_v2
+    from history_decode import decode
+    sample = gen_dataset(scale=2)[0]
+    cfe = encode_cfe_v2(sample)
+    header = struct.pack("<4sQQHHBBH", b"HR3\1", 777, 1, len(cfe), 1, sample["type"], 2, 0)
+    try:
+        decode(header + struct.pack("<I", zlib.crc32(header + bytes(4) + cfe)) + cfe)
+    except ValueError as exc:
+        assert "raw length mismatch" in str(exc)
+    else:
+        raise AssertionError("accepted incorrect raw length")
+    with (work / "workload.bin").open("wb") as stream:
+        for i, r in enumerate(gen_dataset(scale=2), 1):
+            body = serialize_raw(r)
+            head = struct.pack("<4sQQHHBBH", b"HR3\1", 777, i, len(body), len(body), r["type"], 0, 0)
+            stream.write(head + struct.pack("<I", zlib.crc32(head + bytes(4) + body)) + body)
     subprocess.run([exe], cwd=work, check=True)
 
     # Independent Python cross-validation: compare every mode's decoded record against RAW (mode 0)
     with (work / "pr9_cross.bin").open("rb") as f:
         decoded = list(records(f))
-    assert len(decoded) == 12 * 3 * 5, f"expected 180 records, got {len(decoded)}"
+    assert len(decoded) == 182
+    raw, compressed = decoded[-2:]
+    assert raw.pop("codec") == 0 and compressed.pop("codec") == 5
+    raw.pop("bytes")
+    compressed.pop("bytes")
+    assert raw == compressed
+    print("PASS RAW_DEFLATE independent round-trip")
+    decoded = decoded[:-2]
     codecs_seen = set()
     for base in range(0, len(decoded), 5):
         ref = dict(decoded[base])

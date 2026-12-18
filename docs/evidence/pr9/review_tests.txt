@@ -1,0 +1,12 @@
+NOR mode=0 span=349852 pages=114 program=345940 erased_bytes=0
+NOR mode=1 span=149644 pages=55 program=146180 erased_bytes=0
+NOR mode=2 span=96448 pages=38 program=93062 erased_bytes=0
+NOR mode=3 span=96128 pages=37 program=92754 erased_bytes=0
+NOR mode=4 span=96128 pages=37 program=92754 erased_bytes=0
+PASS 12 types x 3 variants x 5 modes x 4 algos exact lossless round-trip (codecs: raw=144 rle=144 cfe=369 lz4=35 cfe_def=28 raw_def=0)
+PASS IEEE-754 -0.0f / +0.0f / 1.0f / NaN bit-exactness
+PASS corruption, unknown codecs, truncation, and 5000 CRC-valid fuzz inputs
+PASS mixed-mode mount, OTA legacy lock, pressure fallback, per-type override, and SLOTS=32 check (ED span=72 B, 32*span=2304 B / 4096 B)
+PASS schema v9 -> v10 migration preserves legacy compression=1
+PASS RAW_DEFLATE independent round-trip
+PASS Python independent cross-check of 180 C-encoded records (codecs seen: [1, 2, 3, 4])

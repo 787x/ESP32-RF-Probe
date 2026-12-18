@@ -162,8 +162,8 @@ static history_record_t make_record(unsigned t, unsigned variant)
             for (unsigned k = 0; k < a->service_sizes[i]; k++)
                 a->services[i][k] = (uint8_t)(0x30 + i + k);
         }
-        a->first_us = e->meta.timestamp_us - 5000000LL;
-        a->last_us = variant == 2 ? e->meta.timestamp_us - 1000 : e->meta.timestamp_us;
+        a->first_us = (int64_t)((uint64_t)e->meta.timestamp_us - 5000000ULL);
+        a->last_us = variant == 2 ? (int64_t)((uint64_t)e->meta.timestamp_us - 1000ULL) : e->meta.timestamp_us;
         a->appearances = 25;
         a->min = -82;
         a->max = -58;
@@ -195,7 +195,7 @@ static history_record_t make_record(unsigned t, unsigned variant)
         r.windows = variant + 1;
         monitor_stats_t *a = &e->stats;
         a->to_us = e->meta.timestamp_us;
-        a->from_us = a->to_us - 30000000LL;
+        a->from_us = (int64_t)((uint64_t)a->to_us - 30000000ULL);
         a->mask = 7;
         a->phase = MON_ACTIVE;
         a->unique_bssid = variant == 2 ? 0xFFFFFFFFu : 45;
@@ -205,7 +205,7 @@ static history_record_t make_record(unsigned t, unsigned variant)
             a->counts[k].received = 250 * k;
             a->counts[k].parsed = variant == 2 ? 240 * k : 250 * k;
             a->counts[k].accepted = a->counts[k].parsed;
-            a->counts[k].last_us = a->to_us - 12345;
+            a->counts[k].last_us = (int64_t)((uint64_t)a->to_us - 12345ULL);
             a->counts[k].min = -88;
             a->counts[k].max = -42;
             a->counts[k].sum = -65LL * a->counts[k].received;
@@ -226,8 +226,8 @@ static history_record_t make_record(unsigned t, unsigned variant)
         r.windows = 1;
         monitor_channel_stats_t *a = &e->channel_stats;
         a->to_us = e->meta.timestamp_us;
-        a->from_us = a->to_us - 30000000LL;
-        a->last_success_us = a->to_us - 50000;
+        a->from_us = (int64_t)((uint64_t)a->to_us - 30000000ULL);
+        a->last_success_us = (int64_t)((uint64_t)a->to_us - 50000ULL);
         a->protocol = RF_WIFI;
         a->state = SAMPLE_ACTIVITY;
         a->band = 5;
@@ -283,8 +283,49 @@ static bool records_equal(history_codec_t *c, history_record_t *a, history_recor
            a->protocol == b->protocol && a->band == b->band;
 }
 
+static void replay_workload(void)
+{
+    FILE *in = fopen("workload.bin", "rb");
+    assert(in);
+    for (unsigned mode = 0; mode <= HCOMP_MAX; ++mode) {
+        rewind(in);
+        h_store_t *s = calloc(1, sizeof(*s));
+        assert(s);
+        h_codec_init(&s->codec, true);
+        assert(s->codec.comp);
+        memset(flash, 255, sizeof(flash));
+        h_io_t io = {rd_flash, wr_flash, er_flash};
+        assert(h_mount(s, io, 777));
+        probe_config_t cfg = probe_defaults();
+        cfg.storage.enabled = 1;
+        cfg.storage.compression = mode;
+        h_configure(s, &cfg.storage);
+        s->now = 50000000;
+        s->boot = 7;
+        for (unsigned i = 0; i < 654; ++i) {
+            history_record_t r;
+            uint8_t *w = s->codec.wire;
+            assert(fread(w, 1, H_HEADER, in) == H_HEADER);
+            unsigned n = (unsigned)h_get(w + 20, 2);
+            assert(n <= H_MAX - H_HEADER && fread(w + H_HEADER, 1, n, in) == n);
+            assert(h_decode(&s->codec, &r, H_HEADER + n));
+            s->maintenance = 32;
+            assert(h_append(s, &r));
+        }
+        assert(fgetc(in) == EOF && s->status.flushed == 654);
+        printf("NOR mode=%u span=%llu pages=%u program=%llu erased_bytes=%llu\n", mode,
+               (unsigned long long)s->status.comp_span_bytes, (unsigned)s->used_pages,
+               (unsigned long long)s->status.written, (unsigned long long)s->status.erased);
+        assert(h_mount(s, io, 777) && s->status.high_id == 654);
+        h_codec_deinit(&s->codec);
+        free(s);
+    }
+    fclose(in);
+}
+
 int main(void)
 {
+    replay_workload();
     history_codec_t c;
     h_codec_init(&c, true);
     assert(c.comp != NULL);
@@ -312,11 +353,41 @@ int main(void)
                         assert(fwrite(c.wire, 1, n, fp) == n);
                     }
                     assert(h_decode(&c, &dec, n));
+                    if (src.codec >= HCODEC_CFE && src.codec <= HCODEC_CFE_DEFLATE) {
+                        h_put(c.wire + 22, 1, 2);
+                        memset(c.wire + 28, 0, 4);
+                        h_put(c.wire + 28, h_crc(c.wire, n), 4);
+                        assert(!h_decode(&c, &src, n));
+                    }
                     assert(records_equal(&c, &orig, &dec));
                 }
             }
         }
     }
+    {
+        history_codec_t limited = {0};
+        history_record_t r = make_record(OBS_STATS, 1), out = {0};
+        h_comp_policy_t policy = {.mode = HCOMP_MAX};
+        h_encode_meta_t meta;
+        unsigned n = h_encode_ex(&limited, &r, &policy, &meta);
+        assert(n && meta.fallback_memory && !meta.fallback_budget);
+        assert(h_decode(&limited, &out, n) && records_equal(&limited, &r, &out));
+    }
+    // Exercise codec 5 independently of whether the adaptive policy selects it.
+    history_record_t raw_rec = make_record(OBS_STATS, 0), restored = {0};
+    unsigned raw_n = h_encode(&c, &raw_rec, false);
+    assert(raw_n > H_HEADER);
+    assert(fwrite(c.wire, 1, raw_n, fp) == raw_n);
+    unsigned def_n = h_deflate_compress(c.comp, c.raw, raw_n - H_HEADER,
+                                        c.wire + H_HEADER, H_MAX - H_HEADER, 6);
+    assert(def_n);
+    c.wire[25] = HCODEC_RAW_DEFLATE;
+    h_put(c.wire + 20, def_n, 2);
+    memset(c.wire + 28, 0, 4);
+    h_put(c.wire + 28, h_crc(c.wire, H_HEADER + def_n), 4);
+    assert(fwrite(c.wire, 1, H_HEADER + def_n, fp) == H_HEADER + def_n);
+    assert(h_decode(&c, &restored, H_HEADER + def_n));
+    assert(records_equal(&c, &raw_rec, &restored));
     fclose(fp);
     printf("PASS 12 types x 3 variants x 5 modes x 4 algos exact lossless round-trip "
            "(codecs: raw=%u rle=%u cfe=%u lz4=%u cfe_def=%u raw_def=%u)\n",
