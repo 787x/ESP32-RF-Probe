@@ -31,10 +31,11 @@ typedef struct {
     unsigned retire, slot, head, free_pages, maintenance;
     // One-based physical slot hints, always validated against the authoritative index.
     uint16_t recent[RECENT], occupied[PAGES], used_pages;
-    bool initial_torn, allocated[PAGES];
+    bool initial_torn, allocated[PAGES], under_pressure, legacy_only;
     h_page_t pages[PAGES];
     h_io_t io;
     history_codec_t codec;
+    h_encode_meta_t last_encode;
     uint8_t buf[PAGE];
     history_record_t work, aggregate, next;
 } h_store_t;

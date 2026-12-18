@@ -95,7 +95,7 @@ static const field_t fields[] = {
 #define FIELD_VERSION 1
     OPT(storage.enabled), ENUM(storage.mode,2,false), SEC(storage.batch_s,1,3600),
     NUMBER(storage.quota_bytes,4096,PROBE_HISTORY_BYTES,false,FIELD_UINT,"bytes"),
-    NUMBER(storage.retention_days,0,3650,false,FIELD_UINT,"days"), ENUM(storage.overflow,3,false), OPT(storage.compression),
+    NUMBER(storage.retention_days,0,3650,false,FIELD_UINT,"days"), ENUM(storage.overflow,3,false), ENUM(storage.compression,4,false),
 #undef FIELD_VERSION
 #define FIELD_VERSION 6
 #define KIB(k,a,b) NUMBER(storage.k,a,b,false,FIELD_UINT,"KiB")
@@ -158,7 +158,11 @@ static const field_t fields[] = {
 #define FIELD_VERSION 9
     ENUM(net.recovery,2,false), OPT(net.https), SEC(net.connect_s,5,120),
     ENUM(reporting.usb_mode,2,false), ENUM(reporting.ble_mode,2,false), ENUM(reporting.ack_mode,1,false),
-    NUM(limits.survey,8,128,false)
+    NUM(limits.survey,8,128,false),
+#undef FIELD_VERSION
+#define FIELD_VERSION 10
+    NUM(storage.comp_level,1,9,false), ENUM(storage.comp_algo,3,false),
+    NUMBER(storage.comp_budget_us,0,50000,false,FIELD_UINT,"us"), LIST(storage.comp_types)
 };
 #define COUNT (sizeof(fields)/sizeof(fields[0]))
 
@@ -192,7 +196,8 @@ static const probe_config_t defaults = {
     .ieee802154 = {.channel = 11, .dwell_ms=100, .ed_us=1024, .frame_types=255, .rssi_floor=127},
     .scheduler = {.command_ms=4000,.ed_grace_ms=100,.ap_slots=128,.ap_ttl_s=600,.fragment_slots=8,.fragment_bytes=1650,.stats_s = 30,.batch=64,.backlog=18,.retries=1,.histogram_db=8,.recovery_ms=100, .scan_s = 60, .slice_ms=1000, .max_wait_ms=3000, .wifi_weight=1, .ble_weight=1, .ieee_weight=1},
     .privacy={.ssid=1,.name=1,.manufacturer=1,.service=1},
-    .storage = {.batch_s = 30, .quota_bytes = PROBE_HISTORY_BYTES, .retention_days = 30, .compression=1,
+    .storage = {.batch_s = 30, .quota_bytes = PROBE_HISTORY_BYTES, .retention_days = 30, .compression=3,
+        .comp_level=6, .comp_algo=0, .comp_budget_us=0,
         .cache_kib=768,.records=512,.batch_kib=64,.high=80,.low=40,.ram_full=2,.internal_kib=24,
         .reserve_kib=2048,.writes=8,.maintenance=2,.ack_mask=1,.changes=1,.compensate=1,.retry_s=5,.retry_ttl_s=60,.stall_ms=1500,
         .query_budget=16,.export_chunk=512,.order="1235",.cleanup=1,.rule={
@@ -231,6 +236,7 @@ esp_err_t probe_preset(probe_preset_t preset, probe_config_t *out)
     strcpy(out->ieee802154.channels,"11,15,20,25");
     if(preset>=LONG_TERM) {
         out->storage.enabled=preset!=STORAGE_OFF;
+        if(preset==LONG_TERM || preset==STATS_ONLY) out->storage.compression=4;
         if(preset==RAM_ONLY) out->storage.mode=1;
         if(preset==STATS_ONLY) {
             out->storage.rule[1][0]=out->storage.rule[3][0]='0';

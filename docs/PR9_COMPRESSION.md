@@ -1,0 +1,147 @@
+# PR9：高压缩率无损编码与自适应历史压缩
+
+## 1. 概述与设计目标
+
+PR9 在保持现有 `HR3\1` 单条记录帧封装、CRC32、提交/删除标记、4 KiB 扇区事务及 Flash 分区布局不变的前提下，实现了无损紧凑字段编码（CFE v2）、可复用通用压缩后端（LZ4 + ESP32-C5 ROM Raw DEFLATE）以及 5 档自适应压缩策略（`OFF` / `LEGACY` / `FAST` / `BALANCED` / `MAX`）。
+
+所有编码严格无损可逆：不量化、不截断、不丢失 `NAN` / `-0.0f` / `+0.0f` 原始 IEEE-754 位表示、不混淆有效零值与缺失 sentinel（`rssi=127`、`unique_bssid=0xffffffff`），且不依赖 C 结构体 ABI 或宿主字节序。
+
+## 2. 编码格式与版本兼容规则
+
+### 2.1 HR3 帧头扩展（向后兼容）
+
+沿用 32 字节 `HR3\1` 头部与 8 字节尾部（4 字节 `COMMIT` + 4 字节删除标记），仅扩展 `w[25]`（`codec` 字段）：
+
+| Codec ID | 名称 | 说明 | `w[22..23]` (`raw`) | 载荷格式 |
+|---:|---|---|---|---|
+| `0` | `HCODEC_RAW` | 既有固定宽度原始体 | 规范化原始字节数 | 原始字节流 |
+| `1` | `HCODEC_ZERO_RLE` | 既有 Zero RLE | 规范化原始字节数 | Zero RLE 流 |
+| `2` | `HCODEC_CFE` | Compact Field Encoding v2 | 规范化原始字节数 | CFE v2 字节流 |
+| `3` | `HCODEC_CFE_LZ4` | CFE v2 + LZ4 块 | 规范化原始字节数 | `uvarint(cfe_len)` + LZ4 block |
+| `4` | `HCODEC_CFE_DEFLATE` | CFE v2 + Raw DEFLATE | 规范化原始字节数 | `uvarint(cfe_len)` + RFC 1951 raw deflate |
+| `5` | `HCODEC_RAW_DEFLATE` | 原始体 + Raw DEFLATE | 规范化原始字节数 | RFC 1951 raw deflate |
+| `>= 6` | 未知 | 严格拒绝 | — | 解码返回 `false` |
+
+### 2.2 CFE v2 核心技术（PR10 可复用）
+
+`h_cfe_encode` / `h_cfe_decode`（`components/probe/history_codec.c`）与 HR3 帧头解耦，可直接复用于 PR10 多记录块编码：
+
+- **通用公共头压缩**：原固定宽度公共头 109–133 B 压缩至约 18–26 B：
+  - 位图打包所有标志及非零存在位；
+  - `boot_id` 自适应 2-bit 模式（`0` / `< 2^49` uvarint / 固定 8 B，避免随机 64 位整数膨胀为 10 B uvarint）；
+  - `first_window - window_id`、`first_sequence - sequence` 差分；`windows` 三态（0 / 1 / uvarint）；`schema` 由 `type` 确定不占空间。
+- **OBS_STATS / OBS_CHANNEL 稀疏数组与直方图**：
+  - 将 `OBS_CHANNEL` 的 5 个数组（`types[8]`, `subtypes[3][16]`, `histogram[16]`, `phy[16]`, `rates[32]`，共 120 个 `uint32_t` = 480 B）合并为单稀疏流；
+  - 对 `wifi_channel[178]`（712 B）与 `channel.flat[120]` 使用 **1 字节紧凑稀疏项**：当索引增量 `< 8` 且值 `1..16` 时，单字节 `[0][delta:3][val-1:4]` 编码索引与值；否则转义为 `[1][delta:7] + uvarint(val-1)` 或 `0xFF + uvarint(delta) + uvarint(val-1)`。
+  - `energy_stats_t` 使用存在位图 + `min` + `(max - min)` + `sum` 相对 `samples * ((min + max) / 2)` 的残差编码（无符号绕回安全）。
+  - `OBS_CHANNEL` 5 个浮点指标使用 2-bit 编码：`0=NaN`、`1=+0.0f`（精确 `0x00000000`）、`2=1.0f`（精确 `0x3F800000`）、`3=原始 4B IEEE-754`（保留 `-0.0f` 等全部特殊位型）。
+- **OBS_AP / OBS_WIFI**：25 个布尔字段 + 6 个结构去重标志（`src==bssid`、`dst==ff:ff:ff:ff:ff:ff`、`beacon_interval==100`、`pairwise==ciphers[0]`、`group_cipher==pairwise`、`akm==akms[0]`）打包为单个 uvarint；`00-0F-AC-XX` 标准 802.11 套件压缩为 1 字节。
+- **OBS_CSI**：I/Q 通道解交错 + 模 256 一阶差分，显著提升平滑 OFDM CSI 子载波数据在第二级 LZ4 / Raw DEFLATE 中的压缩率。
+- **OBS_BLE / OBS_154 / OBS_ED / 系统事件**：布尔位打包、`last_us==timestamp_us` 省略、`rssi_sum` 残差、15.4 地址尾零裁剪。
+
+### 2.3 安全边界与外部导出兼容
+
+- 所有解码路径强制校验长度上界（`<= H_MAX - H_HEADER = 2016 B`）、精确消耗输入字节、精确匹配输出长度、校验数组上界及合法枚举范围。
+- 外部导出接口（`history_export.c` 的 Binary / CBOR / JSONL / CSV）先解码内部记录，再按兼容 `HR3\1`（`codec <= 1`）重新封装导出，归档客户端无需同步升级。
+- 独立 Python 解码工具 `tools/history_decode.py` 已同步支持 `codec 0..5` 的完整无损解码与校验。
+
+## 3. 压缩算法对比与选型依据
+
+使用 `tools/history_bench.py --scale 2 --json docs/evidence/pr9/bench_host.json` 在统一数据集（654 条记录，含全部 12 类合成记录及 6 条来自 `docs/evidence/pr3/` 的真实 ESP32-C5 `OBS_STATS` 样本，原始体总计 322,140 B，`seed=20261218`，`sha256=c68b589008657300`；字典训练使用完全独立的 `seed=99991111` 且不同 `boot_id`/MAC/SSID/BLE 名称）上对比各算法：
+
+### 3.1 总体单条记录基准（按实际字节数加权，相对既有 Zero RLE）
+
+| 方案 | Body (B) | 完整记录 Span (B) | 相对 Legacy Span 节省 | 倍率 | 4 KiB 页数 | 物理占用节省 | 扇区利用率 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `RAW` | 322,140 | 349,852 | -133.79% | 0.43x | 111 | -122.00% | 76.9% |
+| `LEGACY_RLE` (基线) | 122,380 | 149,644 | 0.00% | 1.00x | 50 | 0.00% | 73.1% |
+| `RAW + LZ4` | 142,295 | 169,512 | -13.28% | 0.88x | 53 | -6.00% | 78.1% |
+| `RAW + DEFLATE(L6)` | 112,467 | 139,648 | +6.68% | 1.07x | 46 | +8.00% | 74.1% |
+| `CFE_V2` | 69,236 | 96,444 | **+35.55%** | 1.55x | 33 | +34.00% | 71.4% |
+| `CFE_V2 + LZ4` | 70,466 | 97,524 | +34.83% | 1.53x | 33 | +34.00% | 72.2% |
+| `CFE_V2 + DEFLATE(L6)` | 70,848 | 98,056 | +34.47% | 1.53x | 32 | +36.00% | 74.8% |
+| `CFE_V2 + DEFLATE(Dict)` | 69,133 | 96,244 | +35.68% | 1.55x | 32 | +36.00% | 73.4% |
+| `CFE_V2 + ZSTD(L19)` | 73,796 | 101,024 | +32.49% | 1.48x | 34 | +32.00% | 72.5% |
+| `CFE_V2 + ZSTD(Dict)` | 64,692 | 91,876 | +38.60% | 1.63x | 32 | +36.00% | 70.1% |
+| `CFE_V2 + LZMA` | 70,869 | 98,060 | +34.47% | 1.53x | 32 | +36.00% | 74.8% |
+| **`ADAPT_FAST`** | 69,170 | 96,368 | **+35.60%** | 1.55x | 33 | +34.00% | 71.3% |
+| **`ADAPT_BALANCED`** | 69,153 | 96,348 | **+35.62%** | 1.55x | 33 | +34.00% | 71.3% |
+| **`ADAPT_MAX`** | 67,885 | 95,076 | **+36.47%** | **1.57x** | **32** | **+36.00%** | 72.5% |
+
+### 3.2 分类型与存储预设表现（完整记录 Span 节省 vs Legacy Zero RLE）
+
+| 类型 / 预设 | 挑战目标 | `CFE_V2` | `ADAPT_FAST` | `ADAPT_BAL` | `ADAPT_MAX` | 物理扇区节省 (`MAX`) |
+|---|---:|---:|---:|---:|---:|---:|
+| **STATS** (含 6 条实机样本) | >= 40% | **46.4%** | **46.4%** | **46.4%** | **46.4%** | — |
+| **CHANNEL** | >= 40% | 39.4% | 39.4% | 39.4% | **39.4%** | — |
+| **AP** | >= 25% | **39.5%** | **39.5%** | **39.5%** | **39.5%** | — |
+| **WIFI** | — | 39.7% | 39.7% | 39.7% | 39.7% | — |
+| **BLE** | >= 20% | **29.2%** | **29.2%** | **29.2%** | **29.2%** | — |
+| **CSI** (摘要+平滑IQ+随机IQ) | — | 9.7% | 10.3% | 10.4% | **19.6%** | — |
+| **154 / ED / STATE / 系统** | — | 23.4%–28.0% | 23.4%–28.0% | 23.4%–28.0% | 23.4%–28.0% | — |
+| **`LONG_TERM`** | >= 35% | 38.9% | 38.9% | 38.9% | **38.9%** | **40.0%** |
+| **`STATS_ONLY`** | >= 45% | 41.6% | 41.6% | 41.6% | **41.6%** | **40.7%** |
+| **`STORAGE_BALANCED`** | — | 38.5% | 38.5% | 38.5% | **38.5%** | **38.1%** |
+| **`DETAIL`** | — | 35.6% | 35.6% | 35.6% | **36.5%** | **36.0%** |
+
+在 6 条真实 ESP32-C5 PR3 `OBS_STATS` 样本上，原始 1,441 B、Legacy Zero RLE 255–262 B（Span 296–304 B）压缩为 CFE v2 117–120 B（Span 160 B），单条完整记录节省 **45.9%–47.4%**。
+
+在既有 `tests/history_host.c` 600 秒确定性 NOR 模拟负载上：
+- `LONG_TERM`：`stats+channel HR3` 从 4,463 B 降至 **2,671 B（-40.2%）**，计费占用从 9,668 B 降至 **7,136 B（-26.2%）**，分区编程量从 9,429 B 降至 **6,867 B（-27.2%）**。
+- `STATS_ONLY`：`stats+channel HR3` 从 1,180 B 降至 **737 B（-37.5%）**，计费占用从 2,804 B 降至 **2,004 B（-28.5%）**，分区编程量从 2,906 B 降至 **2,089 B（-28.1%）**。
+
+### 3.3 最终保留与未采用算法
+
+- **生产固件保留**：`RAW` + `Zero RLE` + `CFE v2` + `LZ4 block`（约 130 行 C，无动态分配）+ `Raw DEFLATE`（ESP32-C5 直接调用芯片 ROM 内置 `miniz` `tdefl`/`tinfl`，**0 字节 Flash `.text` 增量**，在 PSRAM 中一次性分配并复用 ~176 KiB 上下文）。
+- **未编入生产固件及原因**：
+  - **Zstandard**：无字典单条记录因帧头开销反不如 CFE v2（32.5% vs 35.6%）；带静态字典在严格隔离训练/评估集上仅比 `ADAPT_MAX` 额外高 2.1%（38.6% vs 36.5%），但物理扇区页数相同（均为 32 页），且引入数十至数百 KiB 代码体积与字典版本长期维护负担。
+  - **LZMA**：无压缩率优势（34.5%），且 CPU/内存开销远超 ESP32-C5 单核预算。
+  - **Raw DEFLATE 静态字典**：ESP32-C5 ROM `miniz` 不支持预设字典，且隔离测试下仅提升 0.13%。
+
+## 4. 配置、自适应策略、资源降级与 OTA 回滚安全
+
+- **Schema 升级（v9 -> v10）**：
+  - `storage.compression` 由布尔扩展为枚举 `0=off | 1=legacy | 2=fast | 3=balanced | 4=max`（新设备默认 `3=balanced`，`LONG_TERM` / `STATS_ONLY` 预设为 `4=max`；旧配置 `storage.compression=1` 迁移后保持 `1=legacy` 兼容）。
+  - 新增 v10 字段：`storage.comp_level`（1–9，默认 6）、`storage.comp_algo`（`0=auto | 1=cfe | 2=lz4 | 3=deflate`）、`storage.comp_budget_us`（0–50000 us，默认 0 不限）、`storage.comp_types`（按类型覆盖如 `2:4,6:4,8:3`）。
+  - 所有压缩参数支持 **热生效（live）**：`history.c::same_storage` 忽略压缩参数差异，切换压缩模式/等级/算法时不重建缓存、不重置 generation/epoch、不丢失待提交记录、不破坏游标。
+- **压力降级**：当 RAM 缓存达到 `high` 水位、PSRAM 低于 `reserve_kib`、或超过 `comp_budget_us` 时，自动跳过 DEFLATE 回退至 `CFE` / `LZ4` 并累加 `comp_pressure_fallbacks`。
+- **OTA 回滚安全**：
+  - 当新固件处于 `ESP_OTA_IMG_PENDING_VERIFY`（`pending_verification() == true`）时，`history.c` 自动置位 `store->legacy_only = true`，强制所有新写入记录限制为 `codec <= 1`（`RAW` / `Zero RLE`），并在 RPC/Web UI 显示锁定状态；因此未确认前发生 OTA 回滚时，旧固件可 100% 正常挂载与继续写入。
+  - 若在固件确认并写入 `codec >= 2` 记录后强行降级到旧固件，旧固件 `history_codec.c` 会拒绝 `w[25] > 1`，`history_store.c` 将分区标为 `H_CORRUPT` + `readonly=true` + `H_INDEX_PARTIAL`，不会自动擦除、格式化或覆盖历史记录。
+
+## 5. 现有存储结构剩余瓶颈与 PR10 块压缩实验
+
+### 5.1 单条记录剩余瓶颈分析
+
+- **HR3 固定封装开销**：每条记录 32 B 头部 + 8 B 尾部 + 0–3 B 对齐 = **40–43 B**。对于 CFE 压缩后仅 20–90 B 的记录（如 `ED` 20 B、`AP` 55 B、`CHANNEL` 120 B），固定封装占总 Span 的 25%–67%，这是 `CHANNEL`（39.4%）和 `STATS_ONLY`（41.6%）难以仅靠单条压缩突破 50% 的主要原因。
+- **`SLOTS = 32` 槽位上限**：主机实测 CFE `ED` 记录 Span 仅 72 B，32 条仅占用 `2,304 B / 4,096 B`（扇区利用率 56.3%）即触及 `SLOTS` 上限而被迫换页。
+
+### 5.2 PR10 多记录块压缩实验结果（同数据集 `Stats + Channel + AP + BLE`）
+
+| 逻辑块大小 | 块数 | Legacy Span (B) | PR9 `MAX` Span (B) | Raw 拼接+Deflate | CFE 拼接+Deflate | 共享元+Delta列式+Deflate | 共享元+Delta列式+Zstd |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 512 B | 116 | 114,880 | 69,572 (39.4%) | 64,185 (44.1%) | 44,467 (61.3%) | **42,323 (63.2%)** | 42,835 (62.7%) |
+| 1 KiB | 55 | 114,880 | 69,572 (39.4%) | 56,344 (51.0%) | 38,438 (66.5%) | **35,719 (68.9%)** | 35,315 (69.3%) |
+| 2 KiB | 28 | 114,880 | 69,572 (39.4%) | 50,946 (55.7%) | 34,962 (69.6%) | **32,043 (72.1%)** | 31,608 (72.5%) |
+| 4 KiB | 15 | 114,880 | 69,572 (39.4%) | 47,729 (58.5%) | 32,759 (71.5%) | **29,765 (74.1%)** | 29,236 (74.6%) |
+| 8 KiB | 9 | 114,880 | 69,572 (39.4%) | 45,775 (60.2%) | 31,489 (72.6%) | **28,420 (75.3%)** | 27,734 (75.9%) |
+
+**PR10 推荐方向**：
+1. 直接复用 PR9 的 `h_cfe_encode`/`h_cfe_decode` 与 `h_deflate_compress`/`h_deflate_decompress`（ESP32-C5 ROM `miniz`）。
+2. 采用 **2 KiB–4 KiB 逻辑块 + 块头共享 `boot_id`/`session`/`revision` + 时间戳 Delta-of-Delta + CFE v2 + ROM Raw DEFLATE**，可将相对 Legacy Zero RLE 的存储节省提升至 **72%–74%**（与 Zstd L19 差距仅 0.5%，却无需新增任何 Flash 代码体积），同时解除 `SLOTS=32` 限制并大幅降低每条记录 40 B 帧开销。
+
+## 6. 验证状态与未验证项
+
+### 已验证（PASS）
+
+- **主机端 MSVC AddressSanitizer**：
+  - `python tests/check_history.py`：全部既有 PR3/PR4 历史存储、NOR 故障注入、Rollup、配额、归档、独立四格式导出测试 PASS；`schema maximum 8072 bytes (< 8192)`。
+  - `python tests/check_pr9.py`：12 类 x 3 变体 x 5 模式 x 4 算法无损往返、IEEE-754 `-0.0f`/`+0.0f`/`1.0f`/`NaN` 位精确性、5,000 次 CRC 合法随机模糊测试、未知 codec/截断拒绝、5 模式混合挂载、OTA `legacy_only` 锁定、压力降级、按类型覆盖、`SLOTS=32` 扇区边界、v9->v10 迁移、以及 180 条 C 编码记录的 `tools/history_decode.py` 独立交叉验证（覆盖 codec 0/1/2/3/4）全部 PASS。
+  - `python tests/check_parsers.py`、`python tests/check_pr4.py`：PASS。
+- **ESP32-C5 目标端编译与分区检查（ESP-IDF v5.5.4，GCC 14.2.0）**：
+  - 正式固件 `build-pr9-prod/rf_probe.bin`：**2,120,368 B**（每 OTA 槽剩余 **2,073,936 B / 49.4%**，`SHA256=2A82E1A46AD452FFEB67CAEDDC856934A0F7E70834B96FED37B9BE48CE7220DB`），分区布局 `tests/check_layout.py` PASS；相比既有 `build/rf_probe.bin`（2,074,192 B）增加 46,176 B。
+  - 历史测试固件 `build-pr9-history/rf_probe.bin`：编译与分区检查通过。
+
+### 尚未在真实硬件执行的项目（NOT RUN）
+
+- **NOT RUN**：ESP32-C5（COM6）实机烧录、实机各模式延迟/吞吐/栈与堆水位测量、30 分钟连续压力测试、真实 OTA 升级与回滚流程验证、以及真实物理断电测试。因遵循设备安全规范（未经明确授权不刷写或擦除连接在 COM6 的开发板），上述实机项尚未执行，待确认测试板授权及备份后可执行。

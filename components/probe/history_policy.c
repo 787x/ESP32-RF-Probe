@@ -1,5 +1,32 @@
 #include "history_policy.h"
 #include <string.h>
+static bool comp_overrides_valid(const char *s)
+{
+    if (!s || !*s)
+        return true;
+    for (const char *p = s; *p;) {
+        if (*p < '0' || *p > '9')
+            return false;
+        unsigned t = 0;
+        while (*p >= '0' && *p <= '9') {
+            t = t * 10 + (unsigned)(*p++ - '0');
+            if (t >= STORAGE_TYPES)
+                return false;
+        }
+        if (*p++ != ':')
+            return false;
+        if (*p < '0' || *p > '4')
+            return false;
+        p++;
+        if (*p == ',') {
+            p++;
+            if (!*p)
+                return false;
+        } else if (*p)
+            return false;
+    }
+    return true;
+}
 bool history_rule(const char *s, history_rule_t *out)
 {
     const unsigned max[] = {2, 2, 9, 1000, 3651, 8064, 8064};
@@ -39,6 +66,8 @@ bool history_valid(const storage_config_t *s)
     for (const char *p = s->order; *p; p++)
         if (*p < '1' || *p > '5' || strchr(p + 1, *p) || (*p == '4' && !s->age_s))
             return false;
+    if (!comp_overrides_valid(s->comp_types))
+        return false;
     return true;
 }
 void history_field(probe_field_t *f)
@@ -55,6 +84,20 @@ void history_field(probe_field_t *f)
     }
     if (!strcmp(k, "mode"))
         f->choices = "hybrid|ram|flash";
+    if (!strcmp(k, "compression")) {
+        f->choices = "off|legacy|fast|balanced|max";
+        f->apply = "live";
+    }
+    if (!strcmp(k, "comp_algo")) {
+        f->choices = "auto|cfe|lz4|deflate";
+        f->apply = "live";
+    }
+    if (!strcmp(k, "comp_level") || !strcmp(k, "comp_budget_us") || !strcmp(k, "comp_types"))
+        f->apply = "live";
+    if (!strcmp(k, "comp_budget_us"))
+        f->format = "0 unbounded, else soft per-record DEFLATE budget";
+    if (!strcmp(k, "comp_types"))
+        f->format = "type:mode-csv (type 0..11, mode 0..4)";
     if (!strcmp(k, "overflow"))
         f->choices = "ordered|drop|stop-recording|stop-monitor";
     if (!strcmp(k, "ram_full"))

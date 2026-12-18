@@ -184,6 +184,22 @@ static esp_err_t status(cJSON *o) {
         BIG(o, "written", h->written);
         BIG(o, "erased", h->erased);
         BIG(o, "forecast", h->forecast_s);
+        NUM(o, "compMode", h->comp_mode_active);
+        NUM(o, "compLegacyLocked", h->comp_legacy_locked);
+        BIG(o, "compRaw", h->comp_raw_bytes);
+        BIG(o, "compEnc", h->comp_enc_bytes);
+        BIG(o, "compSpan", h->comp_span_bytes);
+        NUM(o, "compSaved", h->saved_bytes);
+        NUM(o, "compCompressed", h->compressed);
+        NUM(o, "compFallbacks", h->comp_fallbacks);
+        NUM(o, "compPressureFallbacks", h->comp_pressure_fallbacks);
+        NUM(o, "compErrors", h->comp_errors);
+        BIG(o, "compEncodeUs", h->comp_encode_us);
+        BIG(o, "compDecodeUs", h->comp_decode_us);
+        cJSON *cc = cJSON_AddArrayToObject(o, "compCodecs");
+        if (cc)
+            for (int j = 0; j < 6; j++)
+                cJSON_AddItemToArray(cc, cJSON_CreateNumber(h->comp_codec_count[j]));
         if (h->index_state == H_INDEX_COMPLETE) {
             BIG(o, "generation", h->generation);
             BIG(o, "oldest", h->oldest);
