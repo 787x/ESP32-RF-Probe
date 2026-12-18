@@ -1,4 +1,5 @@
 #include "esp_random.h"
+#include "history_internal.h"
 #include "management.h"
 #include "mbedtls/base64.h"
 #include <sys/param.h>
@@ -412,7 +413,17 @@ esp_err_t history_rpc(const char *cmd, cJSON *p, cJSON *out) {
         const char *confirm = NULL;
         if (!opt_str(p, "confirm", "", &confirm) || strcmp(confirm, "ERASE HISTORY"))
             return ESP_ERR_INVALID_ARG;
-        return history_format();
+        monitor_status_t m;
+        monitor_status(&m);
+        if (m.phase != MON_IDLE)
+            return ESP_ERR_INVALID_STATE;
+        bool was_enabled = effective && effective->storage.enabled;
+        if (was_enabled)
+            history_suspend();
+        esp_err_t fe = history_format();
+        if (was_enabled && history_stage(effective) == ESP_OK)
+            history_finish(effective);
+        return fe;
     }
     history_status_t h;
     CHECK_RPC(history_status(&h));

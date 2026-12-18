@@ -2057,7 +2057,7 @@
           groups("storage") +
           details(
             "危险操作",
-            "<p>格式化将清空整个 history 分区。先关闭记录并保存。</p>" +
+            "<p>格式化将清空整个 history 分区（若正在采集将自动停止，清完后保持原存储设置）。</p>" +
               btn("format", "格式化历史分区", "danger"),
           )
         );
@@ -2985,6 +2985,7 @@
       if (a === "format") {
         if (!confirm("确认永久清空整个 history 历史分区？此操作不可撤销。"))
           return;
+        if (state.phase !== 0) await rpc("stop");
         p.confirm = "ERASE HISTORY";
       }
       if (
