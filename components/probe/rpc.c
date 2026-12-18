@@ -337,6 +337,16 @@ static esp_err_t config(const char *cmd, cJSON *p, cJSON *o, probe_config_t *c, 
     if (save_err == ESP_ERR_NOT_FINISHED)
         return ESP_ERR_NOT_FINISHED;
     CHECK_RPC(adopt(save_err));
+#if defined(CONFIG_PROBE_QUICKSTART_AP) && !defined(PROBE_TEST) && !defined(PROBE_MANAGEMENT_TEST) && !defined(PROBE_HISTORY_TEST)
+    if (m.phase == MON_IDLE && !beacon_busy() && startup &&
+        !memcmp(&c->system, &startup->system, sizeof c->system) &&
+        c->beacon_test.enabled == startup->beacon_test.enabled &&
+        c->beacon_test.auto_start == startup->beacon_test.auto_start &&
+        needs_restart(c)) {
+        if (network_hot_reload() == ESP_OK)
+            NUM(o, "hotReloaded", 1);
+    }
+#endif
     NUM(o, "restart", needs_restart(c));
     return ESP_OK;
 }
@@ -433,6 +443,14 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
         STR(o, "key", access_key);
         return ESP_OK;
     }
+    if (IS("ap.bootstrap")) {
+        uint32_t mode = 99;
+        if (!opt_u32(p, "mode", 99, 0, 2, &mode) || mode > 2)
+            return ESP_ERR_INVALID_ARG;
+        CHECK_RPC(ap_bootstrap_set((uint8_t)mode));
+        NUM(o, "apBootstrap", ap_bootstrap_mode());
+        return ESP_OK;
+    }
     if (IS("cap")) {
         STR(o, "commands",
             "status cap schema task config patch import validate validateImport reload "
@@ -440,7 +458,7 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
             "history flush format ack protect unprotect preview clear time report "
             "targets.list targets.set targets.delete targets.migrate jobs.list jobs.set "
             "jobs.delete jobs.run jobs.cancel ota.begin ota.write ota.end ota.cancel ota.url "
-            "reboot tls.install beacon.list beacon.replace beacon.preview beacon.confirm beacon.start beacon.stop beacon.status");
+            "reboot tls.install ap.bootstrap beacon.list beacon.replace beacon.preview beacon.confirm beacon.start beacon.stop beacon.status");
         NUM(o, "input", INPUT);
         NUM(o, "output", OUTPUT);
 #ifdef CONFIG_ESP_HTTPS_SERVER_ENABLE

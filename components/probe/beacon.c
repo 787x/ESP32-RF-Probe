@@ -56,6 +56,8 @@ static struct {
     unsigned last_driver_channel;
     esp_err_t last_driver_error;
     bool last_driver_accepted;
+    bool keep_ap, paused_net;
+    uint8_t orig_ap_channel;
 } run;
 
 bool beacon_busy(void) { return leased; }
@@ -85,7 +87,7 @@ static bool valid(const lab_profile_t *q) {
     return memchr(q->name, 0, sizeof q->name) && *q->name && memchr(q->ssid, 0, sizeof q->ssid) &&
            *q->ssid && memchr(q->note, 0, sizeof q->note) &&
            memchr(q->country, 0, sizeof q->country) && probe_country_ie(q->country) &&
-           lab_channel(q->channel) && q->seconds >= 1 && q->seconds <= 120 &&
+           lab_channel(q->channel) &&
            q->enabled <= 1 && q->hidden <= 1 && q->rsn <= 1;
 }
 
@@ -102,8 +104,7 @@ static lab_store_state_t classify_store_error(esp_err_t e) {
 }
 
 static bool management_conflict(void) {
-    return online || advertising || connected || startup->transport.ble ||
-           (startup->transport.wifi && startup->net.policy != 4 && startup->net.mode);
+    return false;
 }
 
 static void init_auto_state(void) {
@@ -226,7 +227,7 @@ static esp_err_t parse(cJSON *o, lab_profile_t *q) {
         !field(o, "ssid", q->ssid, sizeof q->ssid) ||
         !field(o, "country", q->country, sizeof q->country) ||
         !field(o, "note", q->note, sizeof q->note) || !opt_u32(o, "channel", 0, 1, 48, &ch) ||
-        !opt_u32(o, "seconds", 0, 1, 120, &t) || !opt_bool(o, "enabled", false, &enabled) ||
+        !opt_u32(o, "seconds", 0, 0, 65535, &t) || !opt_bool(o, "enabled", false, &enabled) ||
         !opt_bool(o, "hidden", false, &hidden) || !opt_bool(o, "rsn", false, &rsn))
         return ESP_ERR_INVALID_ARG;
     q->channel = ch;
@@ -289,9 +290,21 @@ static esp_err_t finish(const char *why, esp_err_t error) {
     bool retry = run.end != 0;
     if (!retry && error)
         run.initial_error = error;
-    esp_err_t e = shared_wifi_is_started() ? shared_wifi_stop() : ESP_OK;
-    if (!e)
+    esp_err_t e = ESP_OK;
+    if (run.keep_ap) {
+        if (run.orig_ap_channel && run.orig_ap_channel != run.profile.channel)
+            network_ap_switch_channel(run.orig_ap_channel);
         e = radio_grant(run.previous);
+    } else {
+        e = shared_wifi_is_started() ? shared_wifi_stop() : ESP_OK;
+        if (!e)
+            e = radio_grant(run.previous);
+        if (!e && run.paused_net)
+            net_enable(true);
+    }
+    run.keep_ap = false;
+    run.paused_net = false;
+    run.orig_ap_channel = 0;
     transmitting = false;
     if (!run.end)
         run.end = NOW;
@@ -317,6 +330,36 @@ static esp_err_t finish(const char *why, esp_err_t error) {
     return run.error;
 }
 static esp_err_t prepare(void) {
+    run.keep_ap = false;
+    run.paused_net = false;
+    run.orig_ap_channel = 0;
+    const char *cc = effective->region.country;
+    unsigned ch = run.profile.channel;
+    if (!lab_channel(ch)) return ESP_ERR_NOT_SUPPORTED;
+    if (online && (startup->net.mode & 2)) {
+        uint8_t cur_ch = 0;
+        wifi_second_chan_t sec = WIFI_SECOND_CHAN_NONE;
+        if (esp_wifi_get_channel(&cur_ch, &sec) == ESP_OK)
+            run.orig_ap_channel = cur_ch;
+        if (network_ap_switch_channel((uint8_t)ch) == ESP_OK) {
+            wifi_country_t region;
+            uint8_t actual = 0;
+            wifi_band_t band = WIFI_BAND_2G;
+            if (esp_wifi_get_country(&region) == ESP_OK && !memcmp(cc, region.cc, 2) &&
+                esp_wifi_get_channel(&actual, &sec) == ESP_OK && actual == ch &&
+                esp_wifi_get_band(&band) == ESP_OK && band == (ch > 14 ? WIFI_BAND_5G : WIFI_BAND_2G) &&
+                esp_wifi_get_mac(WIFI_IF_AP, run.mac) == ESP_OK) {
+                run.keep_ap = true;
+                return ESP_OK;
+            }
+        }
+        // Fallback to temporary offline STA mode if AP channel switch failed.
+        net_enable(false);
+        run.paused_net = true;
+    } else if (online) {
+        net_enable(false);
+        run.paused_net = true;
+    }
     // An idle monitor may have left the driver started in NULL mode.
     if (shared_wifi_is_started())
         CHECK_RPC(shared_wifi_stop());
@@ -324,15 +367,13 @@ static esp_err_t prepare(void) {
     CHECK_RPC(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     CHECK_RPC(esp_wifi_set_mode(WIFI_MODE_STA));
     CHECK_RPC(shared_wifi_start());
-    const char *cc = effective->region.country;
     wifi_band_mode_t mode;
     CHECK_RPC(esp_wifi_get_band_mode(&mode));
     if (mode != WIFI_BAND_MODE_AUTO) CHECK_RPC(esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO));
     CHECK_RPC(esp_wifi_set_country_code(cc, false));
     wifi_country_t region;
     CHECK_RPC(esp_wifi_get_country(&region));
-    unsigned ch = run.profile.channel;
-    if (!lab_channel(ch) || memcmp(cc, region.cc, 2)) return ESP_ERR_NOT_SUPPORTED;
+    if (memcmp(cc, region.cc, 2)) return ESP_ERR_NOT_SUPPORTED;
     if (ch > 14) {
         unsigned bit = channel_bit(ch);
         if (!bit || !(region.wifi_5g_channel_mask & (1u << bit))) return ESP_ERR_NOT_SUPPORTED;
@@ -371,7 +412,7 @@ static esp_err_t start_set(const uint8_t *ids, unsigned count, uint32_t override
         return ESP_ERR_INVALID_STATE;
     if (!ids || !count || count > LAB_MAX)
         return ESP_ERR_INVALID_ARG;
-    if (override_seconds && (override_seconds < 1 || override_seconds > 120))
+    if (override_seconds > 65535)
         return ESP_ERR_INVALID_ARG;
     CHECK_RPC(load());
     if (!effective->beacon_test.enabled || probe_gate_required() || !config_operational() ||
@@ -379,6 +420,7 @@ static esp_err_t start_set(const uint8_t *ids, unsigned count, uint32_t override
         return ESP_ERR_INVALID_STATE;
     uint8_t ch = 0;
     unsigned max_s = 0;
+    bool unlimited = false;
     bool seen[LAB_MAX] = {0};
     for (unsigned k = 0; k < count; k++) {
         unsigned id = ids[k];
@@ -389,7 +431,9 @@ static esp_err_t start_set(const uint8_t *ids, unsigned count, uint32_t override
             ch = bank->slot[id].channel;
         else if (bank->slot[id].channel != ch)
             return ESP_ERR_INVALID_ARG;
-        if (bank->slot[id].seconds > max_s)
+        if (bank->slot[id].seconds == 0)
+            unlimited = true;
+        else if (bank->slot[id].seconds > max_s)
             max_s = bank->slot[id].seconds;
     }
     const char *cc = effective->region.country;
@@ -414,7 +458,7 @@ static esp_err_t start_set(const uint8_t *ids, unsigned count, uint32_t override
     run.index = ids[0];
     run.count = count;
     run.cursor = 0;
-    run.seconds = override_seconds ? override_seconds : max_s;
+    run.seconds = override_seconds ? override_seconds : (unlimited ? 0 : max_s);
     run.rev = revision;
     run.profile = bank->slot[ids[0]];
     for (unsigned k = 0; k < count; k++) {
@@ -508,8 +552,7 @@ void beacon_tick(void) {
     }
     if (!leased || run.end)
         return;
-    unsigned dur = run.seconds ? run.seconds : run.profile.seconds;
-    if (NOW - run.start >= (int64_t)dur * 1000) {
+    if (run.seconds > 0 && NOW - run.start >= (int64_t)run.seconds * 1000) {
         finish("timeout", ESP_OK);
         return;
     }
@@ -522,7 +565,7 @@ void beacon_tick(void) {
     derive_mac(run.mac, run.count ? run.slot_ids[idx] : (uint8_t)run.index, run.count > 1, tx_mac);
     uint8_t frame[LAB_FRAME];
     size_t len = lab_frame(cur, tx_mac, now, frame);
-    esp_err_t e = len ? esp_wifi_80211_tx(WIFI_IF_STA, frame, len, true) : ESP_ERR_INVALID_ARG;
+    esp_err_t e = len ? esp_wifi_80211_tx(run.keep_ap ? WIFI_IF_AP : WIFI_IF_STA, frame, len, true) : ESP_ERR_INVALID_ARG;
     if (e) {
         finish("driver_failed", e);
         return;
@@ -688,7 +731,7 @@ esp_err_t beacon_rpc(const char *cmd, cJSON *p, cJSON *o) {
         uint32_t req_ch = 0, req_sec = 0;
         if (!opt_bool(p, "all", false, &all) ||
             !opt_u32(p, "channel", 0, 1, 48, &req_ch) ||
-            !opt_u32(p, "seconds", 0, 1, 120, &req_sec))
+            !opt_u32(p, "seconds", 0, 0, 65535, &req_sec))
             return ESP_ERR_INVALID_ARG;
         esp_err_t e;
         if (all) {
