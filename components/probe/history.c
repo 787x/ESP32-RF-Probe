@@ -400,7 +400,7 @@ void history_start(const probe_config_t *cfg)
         h_mount(store, (h_io_t){read_flash, write_flash, erase_flash}, nonce());
     if (cfg)
         h_configure(store, &cfg->storage);
-    if (!readers_init() || xTaskCreate(run, "history", 5120, NULL, 3, &writer) != pdPASS) {
+    if (!readers_init() || xTaskCreate(run, "history", 8192, NULL, 3, &writer) != pdPASS) {
         startup_error = ESP_ERR_NO_MEM;
         return;
     }

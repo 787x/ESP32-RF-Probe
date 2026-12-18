@@ -11,7 +11,7 @@
 // LZ4 raw block compressor & decompressor (bounds-checked, zero dynamic alloc)
 // ---------------------------------------------------------------------------
 
-#define LZ4_HASH_BITS 10
+#define LZ4_HASH_BITS 8
 #define LZ4_HASH_SIZE (1u << LZ4_HASH_BITS)
 
 static inline uint32_t lz4_rd32(const uint8_t *p)

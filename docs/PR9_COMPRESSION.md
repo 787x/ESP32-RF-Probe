@@ -139,9 +139,27 @@ PR9 在保持现有 `HR3\1` 单条记录帧封装、CRC32、提交/删除标记�
   - `python tests/check_pr9.py`：12 类 x 3 变体 x 5 模式 x 4 算法无损往返、IEEE-754 `-0.0f`/`+0.0f`/`1.0f`/`NaN` 位精确性、5,000 次 CRC 合法随机模糊测试、未知 codec/截断拒绝、5 模式混合挂载、OTA `legacy_only` 锁定、压力降级、按类型覆盖、`SLOTS=32` 扇区边界、v9->v10 迁移、以及 180 条 C 编码记录的 `tools/history_decode.py` 独立交叉验证（覆盖 codec 0/1/2/3/4）全部 PASS。
   - `python tests/check_parsers.py`、`python tests/check_pr4.py`：PASS。
 - **ESP32-C5 目标端编译与分区检查（ESP-IDF v5.5.4，GCC 14.2.0）**：
-  - 正式固件 `build-pr9-prod/rf_probe.bin`：**2,120,368 B**（每 OTA 槽剩余 **2,073,936 B / 49.4%**，`SHA256=2A82E1A46AD452FFEB67CAEDDC856934A0F7E70834B96FED37B9BE48CE7220DB`），分区布局 `tests/check_layout.py` PASS；相比既有 `build/rf_probe.bin`（2,074,192 B）增加 46,176 B。
-  - 历史测试固件 `build-pr9-history/rf_probe.bin`：编译与分区检查通过。
+  - 正式固件 `build-pr9-prod/rf_probe.bin`：**2,120,368 B**（每 OTA 槽剩余 **2,073,936 B / 49.4%**），分区布局 `tests/check_layout.py` PASS；相比既有 `build/rf_probe.bin`（2,074,192 B）增加 46,176 B。
+  - 历史测试固件 `build-pr9-history/rf_probe.bin` 与 PR9 实机测试固件 `build-pr9-device/rf_probe.bin`（1,441,952 B / 66% OTA 余量）：编译与分区检查通过。
+- **ESP32-C5HR8 v1.2（COM6，240 MHz，16 MiB Flash，8 MiB PSRAM，MAC `10:bd:a3:ff:fe:f0:0a:38`）实机验证 PASS**：
+  - **栈溢出发现与修复**：首次在实机运行 `MAX` 模式写入时触发 `history` 写入任务 `Stack protection fault`（原 5,120 B 任务栈 + `h_lz4_compress` 2,048 B 栈上哈希表 + ROM `tdefl` 栈帧）。将 LZ4 栈哈希表缩减至 512 B（`LZ4_HASH_BITS=8`）并将 `history` 任务栈增至 8,192 B 后，全 30 分钟压测期间最小剩余栈稳定在 **1,160 B**，零异常。
+  - **确定性板端基准（120 条，12 类各 10 条，原始 44,570 B，PSRAM `comp_ctx=178,736 B`）**：
+    - `OFF`：Span 49,600 B，编码均时 91 us（P50 42 / P95 281 / max 830 us，3,965 KiB/s），解码均时 87 us（4,155 KiB/s）。
+    - `LEGACY`：Span 22,812 B，编码均时 100 us（P50 53 / P95 280 / max 925 us，3,597 KiB/s），解码均时 75 us（4,821 KiB/s）。
+    - `FAST`：Span 17,000 B（相对 Legacy **-25.48%**），编码均时 348 us（P50 235 / P95 824 / max 1,625 us，1,042 KiB/s），解码均时 104 us（3,479 KiB/s）。
+    - `BALANCED`：Span 17,000 B，编码均时 832 us（436 KiB/s），解码均时 185 us（1,953 KiB/s）。
+    - `MAX`：Span 17,000 B，编码均时 1,660 us（218 KiB/s），解码均时 216 us（1,677 KiB/s）。
+    - 板端 `MAX` 模式输出的 `PR9 SAMPLE`（`STATS` 1,441 B → 97 B、`CHANNEL` 865 B → 111 B）经 `tools/history_decode.py` 独立解码交叉验证通过。
+  - **热切换与真实无线采集预设**：
+    - `PR9 LIVE_SWITCH PASS`：`OFF -> LEGACY -> FAST -> BALANCED -> MAX` 在线切换全程保持 `epoch=7360670794815045883` 不变，无缓存重建或游标失效。
+    - `LONG_TERM`（`MAX`，60 s）：296 次提交，`raw=153,660 B -> enc=17,601 B`（8.73x），`span=29,868 B`（均 **100.9 B/条**，相对 PR3 实机 Legacy 156.44 B/条节省 **35.5%**），`written=28,513 B`（475 B/s），`codecs=CFE:238 / CFE+LZ4:58`。
+    - `STATS_ONLY`（`MAX`，65 s）：198 次提交，`raw=138,810 B -> enc=11,210 B`（12.38x），`span=19,364 B`（均 **97.8 B/条**，相对 PR3 实机 Legacy 134.86 B/条节省 **27.5%**）。
+  - **30 分钟连续 `MAX` 压力测试（1,820.9 s，256 KiB 小配额反复回收 + Rollup + 并发四格式导出，日志摘要见 `docs/evidence/pr9/device_soak_summary.txt`）**：
+    - 累计 **54,404 次提交**（含 **3,963 次 Rollup**），`raw=41,761,396 B -> enc=3,064,479 B`（**13.63x** 数据体压缩），`span=5,302,708 B`（均 **97.47 B/条**，相对 PR3 实机 Legacy 157.59 B/条节省 **38.15%**），`written=7,142,063 B`，`erased=35,336,192 B`。
+    - 编码分布：`CFE=52,498`、`CFE+LZ4=1,906`；压缩错误 `0`、压力降级 `0`；总编码耗时 88.34 s（均 1.62 ms/条，单核 CPU 占比 < 4.9%），总解码耗时 3.65 s；并发四格式导出 271,780 B。
+    - 资源水位全程平稳无泄漏：内部堆最低 **66,832 B**，PSRAM 最低 **3,811,524 B**，`history` 任务最小剩余栈 **1,160 B**。
+  - **软件重启与重挂载恢复**：`PR9 REBOOT PASS high=54404 gen=12779123365460965120 read=194 recovery_err=0`，随后 `PR9 ALL PASS`。测试结束后已从 `ota0.bin` 备份恢复 COM6 原应用并校验哈希。
 
-### 尚未在真实硬件执行的项目（NOT RUN）
+### 尚未执行的项目（NOT RUN）
 
-- **NOT RUN**：ESP32-C5（COM6）实机烧录、实机各模式延迟/吞吐/栈与堆水位测量、30 分钟连续压力测试、真实 OTA 升级与回滚流程验证、以及真实物理断电测试。因遵循设备安全规范（未经明确授权不刷写或擦除连接在 COM6 的开发板），上述实机项尚未执行，待确认测试板授权及备份后可执行。
+- **NOT RUN**：真实物理断电（写擦期间拔电）测试与端到端 HTTP/HTTPS OTA 槽切换实机回滚（OTA `pending_verification()` 锁定 `LEGACY` 逻辑已在主机 `tests/pr9_compression_host.c` 单元测试通过）。
