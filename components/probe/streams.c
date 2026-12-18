@@ -106,9 +106,11 @@ static bool render(cJSON *r, const monitor_event_t *e, bool include_csi_iq) {
                           (w->sae ? 8 : 0) | (w->owe ? 16 : 0));
         if (w->hidden)
             NUM(r, "hidden", 1);
-        if (w->country[0] >= 0x20 && w->country[0] < 0x7f && w->country[1] >= 0x20 &&
-            w->country[1] < 0x7f) {
-            char cc[4] = {(char)w->country[0], (char)w->country[1], 0, 0};
+        unsigned char c0 = w->country[0], c1 = w->country[1];
+        bool ok0 = (c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z') || (c0 >= '0' && c0 <= '9');
+        bool ok1 = (c1 >= 'A' && c1 <= 'Z') || (c1 >= 'a' && c1 <= 'z') || (c1 >= '0' && c1 <= '9');
+        if (ok0 && ok1) {
+            char cc[4] = {(char)c0, (char)c1, 0, 0};
             if (w->country[2] == 'I' || w->country[2] == 'O')
                 cc[2] = (char)w->country[2];
             STR(r, "country", cc);

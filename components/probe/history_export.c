@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <inttypes.h>
+#include <math.h>
 #include <string.h>
 unsigned history_export_limit(void);
 void history_exported(void);
@@ -201,9 +202,11 @@ static bool render(stream_t *s, history_format_t format, bool gap)
                          (w->sae ? 8 : 0) | (w->owe ? 16 : 0));
             if (w->hidden)
                 COL(hidden, 1);
-            if (w->country[0] >= 0x20 && w->country[0] < 0x7f && w->country[1] >= 0x20 &&
-                w->country[1] < 0x7f) {
-                char cc[4] = {(char)w->country[0], (char)w->country[1], 0, 0};
+            unsigned char c0 = w->country[0], c1 = w->country[1];
+            bool ok0 = (c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z') || (c0 >= '0' && c0 <= '9');
+            bool ok1 = (c1 >= 'A' && c1 <= 'Z') || (c1 >= 'a' && c1 <= 'z') || (c1 >= '0' && c1 <= '9');
+            if (ok0 && ok1) {
+                char cc[4] = {(char)c0, (char)c1, 0, 0};
                 if (w->country[2] == 'I' || w->country[2] == 'O')
                     cc[2] = (char)w->country[2];
                 int z = snprintf(s->line + len, sizeof(s->line) - len, "\"country\":\"%s\",", cc);
@@ -223,7 +226,7 @@ static bool render(stream_t *s, history_format_t format, bool gap)
         } else if (t == OBS_CHANNEL) {
             const monitor_channel_stats_t *ch = &e->channel_stats;
             COL(uniqueBssid, ch->unique_bssid);
-            if (ch->listen_us && ch->estimated) {
+            if (ch->listen_us && ch->estimated && isfinite(ch->airtime_fraction)) {
                 int z = snprintf(s->line + len, sizeof(s->line) - len, "\"airtime\":%.4f,",
                                  (double)ch->airtime_fraction);
                 if (z < 0 || (unsigned)z >= sizeof(s->line) - len)

@@ -1777,8 +1777,13 @@
       return { apList, chAgg };
     }
     function apSpansCh(ap, ch) {
+      let c = ap.center0 || ap.primary;
+      if (ch <= 14) {
+        let half = (ap.width || 20) >= 40 ? 4 : 2;
+        return Math.abs(ch - c) <= half;
+      }
       let half = (ap.width || 20) / 10;
-      return Math.abs(ch - (ap.center0 || ap.primary)) < half;
+      return Math.abs(ch - c) < half;
     }
     function renderWifiApCards(data) {
       if (!data.apList.length) {
@@ -1935,9 +1940,26 @@
         '<button type="button" class="' + (wifiTimeMode === "channel" ? "on" : "") + '" data-act="wTimeMode:channel">信道繁忙度趋势 (帧数)</button>' +
         "</div></div>";
       if (!series.length) return bar + "<p>暂无足够的时间序列样本。切换到「长期历史聚合」并加载最近 200 / 500 条历史可查看跨时段趋势。</p>";
+      let rawX = series.flatMap((s) => s.pts.map((p) => p.x));
+      let hasUtc = rawX.some((x) => x >= 1e12), hasMono = rawX.some((x) => x < 1e12);
+      if (hasUtc && hasMono) {
+        series = series
+          .map((s) => ({ ...s, pts: s.pts.filter((p) => p.x >= 1e12) }))
+          .filter((s) => s.pts.length);
+      }
       let allX = series.flatMap((s) => s.pts.map((p) => p.x));
       let minX = Math.min(...allX), maxX = Math.max(...allX);
       if (maxX <= minX) maxX = minX + 1;
+      let isUtc = minX >= 1e12;
+      let fmtTickX = (v) => {
+        if (isUtc) {
+          let d = new Date(v), p = (n) => String(n).padStart(2, "0");
+          return maxX - minX > 86400000
+            ? p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes())
+            : p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+        }
+        return (v / 1000).toFixed(0) + "s";
+      };
       let minY = wifiTimeMode === "rssi" ? -100 : 0;
       let maxY = wifiTimeMode === "rssi" ? -20 : Math.max(10, ...series.flatMap((s) => s.pts.map((p) => p.y)));
       let sx = (x) => L + ((x - minX) / (maxX - minX)) * (W - L - R);
@@ -1947,6 +1969,11 @@
         let v = minY + ((maxY - minY) * i) / 4, y = sy(v);
         grid += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="#283542" stroke-width="1"/>';
         grid += '<text x="' + (L - 6) + '" y="' + (y + 4) + '" fill="#8ea3b0" font-size="11" text-anchor="end">' + Math.round(v) + "</text>";
+      }
+      for (let i = 0; i <= 2; i++) {
+        let vx = minX + ((maxX - minX) * i) / 2, x = sx(vx);
+        let anchor = i === 0 ? "start" : i === 2 ? "end" : "middle";
+        grid += '<text x="' + x.toFixed(1) + '" y="' + (H - 10) + '" fill="#8ea3b0" font-size="11" text-anchor="' + anchor + '">' + esc(fmtTickX(vx)) + "</text>";
       }
       let lines = "";
       series.forEach((s, idx) => {
@@ -3043,7 +3070,7 @@
         targetList = (await rpc("targets.list").catch(() => ({ targets: [] }))).targets || [];
         await refresh();
         if (!Number(state.utc) || Math.abs(Date.now() / 1000 - Number(state.utc)) > 300) {
-          await rpc("time", { utc_us: String(Date.now() * 1000) }).catch(() => {});
+          await rpc("time", { utc: String(Math.floor(Date.now() / 1000)) }).catch(() => {});
           await refresh().catch(() => {});
         }
         if (t === "http" && secret) rememberKey(secret);
@@ -3516,38 +3543,42 @@
         wifiSource = "history";
         longJob = { stop: false, done: false, cursor: {} };
         if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
-        let count = 0;
-        for (let i = 0; i < limit && !longJob.stop && !longJob.done; i++) {
-          let r = await rpc("history", {
-            types: (1 << 1) | (1 << 8),
-            protocol: 1,
-            reverse: true,
-            ...longJob.cursor,
-            format: 2,
-          });
-          if (![0, 1, 2, 5].includes(r.code)) break;
-          if (r.code === 0 || r.code === 1) {
-            try {
-              longRows.push(JSON.parse(dec.decode(bytes(r.data))));
-              count++;
-            } catch {}
+        let count = 0, steps = 0, maxSteps = limit * 4;
+        try {
+          while (count < limit && steps < maxSteps && !longJob.stop && !longJob.done) {
+            steps++;
+            let r = await rpc("history", {
+              types: (1 << 1) | (1 << 8),
+              protocol: 1,
+              reverse: true,
+              ...longJob.cursor,
+              format: 2,
+            });
+            if (![0, 1, 2, 5].includes(r.code)) break;
+            if (r.code === 0 || r.code === 1) {
+              try {
+                longRows.push(JSON.parse(dec.decode(bytes(r.data))));
+                count++;
+              } catch {}
+            }
+            longJob.cursor = {
+              generation: r.generation,
+              after: r.after,
+              limit: r.limit,
+              hash: r.hash,
+              epoch: r.epoch,
+            };
+            longJob.done = r.done || r.code === 2;
+            if ($("longProgress"))
+              $("longProgress").textContent =
+                "已加载 " + count + " / " + limit + " 条历史 AP 与信道统计" + (longJob.done ? "（已到末尾）" : "…");
+            if (count && count % 25 === 0 && $("wifiAnalyzer"))
+              $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
           }
-          longJob.cursor = {
-            generation: r.generation,
-            after: r.after,
-            limit: r.limit,
-            hash: r.hash,
-            epoch: r.epoch,
-          };
-          longJob.done = r.done || r.code === 2;
-          if ($("longProgress"))
-            $("longProgress").textContent =
-              "已加载 " + count + " / " + limit + " 条历史 AP 与信道统计" + (longJob.done ? "（已到末尾）" : "…");
-          if (count % 25 === 0 && $("wifiAnalyzer"))
-            $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
+        } finally {
+          longJob.done = true;
+          if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
         }
-        longJob.done = true;
-        if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
         toast("长期历史分析已加载 " + longRows.length + " 条记录");
         return;
       }
@@ -3755,7 +3786,8 @@
         if (page === 1 || page === 3) await loadChannelSnapshot();
         if (page === 1) {
           await loadDeviceTable(1);
-          if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
+          if (wifiSource === "live" && $("wifiAnalyzer"))
+            $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
           if ($("devices")) $("devices").innerHTML = renderDeviceList(false);
         } else if (page === 2) {
           await loadDeviceTable(3);
