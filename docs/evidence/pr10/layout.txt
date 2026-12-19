@@ -1,0 +1,7 @@
+nvs        0x00009000..0x0001d000 (81920 bytes)
+otadata    0x0001d000..0x0001f000 (8192 bytes)
+phy_init   0x0001f000..0x00020000 (4096 bytes)
+ota_0      0x00020000..0x00420000 (4194304 bytes)
+ota_1      0x00420000..0x00820000 (4194304 bytes)
+history    0x00820000..0x01000000 (8257536 bytes)
+PASS app=2135872 bytes, free per OTA slot=2058432 bytes

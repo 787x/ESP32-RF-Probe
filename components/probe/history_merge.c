@@ -130,7 +130,7 @@ static bool channel(monitor_channel_stats_t *a, const monitor_channel_stats_t *b
                : a->unavailable ? SAMPLE_UNAVAILABLE
                : !a->listen_us  ? (a->failures ? SAMPLE_FAILED : SAMPLE_NONE)
                                 : (a->frames || a->ed.samples ? SAMPLE_ACTIVITY : SAMPLE_QUIET);
-    a->coverage = a->to_us > a->from_us ? (float)a->listen_us / (a->to_us - a->from_us) : NAN;
+    a->coverage = a->to_us > a->from_us ? (float)a->listen_us / ((uint64_t)a->to_us - (uint64_t)a->from_us) : NAN;
     bool timed = a->listen_us && !a->uncertain_us;
     a->frames_s = timed ? 1e6f * a->frames / a->listen_us : NAN;
     a->bytes_s = timed ? 1e6f * a->bytes / a->listen_us : NAN;
@@ -147,7 +147,8 @@ bool h_merge(history_record_t *a, const history_record_t *b)
         x->meta.session != y->meta.session || x->meta.revision != y->meta.revision ||
         x->meta.wall_time_valid != y->meta.wall_time_valid ||
         (x->meta.wall_time_valid &&
-         x->meta.wall_us - x->meta.timestamp_us != y->meta.wall_us - y->meta.timestamp_us) ||
+         (uint64_t)x->meta.wall_us - (uint64_t)x->meta.timestamp_us !=
+          (uint64_t)y->meta.wall_us - (uint64_t)y->meta.timestamp_us) ||
         a->reader != b->reader || !b->first_window || x->window_id != b->first_window - 1)
         return false;
     if (x->meta.type == OBS_STATS) {

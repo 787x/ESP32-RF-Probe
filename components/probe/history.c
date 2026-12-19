@@ -27,6 +27,7 @@ static bool same_storage(const storage_config_t *a, const storage_config_t *b)
     x.compression = y.compression = 0;
     x.comp_level = y.comp_level = 0;
     x.comp_algo = y.comp_algo = 0;
+    x.block_bytes = y.block_bytes = 0;
     x.comp_budget_us = y.comp_budget_us = 0;
     memset(x.comp_types, 0, sizeof(x.comp_types));
     memset(y.comp_types, 0, sizeof(y.comp_types));
@@ -412,7 +413,7 @@ void history_start(const probe_config_t *cfg)
         h_mount(store, (h_io_t){read_flash, write_flash, erase_flash}, nonce());
     if (cfg)
         h_configure(store, &cfg->storage);
-    if (!readers_init() || xTaskCreate(run, "history", 8192, NULL, 3, &writer) != pdPASS) {
+    if (!readers_init() || xTaskCreate(run, "history", 12288, NULL, 3, &writer) != pdPASS) {
         startup_error = ESP_ERR_NO_MEM;
         return;
     }
@@ -449,6 +450,8 @@ esp_err_t history_status(history_status_t *out)
         return ESP_ERR_INVALID_STATE;
     h_space(store);
     *out = ST;
+    out->block_target = store->legacy_only ? 0 : store->config.block_bytes;
+    out->data_sectors = store->used_pages;
     if (active) {
         out->retry_pending = active->retry_count;
         for (int i = 0; i < 2; i++)

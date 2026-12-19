@@ -147,6 +147,8 @@ system.timezone=CST-8
 
 配置 Schema v7 将 AP/BLE 的变化筛选、完整快照和变化补偿分开。只保存实时变化可设 `storage.changes=1`、`storage.snapshot_s=0`、`storage.compensate=0`。需要补偿时开启 compensate，默认一轮巡检后等待 5 秒，请求自首次失败起保留 60 秒。AP 与 BLE 独立推进，各自与实时观测共享限速。见 [配置和诊断](docs/PR3_ARCHITECTURE.md) 与 [本轮实机证据](docs/PR3_VALIDATION.md)。
 
+[PR10 历史块存储与验证](docs/PR10_STORAGE.md) 说明 HR4 物理块、逐条删除、回收事务和 OTA 限制。旧配置继续写 HR3，Schema 11 可以通过 `storage.block_bytes` 热切换。使用 LONG_TERM、STATS_ONLY 或 STORAGE_BALANCED 预设前请确认回滚路径。已写 HR4 的设备如需降级，应先在新版上导出并验证历史。普通导出仍使用 HR3。
+
 HR3 字节布局保持 v1。CSI 元数据、摘要及 IQ 都可携带瞬时 RSSI，使用 `history_rssi_valid()` 或主机解码结果的 `rssi_valid`，0 dBm 是合法值。
 
 需要更长保留时间时，可选 `STATS_ONLY`。默认以 120 秒合并兼容统计窗口，保留状态和损失，不保存逐设备声明。只复制预设的 storage 组即可保留现有采集设置。实机短测约 167 B/s，同板 LONG_TERM 约 715 B/s，实际保留时间随负载变化。接入同步前检查 `history_status.index_state` 是否为 `H_INDEX_COMPLETE`，遇到 H_ERROR 保留原游标并暂停 ACK。快照有效性、38 列 CSV、停止重试和分区写擦指标见 [PR3 架构](docs/PR3_ARCHITECTURE.md)。

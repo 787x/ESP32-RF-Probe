@@ -1,0 +1,44 @@
+{
+  "base": "84678c1",
+  "source": "7c1cc54",
+  "idf": "v5.5.4",
+  "target": "esp32c5",
+  "firmware": {
+    "prod": {
+      "bytes": 2135872,
+      "sha256": "4a45a6719c77f761b2ea19a3dc02c9b4ec7e84bbfb1aecaa009800ed20f28915",
+      "config_sha256": "4db448b70cc94abd9aa8cb001106315bc39125d114c60ab4556d1a10b8ca4393",
+      "rollback": true
+    },
+    "soak_hr3": {
+      "bytes": 1449920,
+      "sha256": "7c69f736e1dabd86dff5b5b378fcae7a8aa94d44e9c6d2fdfb1dcfbca3ffa1c1",
+      "config_sha256": "486e5af35f2b88b8509d50e275451e4aff310c9eb4484e8b3e0e82391f827623",
+      "rollback": false
+    },
+    "soak_hr4": {
+      "bytes": 1454816,
+      "sha256": "08c5b2cc46d3ba483462e62af8120e533d0f8079fe4cccf9a097d88c736af08d",
+      "config_sha256": "486e5af35f2b88b8509d50e275451e4aff310c9eb4484e8b3e0e82391f827623",
+      "rollback": false
+    },
+    "ota_candidate": {
+      "bytes": 330608,
+      "sha256": "81fc8bf6760053a2538b153db802f5fb665a5a4bd3a07d1bfd0e5e675b3dbc58",
+      "config_sha256": "e3469643e813c681bf7de5f37b93abc578bdcd275230905607ac26713a4a3dfa",
+      "rollback": true
+    },
+    "ota_baseline": {
+      "bytes": 621856,
+      "sha256": "9900c9fa5340ba1c3eb948e4324411143e4d84ccbca7ca4587b7d17b6d5267fb",
+      "config_sha256": "e3469643e813c681bf7de5f37b93abc578bdcd275230905607ac26713a4a3dfa",
+      "rollback": true
+    },
+    "usb_ui": {
+      "bytes": 2116064,
+      "sha256": "93be876e224d3b9854e294028c2fbf09c5468d300bc0ba117dba4afc38234dd1",
+      "config_sha256": "60cf9a657b0b84c49596aa7f1a81ac8c09daf96efa69f8e908188d8305e462e2",
+      "rollback": true
+    }
+  }
+}

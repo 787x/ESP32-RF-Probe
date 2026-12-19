@@ -808,7 +808,25 @@ static float float_decode(cfe_r_t *r, uint8_t code)
     return v;
 }
 
+unsigned h_raw_length(history_codec_t *c, history_record_t *r)
+{
+    return fields(c->raw, H_MAX - H_HEADER, r, false);
+}
+
 unsigned h_cfe_encode(const history_record_t *r, uint8_t *dst, unsigned cap)
+{
+    return h_delta_encode(r, dst, cap, NULL);
+}
+
+static void advance(h_predict_t *p, const monitor_event_t *e)
+{
+    p->interval = i64_sub(e->meta.timestamp_us, p->timestamp);
+    p->timestamp = e->meta.timestamp_us;
+    p->sequence = e->sequence;
+    p->window = e->window_id;
+}
+
+unsigned h_delta_encode(const history_record_t *r, uint8_t *dst, unsigned cap, h_predict_t *pred)
 {
     const monitor_event_t *e = &r->event;
     const probe_record_meta_t *m = &e->meta;
@@ -824,7 +842,7 @@ unsigned h_cfe_encode(const history_record_t *r, uint8_t *dst, unsigned cap)
                      e->batch_count || e->generated;
     bool has_missing = r->delivery_missing || r->storage_missing;
     unsigned wmode = r->windows == 0 ? 0 : (r->windows == 1 ? 1 : 2);
-    unsigned bmode = m->boot_id == 0 ? 0 : (m->boot_id < (1ULL << 49) ? 1 : 2);
+    unsigned bmode = pred ? 0 : m->boot_id == 0 ? 0 : (m->boot_id < (1ULL << 49) ? 1 : 2);
 
     uint64_t f = (uint64_t)(e->detail & 3) | ((uint64_t)!!e->partial << 2) |
                  ((uint64_t)!!e->attribution_uncertain << 3) |
@@ -841,7 +859,8 @@ unsigned h_cfe_encode(const history_record_t *r, uint8_t *dst, unsigned cap)
                  ((uint64_t)(r->first_sequence != e->sequence) << 24) |
                  ((uint64_t)!!r->token << 25);
     cw_uvar(&w, f);
-    cw_svar(&w, m->timestamp_us);
+    cw_svar(&w, pred ? i64_sub(i64_sub(m->timestamp_us, pred->timestamp), pred->interval)
+                     : m->timestamp_us);
     if (m->wall_time_valid)
         cw_fixed(&w, (uint64_t)m->wall_us, 8);
     if (bmode == 1)
@@ -853,9 +872,11 @@ unsigned h_cfe_encode(const history_record_t *r, uint8_t *dst, unsigned cap)
     if (m->revision)
         cw_uvar(&w, m->revision);
     if (e->sequence)
-        cw_uvar(&w, e->sequence);
+        cw_uvar(&w, pred ? e->sequence - pred->sequence : e->sequence);
     if (e->window_id)
-        cw_uvar(&w, e->window_id);
+        cw_uvar(&w, pred ? e->window_id - pred->window : e->window_id);
+    if (pred)
+        advance(pred, e);
     if (e->capture_id)
         cw_uvar(&w, e->capture_id);
     if (e->delivery_window)
@@ -1343,6 +1364,12 @@ unsigned h_cfe_encode(const history_record_t *r, uint8_t *dst, unsigned cap)
 
 bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record_t *rec)
 {
+    return h_delta_decode(src, len, type, rec, NULL);
+}
+
+bool h_delta_decode(const uint8_t *src, unsigned len, uint8_t type, history_record_t *rec,
+                    h_predict_t *pred)
+{
     if (!src || !len || type >= STORAGE_TYPES || !rec)
         return false;
     cfe_r_t rd = {.p = src, .len = len};
@@ -1366,6 +1393,12 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
         return false;
 
     m->timestamp_us = cr_svar(&rd);
+    if (pred) {
+        if (bmode)
+            return false;
+        m->boot_id = pred->boot;
+        m->timestamp_us = i64_add(i64_add(pred->timestamp, pred->interval), m->timestamp_us);
+    }
     if (m->wall_time_valid)
         m->wall_us = (int64_t)cr_fixed(&rd, 8);
     if (bmode == 1)
@@ -1376,6 +1409,11 @@ bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record
     if (f & (1ULL << 10)) m->revision = (uint32_t)cr_bounded(&rd, UINT32_MAX);
     if (f & (1ULL << 11)) e->sequence = cr_uvar(&rd);
     if (f & (1ULL << 12)) e->window_id = cr_uvar(&rd);
+    if (pred) {
+        if (f & (1ULL << 11)) e->sequence += pred->sequence;
+        if (f & (1ULL << 12)) e->window_id += pred->window;
+        advance(pred, e);
+    }
     if (f & (1ULL << 13)) e->capture_id = (uint32_t)cr_bounded(&rd, UINT32_MAX);
     if (f & (1ULL << 14)) e->delivery_window = (uint32_t)cr_bounded(&rd, UINT32_MAX);
     if (f & (1ULL << 15)) {

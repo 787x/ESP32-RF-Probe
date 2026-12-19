@@ -61,6 +61,15 @@ void h_put(uint8_t *p, uint64_t v, unsigned n);
 unsigned h_cfe_encode(const history_record_t *r, uint8_t *dst, unsigned cap);
 bool h_cfe_decode(const uint8_t *src, unsigned len, uint8_t type, history_record_t *r);
 
+typedef struct {
+    uint64_t boot, sequence, window;
+    int64_t timestamp, interval;
+} h_predict_t;
+unsigned h_delta_encode(const history_record_t *r, uint8_t *dst, unsigned cap, h_predict_t *pred);
+bool h_delta_decode(const uint8_t *src, unsigned len, uint8_t type, history_record_t *r,
+                    h_predict_t *pred);
+unsigned h_raw_length(history_codec_t *c, history_record_t *r);
+
 // Legacy compatibility wrapper (compress=false -> HCOMP_OFF, compress=true -> HCOMP_LEGACY).
 unsigned h_encode(history_codec_t *c, history_record_t *r, bool compress);
 // Full adaptive PR9 encoder.

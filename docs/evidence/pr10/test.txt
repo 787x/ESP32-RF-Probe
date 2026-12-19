@@ -1,0 +1,8 @@
+PASS HR4 canonical cross-check, 12 types x 3 backends
+PASS HR4 5000 fuzz mutations and read-only middle block salvage
+PASS mixed Channel rollup redo byte cuts
+PASS NOR phase 0 span=140
+PASS NOR phase 1 span=4
+PASS NOR phase 2 span=8928
+PASS Python recovered 282 HR4 rows
+PASS Python partition tombstone, protection and ACK

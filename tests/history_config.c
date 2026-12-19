@@ -60,6 +60,11 @@ int main(void)
         assert(!probe_decode(text, &d));
         assert(!memcmp(&c, &d, sizeof(c)));
     }
+    assert(!probe_decode("version=10\nstorage.compression=4", &c) &&
+           c.version == PROBE_SCHEMA && c.storage.compression == 4 && !c.storage.block_bytes);
+    assert(probe_decode("version=10\nstorage.block_bytes=4096", &c) == ESP_ERR_INVALID_VERSION);
+    assert(probe_decode("version=11\nstorage.block_bytes=511", &c) == ESP_ERR_INVALID_ARG);
+    assert(!probe_decode("version=11\nstorage.block_bytes=16384", &c));
     assert(!probe_decode("version=6\nstorage.enabled=1\nstorage.snapshot_s=73\nstorage.changes=0", &c));
     assert(c.version == PROBE_SCHEMA && c.storage.enabled && c.storage.snapshot_s == 73 &&
            !c.storage.changes && c.storage.compensate && c.storage.retry_s == 5);

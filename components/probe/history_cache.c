@@ -474,8 +474,32 @@ bool h_drain(h_store_t *s, h_cache_t *c, unsigned budget, bool force)
             break;
         history_record_t *r = c->records + index;
         unsigned t = r->event.meta.type;
-        c->trial = *r;
-        if (!h_append(s, &c->trial)) {
+        history_record_t *batch[H_ROWS] = {r};
+        unsigned count = 1;
+        if (CFG.block_bytes && !s->legacy_only && !s->under_pressure) {
+            // Select a contiguous token prefix. Stop before a deferred aggregate.
+            while (count < H_ROWS && count <= budget) {
+                history_record_t *next = NULL;
+                for (unsigned i = 0; i < c->capacity; i++) {
+                    history_record_t *q = &c->records[i];
+                    if (q->pending && q->token > batch[count-1]->token &&
+                        (!next || q->token < next->token))
+                        next = q;
+                }
+                if (!next || next->event.meta.type != t || (c->flushing && next->token > c->flush_to))
+                    break;
+                if (next->windows && !force && CFG.stats_s) {
+                    int64_t start = t == OBS_STATS ? next->event.stats.from_us
+                                                   : next->event.channel_stats.from_us;
+                    if (next->event.meta.timestamp_us - start < CFG.stats_s * 1000000LL &&
+                        s->now < start + CFG.stats_s * 1000000LL + CFG.stall_ms * 1000LL)
+                        break;
+                }
+                batch[count++] = next;
+            }
+        }
+        unsigned done = h_append_batch(s, batch, count);
+        if (!done) {
             if (ST.error == ESP_ERR_NOT_FINISHED && (!force || c->flushing))
                 break;
             if (ST.full && CFG.overflow == 3)
@@ -486,11 +510,18 @@ bool h_drain(h_store_t *s, h_cache_t *c, unsigned budget, bool force)
             invalidate(s, c, r);
             h_loss(&ST.write_loss[t], 1);
             ok = false;
-        } else if (r->compensated)
-            h_loss(&ST.retry_committed, 1);
-        else if (history_snapshot(r))
-            h_loss(&ST.snapshot_committed[t == OBS_BLE], 1);
-        discard(s, r);
+            discard(s, r);
+        } else {
+            budget -= done - 1;
+            for (unsigned j = 0; j < done; j++) {
+                r = batch[j];
+                if (r->compensated)
+                    h_loss(&ST.retry_committed, 1);
+                else if (history_snapshot(r))
+                    h_loss(&ST.snapshot_committed[t == OBS_BLE], 1);
+                discard(s, r);
+            }
+        }
         if (!force && s->now < c->deadline && ST.records * 100 <= CFG.low * c->capacity &&
             ST.pending < CFG.batch_kib * 1024u) {
             c->draining = false;

@@ -162,7 +162,10 @@ static const field_t fields[] = {
 #undef FIELD_VERSION
 #define FIELD_VERSION 10
     NUM(storage.comp_level,1,9,false), ENUM(storage.comp_algo,3,false),
-    NUMBER(storage.comp_budget_us,0,50000,false,FIELD_UINT,"us"), LIST(storage.comp_types)
+    NUMBER(storage.comp_budget_us,0,50000,false,FIELD_UINT,"us"), LIST(storage.comp_types),
+#undef FIELD_VERSION
+#define FIELD_VERSION 11
+    NUMBER(storage.block_bytes,0,16384,false,FIELD_UINT,"B")
 };
 #define COUNT (sizeof(fields)/sizeof(fields[0]))
 
@@ -237,6 +240,8 @@ esp_err_t probe_preset(probe_preset_t preset, probe_config_t *out)
     if(preset>=LONG_TERM) {
         out->storage.enabled=preset!=STORAGE_OFF;
         if(preset==LONG_TERM || preset==STATS_ONLY) out->storage.compression=4;
+        if(preset==LONG_TERM || preset==STATS_ONLY) out->storage.block_bytes=8192;
+        if(preset==STORAGE_BALANCED) out->storage.block_bytes=4096;
         if(preset==RAM_ONLY) out->storage.mode=1;
         if(preset==STATS_ONLY) {
             out->storage.rule[1][0]=out->storage.rule[3][0]='0';

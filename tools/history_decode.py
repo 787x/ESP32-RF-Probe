@@ -76,7 +76,6 @@ def _lz4_decompress(src: bytes, expected_len: int) -> bytes:
 def _raw_inflate(src: bytes, expected_len: int) -> bytes:
     d = zlib.decompressobj(-15)
     out = d.decompress(src, expected_len + 1)
-    out += d.flush()
     if not d.eof or d.unused_data or len(out) != expected_len:
         raise ValueError("DEFLATE length or framing mismatch")
     return out
@@ -310,7 +309,7 @@ class CfeReader:
             raise ValueError("invalid metric")
         return v
 
-    def decode_record(self, gen: int, ident: int, size: int, raw: int, t: int, codec: int, *, keep_rssi=False) -> dict:
+    def decode_record(self, gen: int, ident: int, size: int, raw: int, t: int, codec: int, *, keep_rssi=False, predictor=None) -> dict:
         f = self.uvar()
         if f >> 26:
             raise ValueError("unknown CFE flags")
@@ -332,6 +331,14 @@ class CfeReader:
         revision = self.uvar() if (f & (1 << 10)) else 0
         sequence = self.uvar() if (f & (1 << 11)) else 0
         window_id = self.uvar() if (f & (1 << 12)) else 0
+        if predictor is not None:
+            if bmode:
+                raise ValueError("unexpected HR4 boot ID")
+            boot_id, prev, dt, seq, win = predictor
+            ts = self._i64(prev + dt + ts)
+            sequence = self._u64(sequence + seq) if f & (1 << 11) else 0
+            window_id = self._u64(window_id + win) if f & (1 << 12) else 0
+            predictor[:] = boot_id, ts, self._i64(ts - prev), sequence, window_id
         capture_id = self.uvar() if (f & (1 << 13)) else 0
         delivery_window = self.uvar() if (f & (1 << 14)) else 0
         dumped = copied = payload_bytes = batch_index = batch_count = generated = 0
@@ -986,6 +993,108 @@ def decode(data):
     return out
 
 
+def decode_block(data):
+    """Decode one physical HR4 unit, including padding, COM1 and live mask."""
+    if len(data) < 64 or len(data) > 4096:
+        raise ValueError("bad block span")
+    magic, gen, first, size, length, t, method, count, version, crc = struct.unpack_from(
+        "<4sQQHHBBBBI", data)
+    end = 32 + size
+    if (magic != b"HR4\1" or not gen or not first or first + count > 1 << 64 or
+            t >= 12 or method > 2 or not 1 <= count <= 32 or version != 1 or
+            not 8 <= length <= 16384 or len(data) != max(64, ((end + 3) & ~3) + 8) or
+            data[-8:-4] != b"COM1" or zlib.crc32(data[:28] + bytes(4) + data[32:end]) != crc):
+        raise ValueError("invalid HR4 header, CRC or commit")
+    mask = int.from_bytes(data[-4:], "little")
+    body = data[32:end]
+    if method:
+        body = (_lz4_decompress if method == 1 else _raw_inflate)(body, length)
+    if len(body) != length:
+        raise ValueError("HR4 length")
+    predictor = [int.from_bytes(body[:8], "little"), 0, 0, 0, 0]
+    pos, result = 8, []
+    for i in range(count):
+        n = int.from_bytes(body[pos:pos+2], "little")
+        pos += 2
+        if not 0 < n <= 2016 or pos + n > length:
+            raise ValueError("HR4 row size")
+        row = CfeReader(body[pos:pos+n]).decode_record(
+            gen, first+i, size // count + (i < size % count), 0, t, method+2,
+            predictor=predictor)
+        if row["token"] or row["pending"] or row["rolled"]:
+            raise ValueError("invalid HR4 flags")
+        raw = len(serialize_raw(dict(row, rssi_raw=(row["rssi"] or 0) & 255)))
+        if raw > 2016:
+            raise ValueError("oversize HR4 row")
+        row["raw"] = raw
+        if mask & (1 << i):
+            result.append(row)
+        pos += n
+    if pos != length:
+        raise ValueError("trailing HR4 bytes")
+    return result
+
+
+def data_pages(stream):
+    """Read clean data sectors in physical order, without the HM3 control area."""
+    while page := stream.read(4096):
+        if len(page) != 4096:
+            raise ValueError("short sector")
+        pos = 0
+        while pos < 4096 and page[pos:] != b"\xff" * (4096 - pos):
+            n = 32 + int.from_bytes(page[pos+20:pos+22], "little")
+            span = ((n + 3) & ~3) + 8
+            hr4 = page[pos:pos+4] == b"HR4\1"
+            if hr4:
+                span = max(64, span)
+            block = page[pos:pos+span]
+            if len(block) != span or block[-8:-4] != b"COM1":
+                raise ValueError("missing commit")
+            if hr4:
+                yield from decode_block(block)
+            elif block[-4:] != bytes(4):
+                yield decode(block[:n])
+            pos += span
+
+
+def partition_records(stream):
+    """Decode a clean, remounted partition. Refuse ambiguous recovery states."""
+    stream.seek(0, 2)
+    if stream.tell() != 0x7e0000:
+        raise ValueError("expected the 0x7e0000 history partition")
+    stream.seek(0)
+    latest, generation, control = 0, None, None
+    for _ in range(256):
+        page = stream.read(256)
+        if page == b"\xff" * 256:
+            continue
+        crc, word = struct.unpack_from("<II", page, 248)
+        if (page[:4] not in (b"HM3\1", b"HM3\2") or zlib.crc32(page[:248]) != crc or
+                (word | 0x42) not in (0x314d4f43, 0x314d4f42)):
+            raise ValueError("control damage or interrupted write, remount in firmware first")
+        gen, serial = struct.unpack_from("<QQ", page, 4)
+        if not gen or not serial or generation not in (None, gen):
+            raise ValueError("invalid generation")
+        generation = gen
+        if serial > latest:
+            latest, control = serial, page
+    if control is None:
+        raise ValueError("no committed control snapshot")
+    word, = struct.unpack_from("<I", control, 252)
+    retiring = int.from_bytes(control[188:192], "little") if control[3] == 2 else 0
+    if (word & 0x42) == 0x40 or (retiring and word & 1):
+        raise ValueError("pending retirement or rotation, remount in firmware first")
+    locks = [struct.unpack_from("<QQ", control, 60 + 16*i) for i in range(8)]
+    ack = struct.unpack_from("<QQQQ", control, 28)
+    for record in data_pages(stream):
+        ident = record["id"]
+        if not ident or record["generation"] != generation or record["pending"] or record["token"]:
+            raise ValueError("invalid persistent identity")
+        record["protected"] = any(lo <= ident <= hi for lo, hi in locks)
+        record["acked_by"] = [i for i, through in enumerate(ack) if through >= ident]
+        yield record
+
+
 def records(stream):
     while header := stream.read(32):
         n, = struct.unpack_from("<H", header, 20)
@@ -998,9 +1107,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file")
     parser.add_argument("--log", action="store_true")
+    parser.add_argument("--data-pages", action="store_true",
+                        help="clean physical data sectors (skip the 64 KiB control area)")
+    parser.add_argument("--partition", action="store_true", help="clean, remounted history partition")
     args = parser.parse_args()
     with open(args.file, "rb") as stream:
-        if args.log:
+        if args.partition:
+            rows = partition_records(stream)
+        elif args.data_pages:
+            rows = data_pages(stream)
+        elif args.log:
             rows = (decode(bytes.fromhex(m[1].decode())) for line in stream
                     if (m := re.search(rb"PR3 SAMPLE ([a-f0-9]+)", line)))
         else:

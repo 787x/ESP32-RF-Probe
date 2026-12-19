@@ -222,7 +222,7 @@ static void faults(void)
     assert(!append(OBS_ED, 2));
     mount_flash();
     assert(get(2).event.sequence == 102);
-    flash[s.head * PAGE + s.pages[s.head].offset[1] + 28] ^= 1;
+    flash[s.head * PAGE + s.pages[s.head].unit[1].offset + 28] ^= 1;
     assert(!h_mount(&s, io, 42) && s.status.state == H_CORRUPT && get(1).event.sequence == 101);
     assert(!append(OBS_ED, 3));
     reset();
@@ -461,7 +461,7 @@ static void checkpoints(void)
     }
     // The first or middle bad CRC cannot make the remaining records vanish.
     reset();for(int i=1;i<=6;i++)assert(append(OBS_ED,i));
-    flash[s.head*PAGE+s.pages[s.head].offset[2]+28]^=1;
+    flash[s.head*PAGE+s.pages[s.head].unit[2].offset+28]^=1;
     unsigned before=erases;
     assert(!h_mount(&s,io,42)&&s.status.state==H_CORRUPT);
     for(unsigned i=1;i<=6;i++)if(i!=3)assert(get(i).event.sequence==100+i);
@@ -1346,10 +1346,42 @@ static void preset_tests(void)
     }
 }
 
+static void block_flush(void)
+{
+    reset();
+    h_cache_t *c = pool(64);
+    s.config.block_bytes = 4096;
+    s.config.compression = HCOMP_FAST;
+    s.config.batch_kib = 1024;
+    s.config.high = 100;
+    for (unsigned i = 1; i <= 40; i++) {
+        c->incoming = item(OBS_ED, i);
+        h_consume(&s, c, false);
+    }
+    assert(s.status.records == 40 && s.status.high_id == 0);
+    c->flushing = true;
+    c->flush_to = c->serial;
+    assert(h_drain(&s, c, 32, true) && s.status.high_id == 32 && s.status.records == 8);
+    c->incoming = item(OBS_ED, 41);
+    h_consume(&s, c, false);
+    assert(h_drain(&s, c, 32, true) && s.status.high_id == 40 && s.status.records == 1);
+    c->flushing = false;
+    h_space(&s);
+    assert(s.used_pages == 1 && s.status.block_rows == 40 && s.status.block_count == 2);
+    s.now = c->deadline;
+    assert(h_drain(&s, c, 32, false) && !s.status.pending && s.status.high_id == 41);
+    mount_flash();
+    for (unsigned i = 1; i <= 41; i++)
+        assert(get(i).event.sequence == 100+i);
+    free(c);
+    puts("PASS HR4 cache flush fence, deadline, HR3 tail and remount");
+}
+
 int main(void)
 {
     printf("host index+scratch=%zu record=%zu\n", sizeof(s), sizeof(history_record_t));
     fflush(stdout);
+    block_flush();
     unknown_index();
     stop_tests();
     wear_tests();

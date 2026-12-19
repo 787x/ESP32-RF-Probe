@@ -6,14 +6,32 @@
 #define PAGES (PROBE_HISTORY_BYTES / PAGE)
 #define SLOTS 32
 #define LOCKS 8
-_Static_assert(PAGES *SLOTS <= UINT16_MAX, "slot hint width");
+#define H_ROWS 32u
+#define H_INPUT 16384u
+#define H_BLOCKS (PAGE / 64u) // minimum physical HR4 span, including bitmap
+typedef struct {
+    history_record_t rows[H_ROWS];
+    uint8_t input[H_INPUT], wire[PAGE], trial[PAGE], migration[PAGE], pending_wire[PAGE];
+    unsigned key, length, count;
+} h_block_t;
 #define RECENT 8192
 typedef struct {
-    uint64_t ids[SLOTS], boot;
+    // RAM only. The persisted directory never depends on compiler bitfield layout.
+    uint64_t boot, first;
+    union {
+        uint64_t legacy[SLOTS];
+        uint32_t delta[H_BLOCKS];
+    } id;
+    uint32_t mask[H_BLOCKS];
+    struct {
+        unsigned offset : 12;
+        unsigned words : 11;
+        unsigned rows : 6;
+    } unit[H_BLOCKS];
     int64_t first_us, last_us;
-    uint16_t offset[SLOTS], size[SLOTS], used, live;
+    uint16_t used, live;
     uint8_t count, type, channel, protocol;
-    bool sealed, rolled, mixed, incompatible;
+    bool hr4, sealed, rolled, mixed, incompatible;
 } h_page_t;
 typedef struct {
     bool (*read)(unsigned, void *, unsigned);
@@ -28,21 +46,28 @@ typedef struct {
     uint64_t serial, boot, checkpoint;
     int64_t now;
     uint32_t plan, marker;
-    unsigned retire, slot, head, free_pages, maintenance;
-    // One-based physical slot hints, always validated against the authoritative index.
-    uint16_t recent[RECENT], occupied[PAGES], used_pages;
+    unsigned retire, slot, head, free_pages, maintenance, sweep;
+    // Zero is not a valid hint because the control area precedes the data pages.
+    uint32_t recent[RECENT];
+    uint16_t occupied[PAGES], used_pages;
     bool initial_torn, allocated[PAGES], under_pressure, legacy_only;
     h_page_t pages[PAGES];
     h_io_t io;
+    h_block_t block;
     history_codec_t codec;
     h_encode_meta_t last_encode;
     uint8_t buf[PAGE];
-    history_record_t work, aggregate, next;
+    history_record_t single, work, aggregate, next;
 } h_store_t;
+unsigned h_block_span(unsigned n);
+unsigned h_pack(h_store_t *s, history_record_t **rows, unsigned count, unsigned mode,
+                unsigned target, uint64_t first);
+bool h_unpack(h_store_t *s, uint8_t *p, unsigned n, unsigned key);
 bool h_cursor(const history_filter_t *f, history_cursor_t *cur);
 bool h_mount(h_store_t *s, h_io_t io, uint64_t generation);
 bool h_format(h_store_t *s, uint64_t generation);
 void h_configure(h_store_t *s, const storage_config_t *c);
+unsigned h_append_batch(h_store_t *s, history_record_t **rows, unsigned count);
 bool h_append(h_store_t *s, history_record_t *r);
 bool h_ack(h_store_t *s, unsigned client, uint64_t through);
 bool h_protect(h_store_t *s, history_range_t range, bool enable);

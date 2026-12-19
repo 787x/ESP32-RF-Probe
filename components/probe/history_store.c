@@ -2,6 +2,8 @@
 #include <string.h>
 #ifdef ESP_PLATFORM
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #endif
 #define META 256u
 #define COMMIT 0x314d4f43u
@@ -216,7 +218,7 @@ static bool metadata(h_store_t *s)
     if (damaged && (!rotating || damaged != (1u << ((page + 1) % CONTROL))))
         return fault(s, s->serial ? H_CORRUPT : H_INCOMPATIBLE);
     if (rotating) {
-        if (s->retire || ((skipped[page] | ((2u << index) - 1)) & UINT16_MAX) != UINT16_MAX)
+        if (((skipped[page] | ((2u << index) - 1)) & UINT16_MAX) != UINT16_MAX)
             return fault(s, H_CORRUPT);
         if (!rotate(s, (page + 1) % CONTROL))
             return false;
@@ -294,9 +296,8 @@ void h_configure(h_store_t *s, const storage_config_t *c)
         s->pages[s->occupied[i]].incompatible = false;
     s->config = *c;
     STATUS.enabled = c->enabled;
-    STATUS.comp_mode_active = (uint8_t)(s->legacy_only && c->compression > HCOMP_LEGACY
-                                            ? HCOMP_LEGACY
-                                            : c->compression);
+    STATUS.comp_mode_active =
+        (uint8_t)(s->legacy_only && c->compression > HCOMP_LEGACY ? HCOMP_LEGACY : c->compression);
     STATUS.comp_legacy_locked = s->legacy_only;
     STATUS.full = STATUS.stopped = STATUS.write_limited = false;
     STATUS.quota = c->quota_bytes < (PAGES - CONTROL - 1) * PAGE ? c->quota_bytes
@@ -307,9 +308,25 @@ void h_configure(h_store_t *s, const storage_config_t *c)
             s->rules[i].min = 0;
     }
 }
-static void account(h_store_t *s, h_page_t *a, unsigned j, bool add)
+static uint64_t base_id(const h_page_t *a, unsigned j)
 {
-    int n = add ? (int)a->size[j] : -(int)a->size[j];
+    return a->hr4 ? a->first + a->id.delta[j] : a->id.legacy[j];
+}
+static unsigned share(h_page_t *a, unsigned j, unsigned row)
+{
+    return (a->unit[j].words * 4u) / a->unit[j].rows +
+           (row < (a->unit[j].words * 4u) % a->unit[j].rows);
+}
+static uint64_t row_id(h_page_t *a, unsigned j, unsigned row)
+{
+    return j < a->count && row < a->unit[j].rows && (a->mask[j] & (1u << row)) ? base_id(a, j) + row
+                                                                               : 0;
+}
+static void account(h_store_t *s, h_page_t *a, unsigned j, unsigned row, bool add)
+{
+    int n = (int)share(a, j, row);
+    if (!add)
+        n = -n;
     STATUS.live += n;
     STATUS.bytes[a->type] += n;
     STATUS.count[a->type] += add ? 1 : -1;
@@ -326,42 +343,76 @@ static void occupy(h_store_t *s, unsigned page)
         s->allocated[page] = true;
     }
 }
-static void index_record(h_store_t *s, h_page_t *a, const history_record_t *r, unsigned n,
-                         bool live)
+static void index_unit(h_store_t *s, h_page_t *a, const history_record_t *rows, unsigned count,
+                       unsigned bytes, uint32_t mask, bool hr4)
 {
-    const monitor_event_t *e = &r->event;
-    unsigned j = a->count++;
-    unsigned page = a - s->pages;
+    const monitor_event_t *e = &rows->event;
+    unsigned j = a->count++, page = a - s->pages;
     occupy(s, page);
     a->incompatible = false;
-    if (live) {
-        uint16_t *hint = &s->recent[e->meta.id % RECENT];
-        if (!*hint || s->pages[*hint / SLOTS].ids[*hint % SLOTS] < e->meta.id)
-            *hint = page * SLOTS + j;
-    }
     if (!j) {
+        a->last_us = e->meta.timestamp_us;
         a->boot = e->meta.boot_id;
         a->first_us = e->meta.type == OBS_CHANNEL ? e->channel_stats.from_us
                       : e->meta.type == OBS_STATS ? e->stats.from_us
                                                   : e->meta.timestamp_us;
         a->type = e->meta.type;
         a->channel = e->channel;
-        a->protocol = r->protocol;
-        a->rolled = r->rolled;
+        a->protocol = rows->protocol;
+        a->rolled = rows->rolled;
+        a->hr4 = hr4;
     }
-    if (a->boot != e->meta.boot_id)
-        a->mixed = true;
-    if (e->meta.timestamp_us > a->last_us)
-        a->last_us = e->meta.timestamp_us;
-    a->ids[j] = live ? e->meta.id : 0;
-    a->offset[j] = a->used;
-    a->size[j] = span(n);
-    a->used += span(n);
-    if (live)
-        account(s, a, j, true);
-    if (e->meta.id > STATUS.high_id)
-        STATUS.high_id = e->meta.id;
+    if (!j)
+        a->first = e->meta.id;
+    if (hr4)
+        a->id.delta[j] = e->meta.id - a->first;
+    else
+        a->id.legacy[j] = e->meta.id;
+    a->mask[j] = mask & (UINT32_MAX >> (32 - count));
+    a->unit[j].offset = a->used;
+    a->unit[j].words = bytes / 4;
+    a->unit[j].rows = count;
+    a->used += bytes;
+    for (unsigned l = 0; l < count; l++) {
+        e = &rows[l].event;
+        if (a->boot != e->meta.boot_id)
+            a->mixed = true;
+        if (e->meta.timestamp_us > a->last_us)
+            a->last_us = e->meta.timestamp_us;
+        if (row_id(a, j, l)) {
+            s->recent[e->meta.id % RECENT] = (page * H_BLOCKS + j) * H_ROWS + l;
+            account(s, a, j, l, true);
+        }
+        if (e->meta.id > STATUS.high_id)
+            STATUS.high_id = e->meta.id;
+    }
 }
+static void index_record(h_store_t *s, h_page_t *a, const history_record_t *r, unsigned n,
+                         bool live)
+{
+    index_unit(s, a, r, 1, span(n), live, false);
+}
+// A broken length cannot establish a boundary. Read-only salvage accepts
+// only aligned units with their own CRC, generation and commit.
+static bool resync_block(h_store_t *s, unsigned i)
+{
+    h_page_t *a = &s->pages[i];
+    a->sealed = true;
+    fault(s, H_CORRUPT);
+    for (unsigned off = a->used + 4; off + 64 <= PAGE; off += 4) {
+        uint8_t *p = s->buf + off;
+        if (memcmp(p, "HR4\1", 4))
+            continue;
+        unsigned n = H_HEADER + h_get(p + 20, 2), span4 = h_block_span(n);
+        if (span4 <= PAGE - off && h_get(p + span4 - 8, 4) == COMMIT &&
+            h_unpack(s, p, n, i * PAGE + off)) {
+            a->used = off;
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool scan(h_store_t *s, unsigned i)
 {
     if (!fetch(s, i * PAGE, s->buf, PAGE))
@@ -379,8 +430,42 @@ static bool scan(h_store_t *s, unsigned i)
         uint8_t *p = s->buf + a->used;
         if (blank(p, left))
             break;
-        if (a->count == SLOTS || left < H_HEADER || !torn(p, "HR3\1"))
+        if ((!a->count || a->hr4) && left >= H_HEADER && torn(p, "HR4\1") &&
+            (!memcmp(p, "HR4\1", 4) || blank(p + 4, left - 4))) {
+            unsigned n = H_HEADER + h_get(p + 20, 2), bytes = h_block_span(n);
+            if (a->count >= H_BLOCKS || (a->count && !a->hr4))
+                return fault(s, H_CORRUPT);
+            if (bytes > left || h_get(p + bytes - 8, 4) != COMMIT) {
+                a->sealed = true;
+                STATUS.recovery_errors++;
+                if (bytes > left ? !blank(p + 22, left - 22)
+                                 : ((h_get(p + bytes - 8, 4) & COMMIT) != COMMIT ||
+                                    !blank(p + bytes - 4, left - bytes + 4))) {
+                    if (resync_block(s, i))
+                        continue;
+                    return false;
+                }
+                break;
+            }
+            if (!h_unpack(s, p, n, i * PAGE + a->used) ||
+                (a->count && (a->type != p[24] || h_get(p + 12, 8) - a->first > UINT32_MAX ||
+                              base_id(a, a->count - 1) + (a->unit[a->count - 1].rows - 1u) >=
+                                  h_get(p + 12, 8)))) {
+                // A damaged length may point at the commit of a later intact block.
+                if (resync_block(s, i))
+                    continue;
+                return false;
+            }
+            index_unit(s, a, s->block.rows, p[26], bytes, h_get(p + bytes - 4, 4), true);
+            if (s->block.rows[p[26] - 1].event.meta.id == STATUS.high_id)
+                s->head = i;
+            continue;
+        }
+        if (a->hr4 || a->count == SLOTS || left < H_HEADER || !torn(p, "HR3\1")) {
+            if ((a->hr4 || !a->count) && resync_block(s, i))
+                continue;
             return fault(s, H_CORRUPT);
+        }
         unsigned n = H_HEADER + h_get(p + 20, 2);
         if (n > H_MAX || span(n) > left || h_get(p + span(n) - 8, 4) != COMMIT) {
             a->sealed = true;
@@ -423,11 +508,44 @@ static bool scan(h_store_t *s, unsigned i)
     }
     return true;
 }
-static bool read_at(h_store_t *s, unsigned i, unsigned j, history_record_t *r)
+static bool read_at(h_store_t *s, unsigned i, unsigned slot, history_record_t *r)
 {
+    if (i < CONTROL || i >= PAGES)
+        return fault(s, H_CORRUPT);
     h_page_t *a = s->pages + i;
-    unsigned n = a->size[j] - 8;
-    if (!fetch(s, i * PAGE + a->offset[j], s->codec.wire, n))
+    unsigned j = slot / H_ROWS, l = slot % H_ROWS;
+    if (a->count > (a->hr4 ? H_BLOCKS : SLOTS) || j >= a->count || !a->unit[j].rows ||
+        a->unit[j].rows > (a->hr4 ? H_ROWS : 1))
+        return fault(s, H_CORRUPT);
+    unsigned bytes = a->unit[j].words * 4u;
+    if (bytes < (a->hr4 ? 64 : H_HEADER + 8) || bytes + a->unit[j].offset > PAGE ||
+        (!a->hr4 && bytes > H_MAX + 8))
+        return fault(s, H_CORRUPT);
+    uint64_t id = row_id(a, j, l);
+    if (!id)
+        return fault(s, H_CORRUPT);
+    if (a->hr4) {
+        unsigned key = i * PAGE + a->unit[j].offset;
+        if (s->block.key != key) {
+            if (!fetch(s, key, s->buf, bytes))
+                return false;
+            unsigned len = H_HEADER + h_get(s->buf + 20, 2);
+            if (h_block_span(len) != bytes || h_get(s->buf + bytes - 8, 4) != COMMIT ||
+                !(h_get(s->buf + bytes - 4, 4) & (1u << l)) || !h_unpack(s, s->buf, len, key))
+                return fault(s, H_CORRUPT);
+        } else
+            STATUS.block_cache_hits++;
+        *r = s->block.rows[l];
+        if (s->block.count != a->unit[j].rows || r->event.meta.id != id ||
+            r->generation != STATUS.generation || r->event.meta.type != a->type)
+            return fault(s, H_CORRUPT);
+        r->protected_record = locked(s, id);
+        r->archived = archived(s, id);
+        STATUS.reads++;
+        return true;
+    }
+    unsigned n = bytes - 8;
+    if (!fetch(s, i * PAGE + a->unit[j].offset, s->codec.wire, n))
         return false;
     unsigned length = H_HEADER + h_get(s->codec.wire + 20, 2);
 #ifdef ESP_PLATFORM
@@ -439,10 +557,10 @@ static bool read_at(h_store_t *s, unsigned i, unsigned j, history_record_t *r)
     if (dec_ok && t1 >= t0)
         STATUS.comp_decode_us += (uint64_t)(t1 - t0);
 #endif
-    if (!dec_ok || r->generation != STATUS.generation || r->event.meta.id != a->ids[j])
+    if (!dec_ok || r->generation != STATUS.generation || r->event.meta.id != base_id(a, j))
         return fault(s, H_CORRUPT);
-    r->protected_record = locked(s, a->ids[j]);
-    r->archived = archived(s, a->ids[j]);
+    r->protected_record = locked(s, base_id(a, j));
+    r->archived = archived(s, base_id(a, j));
     STATUS.reads++;
     return true;
 }
@@ -453,6 +571,12 @@ static bool complete_retirement(h_store_t *s)
     if (!fetch(s, i * PAGE, s->buf, PAGE))
         return false;
     // A newer incarnation can never be the object of this intent.
+    if (!memcmp(s->buf, "HR4\1", 4) && h_get(s->buf + 12, 8) > s->checkpoint) {
+        unsigned n = H_HEADER + h_get(s->buf + 20, 2);
+        if (h_block_span(n) <= PAGE && h_get(s->buf + h_block_span(n) - 8, 4) == COMMIT &&
+            h_unpack(s, s->buf, n, i * PAGE))
+            return fault(s, H_CORRUPT);
+    }
     if (!memcmp(s->buf, "HR3\1", 4) && h_get(s->buf + 12, 8) > s->checkpoint) {
         unsigned n = H_HEADER + h_get(s->buf + 20, 2);
         if (n <= H_MAX && h_get(s->buf + span(n) - 8, 4) == COMMIT) {
@@ -467,7 +591,7 @@ static bool complete_retirement(h_store_t *s)
         return fault(s, H_IO);
     // Single NOR 1->0 transition after erase verification. The immutable
     // snapshot and its CRC stay intact. Never allocate before readback.
-    if (!mark(s, RETIRED))
+    if (!mark(s, s->marker & RETIRED))
         return false;
     s->retire = 0;
     return true;
@@ -487,10 +611,12 @@ static bool release(h_store_t *s, unsigned i, unsigned reason)
     STATUS.last_eviction = reason;
     STATUS.last_evicted_type = a->type;
     for (unsigned j = 0; j < a->count; j++)
-        if (a->ids[j]) {
-            account(s, a, j, false);
-            STATUS.evicted[reason]++;
-        }
+        for (unsigned l = 0; l < a->unit[j].rows; l++)
+            if (row_id(a, j, l)) {
+                account(s, a, j, l, false);
+                STATUS.evicted[reason]++;
+            }
+    s->block.key = 0;
     for (unsigned u = 0; u < s->used_pages; u++)
         if (s->occupied[u] == i) {
             s->occupied[u] = s->occupied[--s->used_pages];
@@ -501,6 +627,59 @@ static bool release(h_store_t *s, unsigned i, unsigned reason)
     s->free_pages++;
     return true;
 }
+// A committed Channel rollup is also its redo record. The ID interval
+// contains interleaved channels, so retire only the exact (protocol,channel)
+// run. Deleted bits make interruption and repeated replay idempotent.
+static bool finish_channel(h_store_t *s, unsigned i, const history_record_t *summary)
+{
+    h_page_t *a = &s->pages[i];
+    uint32_t remove[H_BLOCKS] = {0};
+    unsigned bytes = 0;
+    for (unsigned j = 0; j < a->count; j++) {
+        for (unsigned l = 0; l < a->unit[j].rows; l++) {
+            uint64_t id = row_id(a, j, l);
+            if (!id || id < summary->value || id > summary->end)
+                continue;
+            if (!read_at(s, i, j * H_ROWS + l, &s->next))
+                return false;
+            if (s->next.protocol != summary->protocol ||
+                s->next.event.channel != summary->event.channel)
+                continue;
+            if (locked(s, id))
+                return fault(s, H_CORRUPT);
+            remove[j] |= 1u << l;
+            bytes += share(a, j, l);
+        }
+    }
+    if (!bytes)
+        return true;
+    if (writable(s) && bytes == a->live)
+        return release(s, i, 4);
+    for (unsigned j = 0; j < a->count; j++) {
+        if (!remove[j])
+            continue;
+        if (writable(s)) {
+            unsigned off = i * PAGE + a->unit[j].offset + a->unit[j].words * 4u - 4;
+            if (!fetch(s, off, s->buf, 4))
+                return false;
+            uint32_t word = (uint32_t)h_get(s->buf, 4) & ~remove[j];
+            h_put(s->buf, word, 4);
+            if (!program(s, off, s->buf, 4) || !fetch(s, off, s->buf, 4))
+                return false;
+            if (h_get(s->buf, 4) != word)
+                return fault(s, H_IO);
+            STATUS.delete_program += 4;
+        }
+        for (unsigned l = 0; l < a->unit[j].rows; l++)
+            if (remove[j] & (1u << l)) {
+                account(s, a, j, l, false);
+                STATUS.evicted[4]++;
+            }
+        a->mask[j] &= ~remove[j];
+    }
+    return true;
+}
+
 static bool replay(h_store_t *s)
 {
     for (unsigned i = CONTROL; i < PAGES; i++) {
@@ -508,25 +687,35 @@ static bool replay(h_store_t *s)
         if (!a->rolled)
             continue;
         for (unsigned j = 0; j < a->count; j++)
-            if (a->ids[j]) {
+            if (a->mask[j]) {
                 history_record_t *r = &s->work;
-                if (!read_at(s, i, j, r))
+                if (!read_at(s, i, j * H_ROWS, r))
                     return false;
                 unsigned k = r->subject;
                 if (k < CONTROL || k >= PAGES || k == i)
                     return fault(s, H_CORRUPT);
                 h_page_t *old = s->pages + k;
+                if (old->hr4 && old->type == OBS_CHANNEL && a->type == OBS_CHANNEL) {
+                    if (!finish_channel(s, k, r))
+                        return false;
+                    continue;
+                }
                 if (STATUS.state == H_CORRUPT) {
                     // Interrupted erase can leave just a subset of the old IDs.
                     for (unsigned l = 0; l < old->count; l++)
-                        if (old->ids[l] && old->ids[l] >= r->value && old->ids[l] <= r->end) {
-                            account(s, old, l, false);
-                            old->ids[l] = 0;
+                        for (unsigned m = 0; m < old->unit[l].rows; m++) {
+                            uint64_t id = row_id(old, l, m);
+                            if (id && id >= r->value && id <= r->end) {
+                                account(s, old, l, m, false);
+                                old->mask[l] &= ~(1u << m);
+                            }
                         }
                     continue;
                 }
-                if (old->count && old->ids[0] == r->value) {
-                    if (old->ids[old->count - 1] != r->end || old->type != a->type || old->rolled)
+                if (old->count && base_id(old, 0) == r->value) {
+                    if (base_id(old, old->count - 1) + (old->unit[old->count - 1].rows - 1u) !=
+                            r->end ||
+                        old->type != a->type || old->rolled)
                         return fault(s, H_CORRUPT);
                     if (!release(s, k, 4))
                         return false;
@@ -543,14 +732,27 @@ bool h_mount(h_store_t *s, h_io_t io, uint64_t generation)
     s->codec.comp = saved_comp;
     s->legacy_only = saved_legacy;
     s->io = io;
+    STATUS.index_bytes =
+        sizeof(s->pages) + sizeof(s->recent) + sizeof(s->occupied) + sizeof(s->allocated);
+    STATUS.block_cache_bytes = sizeof(s->block);
     STATUS.total = PROBE_HISTORY_BYTES;
     STATUS.state = H_READY;
     if (!metadata(s) || (s->retire && !complete_retirement(s)))
         return false;
     STATUS.index_state = H_INDEX_SCANNING;
-    for (unsigned i = CONTROL; i < PAGES; i++)
+#ifdef ESP_PLATFORM
+    int64_t yield_at = esp_timer_get_time() + 50000;
+#endif
+    for (unsigned i = CONTROL; i < PAGES; i++) {
         if (!scan(s, i) && STATUS.state == H_IO)
             return false;
+#ifdef ESP_PLATFORM
+        if (esp_timer_get_time() >= yield_at) {
+            vTaskDelay(1);
+            yield_at = esp_timer_get_time() + 50000;
+        }
+#endif
+    }
     if (STATUS.state != H_READY) {
         if (STATUS.state == H_CORRUPT && s->serial && replay(s))
             STATUS.index_state = H_INDEX_PARTIAL;
@@ -590,19 +792,30 @@ bool h_erase_record(h_store_t *s, uint64_t id)
         unsigned i = s->occupied[u];
         h_page_t *a = s->pages + i;
         for (unsigned j = 0; j < a->count; j++)
-            if (a->ids[j] == id) {
+            if (id >= base_id(a, j) && id - base_id(a, j) < a->unit[j].rows &&
+                row_id(a, j, id - base_id(a, j))) {
+                unsigned l = id - base_id(a, j);
+                if (a->hr4) {
+                    s->block.key = 0;
+                    if (!read_at(s, i, j * H_ROWS + l, &s->work))
+                        return false;
+                }
                 if (id == STATUS.high_id && id > s->checkpoint && !checkpoint(s))
                     return false;
                 if (!budget(s, 4))
                     return false;
-                uint32_t zero = 0;
-                unsigned off = i * PAGE + a->offset[j] + a->size[j] - 4;
-                if (!program(s, off, &zero, 4) || !fetch(s, off, s->buf, 4))
+                unsigned off = i * PAGE + a->unit[j].offset + (a->unit[j].words * 4u) - 4;
+                if (!fetch(s, off, s->buf, 4))
                     return false;
-                if (h_get(s->buf, 4))
+                uint32_t word = a->hr4 ? (uint32_t)h_get(s->buf, 4) & ~(1u << l) : 0;
+                h_put(s->buf, word, 4);
+                if (!program(s, off, s->buf, 4) || !fetch(s, off, s->buf, 4))
+                    return false;
+                if (h_get(s->buf, 4) != word)
                     return fault(s, H_IO);
-                account(s, a, j, false);
-                a->ids[j] = 0;
+                STATUS.delete_program += 4;
+                account(s, a, j, l, false);
+                a->mask[j] &= ~(1u << l);
                 STATUS.evicted[0]++;
                 return true;
             }
@@ -616,7 +829,7 @@ void h_space(h_store_t *s)
     STATUS.writable = s->free_pages > 1 ? (s->free_pages - 1) * PAGE : 0;
     STATUS.overhead = CONTROL * PAGE;
     STATUS.blank_bytes = s->free_pages * PAGE;
-    STATUS.occupied = 0;
+    STATUS.occupied = STATUS.block_count = STATUS.block_rows = STATUS.block_span = 0;
     STATUS.readonly = STATUS.state != H_READY && STATUS.state != H_BLANK;
     STATUS.degraded =
         STATUS.readonly || STATUS.recovery_errors || STATUS.full || STATUS.write_limited;
@@ -628,21 +841,39 @@ void h_space(h_store_t *s)
             continue;
         STATUS.occupied += a->used;
         STATUS.reclaimable += a->used - a->live;
-        if (!a->sealed && a->count && a->ids[a->count - 1] && a->count < SLOTS &&
-            PAGE - a->used >= span(H_HEADER + 20))
+        if (!a->sealed && a->count && (!a->hr4 || (s->config.block_bytes && !s->legacy_only)) &&
+            a->count < (a->hr4 ? H_BLOCKS : SLOTS) &&
+            PAGE - a->used >= (a->hr4 ? 64 : span(H_HEADER + 20)))
             STATUS.writable += PAGE - a->used;
         else
             STATUS.overhead += PAGE - a->used;
         for (unsigned j = 0; j < a->count; j++) {
-            uint64_t id = a->ids[j];
-            if (!id)
+            if (a->hr4) {
+                STATUS.block_count++;
+                STATUS.block_rows += a->unit[j].rows;
+                STATUS.block_span += (a->unit[j].words * 4u);
+            }
+            if (!a->mask[j])
                 continue;
-            if (locked(s, id))
-                STATUS.protected_bytes += a->size[j];
-            if (!STATUS.oldest || id < STATUS.oldest)
-                STATUS.oldest = id;
-            if (STATUS.newest < id)
-                STATUS.newest = id;
+            uint64_t first = base_id(a, j), last = first + (a->unit[j].rows - 1u);
+            for (unsigned l = 0; l < a->unit[j].rows && !row_id(a, j, l); l++)
+                first++;
+            for (unsigned l = a->unit[j].rows; l && !row_id(a, j, l - 1); l--)
+                last--;
+            if (!STATUS.oldest || first < STATUS.oldest)
+                STATUS.oldest = first;
+            if (STATUS.newest < last)
+                STATUS.newest = last;
+            for (unsigned k = 0; k < LOCKS; k++) {
+                if (s->locks[k].last < first || s->locks[k].first > last)
+                    continue;
+                for (unsigned l = 0; l < a->unit[j].rows; l++) {
+                    uint64_t id = row_id(a, j, l);
+                    if (id && locked(s, id))
+                        STATUS.protected_bytes += share(a, j, l);
+                }
+                break;
+            }
         }
     }
     if (STATUS.readonly)
@@ -651,7 +882,7 @@ void h_space(h_store_t *s)
 static bool age(h_store_t *s, h_page_t *a, uint64_t seconds)
 {
     return seconds && s->boot && a->boot == s->boot && !a->mixed && s->now >= a->last_us &&
-           (uint64_t)(s->now - a->last_us) >= seconds * 1000000;
+           ((uint64_t)s->now - (uint64_t)a->last_us) >= seconds * 1000000;
 }
 static unsigned find_victim(h_store_t *s, unsigned t, bool same, const char *order,
                             history_victim_t *out)
@@ -674,15 +905,18 @@ static unsigned find_victim(h_store_t *s, unsigned t, bool same, const char *ord
                 continue;
             if (reason == 3 && (rule.priority >= s->rules[t].priority))
                 continue;
-            if (reason == 4 &&
-                ((k != OBS_STATS && k != OBS_CHANNEL) || a->rolled || a->count < 2 ||
-                 a->incompatible || a->used != a->live || !age(s, a, s->config.age_s)))
+            if (reason == 4 && ((k != OBS_STATS && k != OBS_CHANNEL) || a->rolled ||
+                                (a->count == 1 && a->unit[0].rows < 2) || a->incompatible ||
+                                (a->used != a->live && !(a->hr4 && k == OBS_CHANNEL)) ||
+                                !age(s, a, s->config.age_s)))
                 continue;
             uint64_t first = 0, last = 0;
             bool blocked = false;
             for (unsigned j = 0; j < a->count; j++)
-                if (a->ids[j]) {
-                    uint64_t id = a->ids[j];
+                for (unsigned l = 0; l < a->unit[j].rows; l++) {
+                    uint64_t id = row_id(a, j, l);
+                    if (!id)
+                        continue;
                     if (!first)
                         first = id;
                     last = id;
@@ -710,44 +944,38 @@ static unsigned find_victim(h_store_t *s, unsigned t, bool same, const char *ord
     }
     return 0;
 }
-bool h_victim(h_store_t *s, unsigned t, history_victim_t *out)
+static bool fits(h_store_t *s, const h_page_t *a, const history_record_t *r, unsigned bytes,
+                 bool hr4, int64_t last_us)
 {
-    if (t >= STORAGE_TYPES || !writable(s) || STATUS.write_limited)
+    unsigned t = r->event.meta.type;
+    if (a->hr4 != hr4 || a->type != t || a->rolled != r->rolled || a->used + bytes > PAGE ||
+        a->count >= (hr4 ? H_BLOCKS : SLOTS) ||
+        (hr4 && STATUS.high_id + 1 - a->first > UINT32_MAX) || a->boot != r->event.meta.boot_id)
         return false;
-    unsigned max = s->rules[t].quota * 1024u;
-    bool same = max && !(s->config.soft_mask & (1u << t)) && STATUS.bytes[t] >= max;
-    if (!same && s->free_pages <= 1) {
-        for (unsigned u = 0; u < s->used_pages; u++) {
-            h_page_t *a = s->pages + s->occupied[u];
-            if (!a->live) {
-                *out = (history_victim_t){{0, 0}, a->type, 0, PAGE};
-                return true;
-            }
-        }
-    }
-    return !s->config.overflow && find_victim(s, t, same, s->config.order, out);
+    if (!hr4 && t == OBS_CHANNEL &&
+        (a->channel != r->event.channel || a->protocol != r->protocol))
+        return false;
+    if (!r->rolled && s->config.rollup_s && (t == OBS_STATS || (!hr4 && t == OBS_CHANNEL)) &&
+        ((uint64_t)last_us - (uint64_t)a->first_us > 1000000ULL * s->config.rollup_s ||
+         (t == OBS_STATS ? r->event.stats.from_us : r->event.channel_stats.from_us) !=
+             a->last_us))
+        return false;
+    return true;
 }
-static unsigned destination(h_store_t *s, history_record_t *r, unsigned bytes, unsigned exclude)
+static unsigned destination(h_store_t *s, history_record_t *r, unsigned bytes, unsigned exclude,
+                            bool hr4, int64_t last_us)
 {
-    unsigned t = r->event.meta.type, empty = 0, best = 0;
+    unsigned empty = 0, best = 0;
     uint64_t newest = 0;
     for (unsigned u = 0; u < s->used_pages; u++) {
         unsigned i = s->occupied[u];
         h_page_t *a = s->pages + i;
         if (i == exclude || a->sealed || !a->count)
             continue;
-        if (a->type != t || a->rolled != r->rolled || a->used + bytes > PAGE || a->count >= SLOTS ||
-            a->boot != r->event.meta.boot_id)
+        if (!fits(s, a, r, bytes, hr4, last_us))
             continue;
-        if (t == OBS_CHANNEL && (a->channel != r->event.channel || a->protocol != r->protocol))
-            continue;
-        if (!r->rolled && s->config.rollup_s && (t == OBS_STATS || t == OBS_CHANNEL) &&
-            (r->event.meta.timestamp_us - a->first_us > 1000000LL * s->config.rollup_s ||
-             (t == OBS_STATS ? r->event.stats.from_us : r->event.channel_stats.from_us) !=
-                 a->last_us))
-            continue;
-        if (a->ids[a->count - 1] > newest) {
-            newest = a->ids[a->count - 1];
+        if (hr4 ? (!best || a->used > s->pages[best].used) : base_id(a, a->count - 1) > newest) {
+            newest = base_id(a, a->count - 1);
             best = i;
         }
     }
@@ -763,6 +991,49 @@ static unsigned destination(h_store_t *s, history_record_t *r, unsigned bytes, u
     }
     return empty;
 }
+static bool commit_block(h_store_t *s, unsigned i, unsigned count)
+{
+    h_block_t *b = &s->block;
+    h_page_t *a = &s->pages[i];
+    unsigned off = i * PAGE + a->used, n = b->length, bytes = h_block_span(n);
+    uint8_t tag[4];
+    h_put(tag, COMMIT, 4);
+    if (!budget(s, n + 4) || !program(s, off, b->wire, n) || !fetch(s, off, s->buf, bytes))
+        return false;
+    if (memcmp(s->buf, b->wire, n) || !blank(s->buf + n, bytes - n) ||
+        !h_unpack(s, s->buf, n, off) || b->count != count)
+        return fault(s, H_IO);
+    if (!program(s, off + bytes - 8, tag, 4) || !fetch(s, off + bytes - 8, s->buf, 4))
+        return false;
+    if (h_get(s->buf, 4) != COMMIT)
+        return fault(s, H_IO);
+    if (!a->count) {
+        s->free_pages--;
+        s->head = i;
+    }
+    index_unit(s, a, b->rows, count, bytes, UINT32_MAX, true);
+    unsigned t = a->type;
+    STATUS.flushed += count;
+    STATUS.generated += bytes;
+    STATUS.comp_span_bytes += bytes;
+    STATUS.comp_type_span[t] += bytes;
+    STATUS.logical += n;
+    for (unsigned l = 0; l < count; l++) {
+        history_record_t *r = &b->rows[l];
+        STATUS.comp_raw_bytes += r->raw_bytes;
+        STATUS.comp_enc_bytes += r->encoded_bytes;
+        STATUS.comp_type_raw[t] += r->raw_bytes;
+        STATUS.comp_type_enc[t] += r->encoded_bytes;
+        STATUS.comp_codec_count[r->codec]++;
+        STATUS.compressed++;
+        if (r->raw_bytes > r->encoded_bytes)
+            STATUS.saved_bytes += r->raw_bytes - r->encoded_bytes;
+    }
+    STATUS.last_commit_us = s->now;
+    STATUS.full = false;
+    return true;
+}
+
 static bool commit(h_store_t *s, history_record_t *r, unsigned i, unsigned n)
 {
     h_page_t *a = s->pages + i;
@@ -844,28 +1115,92 @@ static unsigned prepare(h_store_t *s, history_record_t *r)
         STATUS.comp_errors++;
     return n;
 }
+// A bounded predecessor table finds a mergeable run in a single page walk.
+// Only encoder scratch is reused here. read_at never uses the trial buffer.
+static unsigned channel_run(h_store_t *s, unsigned i, history_record_t *r)
+{
+    h_page_t *a = &s->pages[i];
+    uint8_t *prev = s->block.trial;
+    _Static_assert(178 * RF_COUNT * 2 <= PAGE, "channel predecessors");
+    memset(prev, 0, 178 * RF_COUNT * 2);
+    unsigned bytes = 0;
+    for (unsigned j = 0; j < a->count; j++) {
+        for (unsigned l = 0; l < a->unit[j].rows; l++) {
+            uint64_t id = row_id(a, j, l);
+            if (!id)
+                continue;
+            if (!read_at(s, i, j * H_ROWS + l, &s->next))
+                return 0;
+            unsigned ch = s->next.event.channel, proto = s->next.protocol;
+            if (ch >= 178 || proto >= RF_COUNT)
+                return 0;
+            unsigned candidate = 0;
+            if (!bytes) {
+                uint8_t *entry = prev + 2 * (ch * RF_COUNT + proto);
+                unsigned slot = h_get(entry, 2);
+                h_put(entry, 1 + j * H_ROWS + l, 2);
+                if (!slot)
+                    continue;
+                slot--;
+                if (!read_at(s, i, slot, &s->work))
+                    return 0;
+                candidate = share(a, slot / H_ROWS, slot % H_ROWS);
+                s->work.value = s->work.event.meta.id;
+            } else {
+                if (ch != r->event.channel || proto != r->protocol)
+                    continue;
+                s->work = *r;
+            }
+            if (!h_merge(&s->work, &s->next) ||
+                (uint64_t)s->work.event.meta.timestamp_us -
+                        (uint64_t)s->work.event.channel_stats.from_us >
+                    s->config.rollup_s * 1000000ULL) {
+                if (bytes)
+                    return bytes;
+                continue;
+            }
+            *r = s->work;
+            r->end = id;
+            bytes += candidate + share(a, j, l);
+        }
+    }
+    return bytes;
+}
+
 static bool rollup(h_store_t *s, unsigned i)
 {
     h_page_t *a = s->pages + i;
     history_record_t *r = &s->aggregate;
-    if (!read_at(s, i, 0, r))
-        return false;
-    for (unsigned j = 1; j < a->count; j++) {
-        if (!read_at(s, i, j, &s->next) || !h_merge(r, &s->next))
+    bool channels = a->hr4 && a->type == OBS_CHANNEL;
+    unsigned replaced = a->live;
+    if (channels) {
+        replaced = channel_run(s, i, r);
+        if (!replaced)
             return false;
+    } else {
+        if (!read_at(s, i, 0, r))
+            return false;
+        for (unsigned j = 0; j < a->count; j++)
+            for (unsigned l = !j; l < a->unit[j].rows; l++)
+                if (!read_at(s, i, j * H_ROWS + l, &s->next) || !h_merge(r, &s->next))
+                    return false;
+        int64_t start =
+            a->type == OBS_STATS ? r->event.stats.from_us : r->event.channel_stats.from_us;
+        if ((uint64_t)r->event.meta.timestamp_us - (uint64_t)start >
+            1000000ULL * s->config.rollup_s)
+            return false;
+        r->value = base_id(a, 0);
+        r->end = base_id(a, a->count - 1) + (a->unit[a->count - 1].rows - 1u);
     }
-    int64_t start = a->type == OBS_STATS ? r->event.stats.from_us : r->event.channel_stats.from_us;
-    if (r->event.meta.timestamp_us - start > 1000000LL * s->config.rollup_s)
-        return false;
     r->rolled = true;
-    r->value = a->ids[0];
-    r->end = a->ids[a->count - 1];
     r->subject = i;
     r->reason = 4;
     unsigned n = prepare(s, r);
-    if (!n || span(n) >= a->live || !writable(s))
+    if (!n || span(n) >= replaced || !writable(s))
         return false;
-    unsigned k = destination(s, r, span(n), i);
+    unsigned k = destination(s, r, span(n), i, false, r->event.meta.timestamp_us);
+    if (k && replaced < a->live && !s->pages[k].count && s->free_pages <= 1)
+        return false;
     if (!k) {
         STATUS.error = ESP_ERR_NOT_FINISHED;
         return false;
@@ -875,20 +1210,187 @@ static bool rollup(h_store_t *s, unsigned i)
     STATUS.rollups++;
     // A verified replacement is the commit point. Mount completes a pending
     // retirement.
-    if (!release(s, i, 4))
+    if (!(channels ? finish_channel(s, i, r) : release(s, i, 4)))
         return fault(s, H_IO);
     return true;
 }
-static bool reclaim(h_store_t *s, unsigned t, bool same, const char *order)
+// Evacuate sparse protected survivors. The first durable intent designates the
+// spare as disposable. Only a second, newer intent can switch ownership to it.
+// Encode sparse IDs as singleton units so gaps cannot be resurrected.
+typedef struct {
+    const history_record_t *record;
+    unsigned need, destination, reserve, program;
+    bool hr4, migrated;
+    int64_t last_us;
+} append_plan_t;
+
+static bool evacuate(h_store_t *s, unsigned src, unsigned reason, const append_plan_t *plan,
+                     history_victim_t *preview)
 {
-    if (!s->maintenance || !writable(s))
+    h_page_t *a = &s->pages[src];
+    history_range_t victims = {0};
+    unsigned dst = 0, kept = 0, bytes = 0, removed = 0;
+    for (unsigned k = 1; k <= PAGES - CONTROL; k++) {
+        unsigned i = CONTROL + (src - CONTROL + k) % (PAGES - CONTROL);
+        if (!s->allocated[i]) {
+            dst = i;
+            break;
+        }
+    }
+    if (!dst || !a->hr4 || s->legacy_only || s->under_pressure)
         return false;
-    s->maintenance--;
+    int ov = h_comp_type_override(s->config.comp_types, a->type);
+    unsigned mode = ov >= 0 ? (unsigned)ov : s->config.compression;
+    bool compact = s->config.block_bytes && mode >= HCOMP_FAST;
+    // Swapping sectors cannot increase the free count. If the existing tail
+    // disappears, the replacement itself must accommodate the pending write.
+    bool require_tail = plan && s->free_pages <= 1 &&
+                        (!plan->destination || plan->destination == src ||
+                         !s->pages[plan->destination].count);
+    if (require_tail && (compact != plan->hr4 || a->type != plan->record->event.meta.type ||
+                         a->boot != plan->record->event.meta.boot_id))
+        return false;
+    h_page_t projected = {.hr4 = compact, .type = a->type};
+    uint8_t *image = s->block.migration;
+    memset(image, 255, PAGE);
+    for (unsigned j = 0; j < a->count; j++) {
+        for (unsigned l = 0; l < a->unit[j].rows; l++) {
+            uint64_t id = row_id(a, j, l);
+            if (!id)
+                continue;
+            if (reason && !locked(s, id) && (reason != 2 || archived(s, id))) {
+                if (!removed)
+                    victims.first = id;
+                victims.last = id;
+                removed++;
+                continue;
+            }
+            if (++kept > SLOTS || !read_at(s, src, j * H_ROWS + l, &s->work))
+                return false;
+            if (require_tail) {
+                const monitor_event_t *e = &s->work.event;
+                if (kept == 1) {
+                    projected.first = id;
+                    projected.boot = e->meta.boot_id;
+                    projected.channel = e->channel;
+                    projected.protocol = s->work.protocol;
+                    projected.first_us = a->type == OBS_STATS ? e->stats.from_us
+                                                             : e->channel_stats.from_us;
+                    projected.last_us = e->meta.timestamp_us;
+                }
+                if (e->meta.timestamp_us > projected.last_us)
+                    projected.last_us = e->meta.timestamp_us;
+            }
+            unsigned n, unit;
+            const uint8_t *wire;
+            if (compact) {
+                history_record_t *row = &s->work;
+                if (!h_pack(s, &row, 1, mode, H_INPUT, id))
+                    return false;
+                n = s->block.length;
+                unit = h_block_span(n);
+                wire = s->block.wire;
+                if (!h_unpack(s, s->block.wire, n, 0))
+                    return fault(s, H_CORRUPT);
+            } else {
+                n = h_encode(&s->codec, &s->work, mode != HCOMP_OFF);
+                unit = span(n);
+                wire = s->codec.wire;
+            }
+            if (!n || bytes + unit > PAGE / 2)
+                return false;
+            memcpy(image + bytes, wire, n);
+            bytes += unit;
+            h_put(image + bytes - 8, COMMIT, 4);
+        }
+    }
+    if (require_tail) {
+        projected.used = bytes;
+        projected.count = kept;
+        if (!fits(s, &projected, plan->record, plan->need, plan->hr4, plan->last_us))
+            return false;
+    }
+    // A background sweep must free at least half a page of occupied space.
+    // Foreground eviction must reduce live charges and remove a real victim.
+    if (!kept || (reason ? (!removed || bytes >= a->live) : bytes + PAGE / 2 > a->used))
+        return false;
+    unsigned t = a->type, after = STATUS.bytes[t] - a->live + bytes;
+    unsigned reserve = s->config.free_kib * 1024u;
+    for (unsigned k = 0; k < STORAGE_TYPES; k++)
+        if (k != t && s->rules[k].min * 1024u > STATUS.bytes[k])
+            reserve += s->rules[k].min * 1024u - STATUS.bytes[k];
+    if (after < s->rules[t].min * 1024u ||
+        (bytes > a->live && (STATUS.live - a->live + bytes + reserve > STATUS.quota ||
+                             (s->rules[t].quota && !(s->config.soft_mask & (1u << t)) &&
+                              after > s->rules[t].quota * 1024u))) ||
+        (plan && STATUS.live - a->live + bytes + plan->need + plan->reserve > STATUS.quota))
+        return false;
+    // Every survivor type stays above its minimum, so the append reserve is unchanged.
+    if (plan && t == plan->record->event.meta.type && s->rules[t].quota &&
+        !(s->config.soft_mask & (1u << t)) && after + plan->need > s->rules[t].quota * 1024u)
+        return false;
+    unsigned cost = bytes + 2 * CONTROL_COST + 4 + (plan ? plan->program : 0);
+    if (preview) {
+        if (s->config.limit_kib && STATUS.written + cost > s->config.limit_kib * 1024ULL)
+            return false;
+        *preview = (history_victim_t){victims, t, reason, a->live - bytes};
+        return true;
+    }
+    if (!budget(s, cost))
+        return false;
+    s->retire = dst;
+    if (!checkpoint(s)) {
+        s->retire = 0;
+        return false;
+    }
+    if (!program(s, dst * PAGE, image, bytes) || !fetch(s, dst * PAGE, s->buf, PAGE))
+        return false;
+    STATUS.migration_program += bytes;
+    if (memcmp(image, s->buf, PAGE))
+        return fault(s, H_IO);
+    if (!release(s, src, reason))
+        return fault(s, H_IO);
+    STATUS.evicted[reason] -= kept;
+    s->free_pages--;
+    return scan(s, dst) && writable(s);
+}
+
+static bool reclaim(h_store_t *s, unsigned t, bool same, const char *order,
+                    append_plan_t *plan, history_victim_t *preview)
+{
+    if ((!preview && !s->maintenance) || !writable(s))
+        return false;
+    if (!preview)
+        s->maintenance--;
     history_victim_t v;
     while (*order) {
-        unsigned i = find_victim(s, t, same, order, &v);
-        if (!i)
-            return false;
+        // Exhaust this policy before considering a less restrictive one.
+        char policy[] = {*order, 0};
+        unsigned i = find_victim(s, t, same, policy, &v);
+        if (!i) {
+            unsigned reason = *order++ - '0';
+            if ((!plan && !preview) || (reason != 5 && reason != 2))
+                continue;
+            for (unsigned u = 0; u < s->used_pages; u++) {
+                unsigned src = s->occupied[u];
+                h_page_t *a = s->pages + src;
+                if (!a->hr4 || !a->live || (same && a->type != t) ||
+                    (reason == 2 && !archived(s, a->first)))
+                    continue;
+                if (evacuate(s, src, reason, plan, preview)) {
+                    if (plan)
+                        plan->migrated = true;
+                    return true;
+                }
+                if (!writable(s) || STATUS.write_limited)
+                    return false;
+            }
+            continue;
+        }
+        if (preview) {
+            *preview = v;
+            return true;
+        }
         if (v.reason != 4)
             return release(s, i, v.reason);
         if (rollup(s, i))
@@ -904,6 +1406,23 @@ static bool reclaim(h_store_t *s, unsigned t, bool same, const char *order)
     }
     return false;
 }
+bool h_victim(h_store_t *s, unsigned t, history_victim_t *out)
+{
+    if (t >= STORAGE_TYPES || !writable(s) || STATUS.write_limited)
+        return false;
+    unsigned max = s->rules[t].quota * 1024u;
+    bool same = max && !(s->config.soft_mask & (1u << t)) && STATUS.bytes[t] >= max;
+    if (!same && s->free_pages <= 1) {
+        for (unsigned u = 0; u < s->used_pages; u++) {
+            h_page_t *a = s->pages + s->occupied[u];
+            if (!a->live) {
+                *out = (history_victim_t){{0, 0}, a->type, 0, PAGE};
+                return true;
+            }
+        }
+    }
+    return !s->config.overflow && reclaim(s, t, same, s->config.order, NULL, out);
+}
 bool h_maintain(h_store_t *s)
 {
     if (STATUS.write_limited || s->config.mode == 1 || !s->config.cleanup || !s->config.enabled ||
@@ -918,9 +1437,17 @@ bool h_maintain(h_store_t *s)
         }
     }
     STATUS.error = ESP_OK;
-    return reclaim(s, 0, false, s->config.age_s ? "14" : "1");
+    if (s->used_pages && !s->under_pressure && !s->legacy_only) {
+        unsigned i = s->occupied[s->sweep++ % s->used_pages];
+        h_page_t *a = &s->pages[i];
+        if (a->hr4 && a->used >= 3 * PAGE / 4 && a->live < PAGE / 4) {
+            s->maintenance--;
+            return evacuate(s, i, 0, NULL, NULL);
+        }
+    }
+    return reclaim(s, 0, false, s->config.age_s ? "14" : "1", NULL, NULL);
 }
-bool h_append(h_store_t *s, history_record_t *r)
+static unsigned append(h_store_t *s, history_record_t *r, history_record_t **rows, unsigned count)
 {
     unsigned t = r->event.meta.type;
     if (t >= STORAGE_TYPES)
@@ -936,10 +1463,44 @@ bool h_append(h_store_t *s, history_record_t *r)
     if (STATUS.state == H_READY)
         STATUS.error = ESP_OK;
     while (writable(s)) {
-        unsigned n = prepare(s, r);
+        unsigned take = 0, n = 0;
+        if (count > 1 && !s->legacy_only && !s->under_pressure && s->config.block_bytes &&
+            s->config.block_bytes <= H_INPUT && STATUS.high_id != UINT64_MAX) {
+            int ov = h_comp_type_override(s->config.comp_types, t);
+            unsigned mode = ov >= 0 ? (unsigned)ov : s->config.compression;
+            if (mode >= HCOMP_FAST) {
+                unsigned target = s->config.block_bytes;
+                while (count > 1) {
+                    take = h_pack(s, rows, count, mode, target, STATUS.high_id + 1);
+                    if (take > 1) {
+                        n = s->block.length;
+                        break;
+                    }
+                    take = 0;
+                    count /= 2;
+                }
+            }
+        }
+        if (!take)
+            n = prepare(s, r);
+        if (take && s->config.limit_kib && STATUS.written + n + 4 > s->config.limit_kib * 1024ULL) {
+            count = take / 2;
+            continue;
+        }
         if (!n || !budget(s, n + 4))
             return false;
-        unsigned need = span(n), k = destination(s, r, need, 0);
+        unsigned need = take ? h_block_span(n) : span(n);
+        int64_t last_us =
+            take ? rows[take - 1]->event.meta.timestamp_us : r->event.meta.timestamp_us;
+        unsigned k = destination(s, r, need, 0, take != 0, last_us);
+        // Try a smaller prefix only when it could use an existing page tail.
+        if (take >= 4 && (!k || !s->pages[k].count) && need >= 512) {
+            unsigned tail = destination(s, r, need * 2 / 3, 0, true, last_us);
+            if (tail && s->pages[tail].count) {
+                count = take * 2 / 3;
+                continue;
+            }
+        }
         unsigned reserve = s->config.free_kib * 1024u;
         for (unsigned i = 0; i < STORAGE_TYPES; i++)
             if (i != t && s->rules[i].min * 1024u > STATUS.bytes[i])
@@ -947,11 +1508,19 @@ bool h_append(h_store_t *s, history_record_t *r)
         unsigned max = s->rules[t].quota * 1024u;
         bool soft = (s->config.soft_mask & (1u << t)) != 0;
         bool same = !soft && max && STATUS.bytes[t] + need > max;
-        if ((!soft && max && need > max) || need + reserve > STATUS.quota)
-            break;
+        if ((!soft && max && need > max) || need + reserve > STATUS.quota) {
+            if (!take)
+                break;
+            count = take / 2;
+            continue;
+        }
         if (!same && STATUS.live + need + reserve <= STATUS.quota && k &&
             (s->pages[k].count || s->free_pages > 1))
-            return commit(s, r, k, n);
+            return take ? (commit_block(s, k, take) ? take : 0) : commit(s, r, k, n);
+        if (take && s->config.overflow) {
+            count = take / 2;
+            continue;
+        }
         if (!k || (!s->pages[k].count && s->free_pages <= 1)) {
             unsigned garbage = 0;
             for (unsigned u = 0; u < s->used_pages; u++)
@@ -978,10 +1547,27 @@ bool h_append(h_store_t *s, history_record_t *r)
         }
         if (!budget(s, n + 4 + CONTROL_COST + 4))
             return false;
-        if (!reclaim(s, t, same, s->config.order)) {
+        // Migration reuses both codec buffers. Preserve the exact budgeted bytes:
+        // retrying compression under a time limit may select a larger encoding.
+        uint8_t *wire = take ? s->block.wire : s->codec.wire;
+        memcpy(s->block.pending_wire, wire, n);
+        append_plan_t plan = {r, need, k, reserve, n + 4, take != 0, false, last_us};
+        if (!reclaim(s, t, same, s->config.order, &plan, NULL)) {
             if (STATUS.error || STATUS.write_limited)
                 return false;
+            if (take) {
+                count = take / 2;
+                continue;
+            }
             break;
+        }
+        if (plan.migrated) {
+            memcpy(wire, s->block.pending_wire, n);
+            s->block.length = n;
+            k = destination(s, r, need, 0, take != 0, last_us);
+            if (!k || (!s->pages[k].count && s->free_pages <= 1))
+                return fault(s, H_CORRUPT);
+            return take ? (commit_block(s, k, take) ? take : 0) : commit(s, r, k, n);
         }
     }
     STATUS.full = STATUS.state == H_READY && !STATUS.write_limited;
@@ -989,6 +1575,19 @@ bool h_append(h_store_t *s, history_record_t *r)
         STATUS.stopped = true;
     return false;
 }
+bool h_append(h_store_t *s, history_record_t *r)
+{
+    return append(s, r, NULL, 1) != 0;
+}
+
+unsigned h_append_batch(h_store_t *s, history_record_t **rows, unsigned count)
+{
+    if (!count || count > H_ROWS)
+        return 0;
+    s->single = *rows[0];
+    return append(s, &s->single, rows, count);
+}
+
 bool h_cursor(const history_filter_t *f, history_cursor_t *c)
 {
     // Explicit field order avoids hashing ABI padding.
@@ -1017,7 +1616,7 @@ bool h_cursor(const history_filter_t *f, history_cursor_t *c)
     return true;
 }
 static history_result_t next_indexed(h_store_t *s, const history_filter_t *f, history_cursor_t *c,
-                        history_record_t *r, history_range_t *gap)
+                                     history_record_t *r, history_range_t *gap)
 {
 
     if (c->epoch || !h_cursor(f, c) ||
@@ -1045,8 +1644,11 @@ static history_result_t next_indexed(h_store_t *s, const history_filter_t *f, hi
             return H_END;
         }
         uint64_t target = f->reverse ? c->after : c->after + 1, best = 0;
-        unsigned hint = s->recent[target % RECENT], page = hint / SLOTS, slot = hint % SLOTS;
-        if (hint && s->pages[page].ids[slot] == target && target <= c->limit && target >= f->from)
+        unsigned hint = s->recent[target % RECENT];
+        unsigned page = hint / (H_BLOCKS * H_ROWS), slot = hint % (H_BLOCKS * H_ROWS);
+        if (hint && page < PAGES &&
+            row_id(&s->pages[page], slot / H_ROWS, slot % H_ROWS) == target && target <= c->limit &&
+            target >= f->from)
             best = target;
         else
             for (unsigned u = 0; u < s->used_pages; u++) {
@@ -1054,20 +1656,27 @@ static history_result_t next_indexed(h_store_t *s, const history_filter_t *f, hi
                 h_page_t *a = s->pages + i;
                 if (!a->live)
                     continue;
-                if (!f->reverse && a->ids[a->count - 1] && a->ids[a->count - 1] < target)
-                    continue;
-                if (f->reverse && a->ids[0] > target)
+                unsigned last = a->count - 1;
+                if ((!f->reverse && base_id(a, last) + (a->unit[last].rows - 1u) < target) ||
+                    (f->reverse && base_id(a, 0) > target))
                     continue;
                 for (unsigned j = 0; j < a->count; j++) {
-                    uint64_t id = a->ids[j];
-                    if (!id || id > c->limit || id < f->from)
+                    uint64_t base = base_id(a, j);
+                    if ((!f->reverse &&
+                         (base + (a->unit[j].rows - 1u) < target || (best && base >= best))) ||
+                        (f->reverse && (base > target || base + (a->unit[j].rows - 1u) <= best)))
                         continue;
-                    if (f->reverse ? (id > target || id <= best)
-                                   : (id < target || (best && id >= best)))
-                        continue;
-                    best = id;
-                    page = i;
-                    slot = j;
+                    for (unsigned l = 0; l < a->unit[j].rows; l++) {
+                        uint64_t id = row_id(a, j, l);
+                        if (!id || id > c->limit || id < f->from)
+                            continue;
+                        if (f->reverse ? (id > target || id <= best)
+                                       : (id < target || (best && id >= best)))
+                            continue;
+                        best = id;
+                        page = i;
+                        slot = j * H_ROWS + l;
+                    }
                 }
                 if (best == target)
                     break;
@@ -1087,6 +1696,13 @@ static history_result_t next_indexed(h_store_t *s, const history_filter_t *f, hi
         if (f->types && !(f->types & (1u << s->pages[page].type))) {
             c->after = f->reverse ? best - 1 : best;
             continue;
+        }
+        // Warm the next in-block location even for IDs older than the hint window.
+        unsigned j = slot / H_ROWS, l = slot % H_ROWS;
+        if (f->reverse ? l > 0 : l + 1 < s->pages[page].unit[j].rows) {
+            uint64_t adjacent = f->reverse ? best - 1 : best + 1;
+            s->recent[adjacent % RECENT] =
+                page * H_BLOCKS * H_ROWS + (f->reverse ? slot - 1 : slot + 1);
         }
         if (!read_at(s, page, slot, r))
             return H_ERROR;

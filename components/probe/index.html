@@ -1205,9 +1205,10 @@
       rf_gate: "RF Gate · 每次启动需确认",
       country: "设备监管区域",
       compression: "历史压缩模式",
+      block_bytes: "历史块目标 (B) · 0 兼容 HR3，512–16384 启用 HR4，建议均衡 4096 / 高容量 8192",
       comp_level: "压缩等级 (1-9)",
       comp_algo: "压缩算法策略",
-      comp_budget_us: "单条压缩预算 (us · 0 不限)",
+      comp_budget_us: "单条或整块压缩预算 (us · 0 不限)",
       comp_types: "按类型覆盖模式 (type:mode)",
     };
     function field(f) {
@@ -1606,6 +1607,23 @@
         (s.compPressureFallbacks || 0) +
         "（含预算 " + (s.compBudgetFallbacks || 0) + " · 工作区不足 " + (s.compMemoryFallbacks || 0) + "）" +
         "</p>";
+      if (s.blockTarget !== undefined) {
+        const sectors = +s.dataSectors || 0;
+        const used = sectors ? (100 * s.used / (4096 * sectors)).toFixed(1) + "%" : "—";
+        const avg = +s.blocks ? (s.blockRows / s.blocks).toFixed(1) : "—";
+        cLine += "<p>写入策略 " +
+          (+s.blockTarget ? "HR4 目标 " + (+s.blockTarget) + " B（FAST 及以上，同类批次）" : "HR3") +
+          " · 当前 HR4 " + (+s.blocks) + " 块 / " + kib(+s.blockSpan) +
+          " · 平均 " + avg + " 条/块（含逻辑删除）</p>" +
+          "<p>数据扇区 " + sectors + " 个 · 利用率 " + used +
+          " · 索引 " + kib(+s.indexBytes) + " · 块缓存及工作区 " + kib(+s.blockCache) +
+          " · 缓存命中 " + (+s.blockHits) + "</p>" +
+          "<p>本次挂载以来，数据区 / 控制区编程 " + kib(+s.dataProgram) + " / " +
+          kib(+s.controlProgram) + " · 擦除 " + (+s.dataErases) + " / " + (+s.controlErases) +
+          " 次 · 其中迁移 " + kib(+s.migrationProgram) + " · 删除 " + kib(+s.deleteProgram) +
+          " · 编码 / 解码 " + Math.round(+s.compEncodeUs / 1000) + " / " +
+          Math.round(+s.compDecodeUs / 1000) + " ms</p>";
+      }
       if (Array.isArray(s.compTypes)) {
         const labels = ["Wi-Fi", "AP", "CSI", "BLE", "802.15.4", "ED", "统计", "状态", "信道", "丢失", "归档", "诊断"];
         cLine += "<details><summary>各类记录占用（原始 / 编码 / 含帧）</summary>" +
