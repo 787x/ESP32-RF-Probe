@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "history.c" "history_cache.c" "history_policy.c" "history_store.c"
+    SRCS "history.c" "history_cache.c" "history_policy.c" "history_store.c" "history_block.c"
          "history_codec.c" "history_compress.c" "history_merge.c" "history_export.c"
          "config.c" "posix_tz.c" "platform.c" "manager.c"
          "filters.c" "parse.c" "pipeline.c" "readers.c" "survey.c" "radio.c" "scheduler.c" "drivers.c" "ble.c"

@@ -82,6 +82,9 @@ typedef struct {
         flushed, last_eviction, last_evicted_type, write_errors, rollups, evicted[6], io_errors,
         erase_errors, recovery_errors, reads, exports, rate, peak_rate;
     uint64_t saved_bytes, comp_raw_bytes, comp_enc_bytes, comp_span_bytes, comp_encode_us, comp_decode_us;
+    uint32_t block_target, data_sectors;
+    uint32_t block_count, block_rows, block_span, block_cache_hits, index_bytes, block_cache_bytes;
+    uint64_t migration_program, delete_program;
     uint32_t comp_budget_fallbacks, comp_memory_fallbacks;
     uint32_t comp_codec_count[6], comp_fallbacks, comp_pressure_fallbacks, comp_errors;
     uint64_t comp_type_raw[STORAGE_TYPES], comp_type_enc[STORAGE_TYPES],

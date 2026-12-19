@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory() as folder:
                  "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-o", exe]
     includes = [root / "tests/host", probe, probe / "include"]
     sources = ["config", "filters", "posix_tz", "history_cache", "history_codec",
-               "history_compress", "history_merge", "history_policy", "history_store"]
+               "history_compress", "history_merge", "history_policy", "history_block", "history_store"]
     cmd = [cc, *flags, "-DCONFIG_ESP_WIFI_CSI_ENABLED", "-DCONFIG_BT_NIMBLE_EXT_SCAN",
            *(f"-I{x}" for x in includes), root / "tests/pr9_compression_host.c",
            *(probe / f"{s}.c" for s in sources)]

@@ -3,6 +3,7 @@
 #include "lwip/inet.h"
 #include "management.h"
 #include "soc/soc_caps.h"
+#include "history_store.h"
 #include <sys/time.h>
 
 void live_reset(void);
@@ -196,6 +197,20 @@ static esp_err_t status(cJSON *o) {
             BIG(row, "enc", h->comp_type_enc[j]);
             BIG(row, "span", h->comp_type_span[j]);
         }
+        NUM(o, "blockTarget", h->block_target);
+        NUM(o, "blocks", h->block_count);
+        NUM(o, "blockRows", h->block_rows);
+        NUM(o, "blockSpan", h->block_span);
+        NUM(o, "blockHits", h->block_cache_hits);
+        NUM(o, "dataSectors", h->data_sectors);
+        NUM(o, "indexBytes", h->index_bytes);
+        NUM(o, "blockCache", h->block_cache_bytes);
+        BIG(o, "migrationProgram", h->migration_program);
+        BIG(o, "deleteProgram", h->delete_program);
+        BIG(o, "controlProgram", h->control_program);
+        BIG(o, "dataProgram", h->data_program);
+        NUM(o, "controlErases", h->control_erases);
+        NUM(o, "dataErases", h->data_erases);
         NUM(o, "compMode", h->comp_mode_active);
         NUM(o, "compLegacyLocked", h->comp_legacy_locked);
         BIG(o, "compRaw", h->comp_raw_bytes);
@@ -570,6 +585,9 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
         NUM(o, "beaconAirVerified", 0);
         NUM(o, "beacon24AirVerified", 0);
         NUM(o, "beacon5AirVerified", 0);
+        NUM(o, "historyFormatMax", 4);
+        NUM(o, "historyBlockMax", H_INPUT);
+        NUM(o, "historyBlockRows", H_ROWS);
         NUM(o, "maxTargets", 4);
         NUM(o, "maxJobs", 8);
         probe_cap_t caps[FEATURE_RAW_FRAMES+1];

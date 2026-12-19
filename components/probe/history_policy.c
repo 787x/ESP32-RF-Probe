@@ -66,7 +66,7 @@ bool history_valid(const storage_config_t *s)
     for (const char *p = s->order; *p; p++)
         if (*p < '1' || *p > '5' || strchr(p + 1, *p) || (*p == '4' && !s->age_s))
             return false;
-    if (!comp_overrides_valid(s->comp_types))
+    if ((s->block_bytes && s->block_bytes < 512) || !comp_overrides_valid(s->comp_types))
         return false;
     return true;
 }
@@ -88,6 +88,10 @@ void history_field(probe_field_t *f)
         f->choices = "off|legacy|fast|balanced|max";
         f->apply = "live";
     }
+    if (!strcmp(k, "block_bytes")) {
+        f->apply = "live";
+        f->format = "0 HR3, 512..16384 HR4 compact bytes";
+    }
     if (!strcmp(k, "comp_algo")) {
         f->choices = "auto|cfe|lz4|deflate";
         f->apply = "live";
@@ -95,7 +99,7 @@ void history_field(probe_field_t *f)
     if (!strcmp(k, "comp_level") || !strcmp(k, "comp_budget_us") || !strcmp(k, "comp_types"))
         f->apply = "live";
     if (!strcmp(k, "comp_budget_us"))
-        f->format = "0 unbounded, else soft per-record DEFLATE budget";
+        f->format = "0 unbounded, else soft per-record or per-block DEFLATE budget";
     if (!strcmp(k, "comp_types"))
         f->format = "type:mode-csv (type 0..11, mode 0..4)";
     if (!strcmp(k, "overflow"))

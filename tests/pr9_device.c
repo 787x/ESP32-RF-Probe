@@ -350,6 +350,9 @@ static void run_soak_30m(probe_config_t *c, history_record_t *r, const char *lab
     history_status_t h;
     CHECK(!probe_preset(STORAGE_BALANCED, c));
     c->storage.compression = (uint8_t)mode;
+#ifdef PROBE_PR10_TEST
+    c->storage.block_bytes = label[2] == '4' ? (mode == HCOMP_MAX ? 8192 : 4096) : 0;
+#endif
     c->storage.quota_bytes = 256 * 1024;
     c->scheduler.stats_s = 2;
     c->storage.batch_s = 1;
@@ -406,6 +409,15 @@ static void run_soak_30m(probe_config_t *c, history_record_t *r, const char *lab
            (unsigned long)h.internal_min, (unsigned long)h.external_min, (unsigned long)h.stack,
            exported_bytes);
 
+#ifdef PROBE_PR10_TEST
+    printf("HR4 metrics blocks=%lu rows=%lu bytes=%lu index=%lu cache=%lu hits=%lu "
+           "data=%llu ctrl=%llu data_erases=%lu ctrl_erases=%lu test_stack=%lu\n",
+           (unsigned long)h.block_count, (unsigned long)h.block_rows, (unsigned long)h.block_span,
+           (unsigned long)h.index_bytes, (unsigned long)h.block_cache_bytes,
+           (unsigned long)h.block_cache_hits, h.data_program, h.control_program,
+           (unsigned long)h.data_erases, (unsigned long)h.control_erases,
+           (unsigned long)uxTaskGetStackHighWaterMark(NULL));
+#endif
     strcpy(c->system.name, next_name);
     c->storage.enabled = 0;
     CHECK(!probe_save(c));
@@ -443,6 +455,37 @@ static void pr9_worker_task(void *arg)
            (unsigned long)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
            (unsigned)h_comp_ctx_bytes());
 
+#ifdef PROBE_PR10_TEST
+    const char *labels[] = {"HR3_MAX", "HR3_BAL", "HR4_MAX", "HR4_BAL"};
+    const char *steps[] = {"PR10-A", "PR10-B", "PR10-C", "PR10-D"};
+    for (unsigned i = 0; i < 4; i++) {
+        if (strcmp(c->system.name, steps[i]))
+            continue;
+        CHECK(h.state == H_READY && h.index_state == H_INDEX_COMPLETE && h.high_id &&
+              !h.recovery_errors);
+        history_filter_t query = {.reverse = true};
+        history_cursor_t cur = {0};
+        history_range_t gap;
+        unsigned read = 0;
+        for (unsigned j = 0; j < 200; j++) {
+            history_result_t rc = history_next(&query, &cur, r, &gap);
+            CHECK(rc == H_RECORD || rc == H_END || rc == H_GAP || rc == H_MORE);
+            read += rc == H_RECORD;
+        }
+        CHECK(read);
+        printf("PR10 REBOOT %s PASS read=%u high=%llu\n", labels[i], read, h.high_id);
+        CHECK(!probe_restore());
+        if (i == 3) {
+            printf("PR10 ALL PASS\n");
+            vTaskDelete(NULL);
+            return;
+        }
+        CHECK(!history_format());
+        run_soak_30m(c, r, labels[i+1], i % 2 ? HCOMP_MAX : HCOMP_BALANCED, steps[i+1]);
+        vTaskDelete(NULL);
+        return;
+    }
+#endif
     if (!strcmp(c->system.name, "PR9-reboot-legacy") ||
         !strcmp(c->system.name, "PR9-reboot-max")) {
         bool is_legacy = !strcmp(c->system.name, "PR9-reboot-legacy");
@@ -544,6 +587,9 @@ static void pr9_worker_task(void *arg)
     uint64_t ep0 = ram.epoch;
     for (unsigned m = 1; m <= 4; m++) {
         c->storage.compression = m;
+#ifdef PROBE_PR10_TEST
+        c->storage.block_bytes = m * 1024;
+#endif
         if (probe_save(c)) {
             printf("PR9 FAIL line %d\n", __LINE__);
             vTaskDelete(NULL);
@@ -559,7 +605,11 @@ static void pr9_worker_task(void *arg)
     printf("PR9 LIVE_SWITCH PASS epoch=%llu preserved across modes 0..4\n", ep0);
 
     // Phase C1: 30-Minute LEGACY Soak under 256 KiB small quota (followed by reboot -> MAX soak)
+#ifdef PROBE_PR10_TEST
+    run_soak_30m(c, r, labels[0], HCOMP_MAX, steps[0]);
+#else
     run_soak_30m(c, r, "LEGACY", HCOMP_LEGACY, "PR9-reboot-legacy");
+#endif
     vTaskDelete(NULL);
 }
 
