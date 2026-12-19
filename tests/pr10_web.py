@@ -22,6 +22,7 @@ with port, create(0, port) as server, sync_playwright() as pw:
     page.click("#connect")
     page.select_option("#method", "bridge")
     page.fill("#key", server.key)
+    port.reset_input_buffer()
     page.click("#open")
     page.wait_for_selector("#dialog", state="hidden", timeout=60000)
     assert page.evaluate("caps.historyFormatMax===4 && caps.historyBlockMax===16384")
@@ -41,8 +42,8 @@ with port, create(0, port) as server, sync_playwright() as pw:
         page.wait_for_function("v=>base['storage.block_bytes']===v && !busy", arg=value)
         assert page.evaluate("state.generation") == generation
     print("PASS PR10 target live switch, generation and restore", flush=True)
-    page.set_viewport_size({"width": 390, "height": 844})
     page.click('[data-act="go:0"]')
+    page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
     print("PASS PR10 mobile width and page exceptions", flush=True)

@@ -1,0 +1,44 @@
+gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+PASS HR4 canonical cross-check, 12 types x 3 backends
+PASS HR4 5000 fuzz mutations and read-only middle block salvage
+PASS mixed Channel rollup redo byte cuts
+PASS NOR phase 0 span=140
+PASS NOR phase 1 span=4
+PASS NOR phase 2 span=8928
+PASS Python recovered 282 HR4 rows
+PASS Python partition tombstone, protection and ACK
+schema maximum 8098 bytes cfg=4088
+configuration PASS
+host index+scratch=1787008 record=1656
+PASS HR4 cache flush fence, deadline, HR3 tail and remount
+PASS damaged first/middle/latest HM3, interrupted index, exact salvage, sync barrier
+PASS Flash STOP, busy, timeout, cancellation, async success/failure, expiry and cap
+PASS codecs 12 types compressed/raw, bounds, CRC, version, IQ and NaN
+PASS blank, unknown, IO, torn record, CRC quarantine, rollover, committed before index
+PASS multi-reader snapshot, gap vs filters, latest ID tombstone, protection, ACK and journal wrap
+PASS ordered/drop/stop, priorities, ACK masks, minima, hard cap, expiry and UTC rollback
+PASS rollup weighted stats, replacement cutpoints, uncertain time and session boundaries
+PASS partial, middle and tail loss, purge, new reader, cache overflow and flush failure
+PASS torn metadata, middle corruption, write limit, soft borrowing and cursor binding
+PASS reference ledger over 10020 appends and 15 remounts
+PASS same-page reuse, stale intent rejection, write allowance retry, rollup loss snapshots
+PASS first-record byte cuts, control witnesses, repeated interruption, unapproved damage
+PASS actual AP/BLE walks, independent Hz, overrun, retry TTL, collisions, metadata loss and deletion
+PASS accepted AP/BLE changes, RAM stop and drain, loss snapshots and batch deltas
+PASS provisional tokens, reverse bounds, stale filter, end, gap after persistence
+PASS full physical directory, cleanup off, sealed protection, ordered rollup across budgets
+PASS ordinary and rollup retirement: torn intent, 0/25/50/75/100% erase, replay cuts, reuse
+PASS HM3 v1 import, rotation cuts, partial deletion and interrupted bootstrap
+PASS streaming exports, cancellation and retry
+history PASS
+PASS independent HR3 v1 / CBOR / JSONL / CSV cross-check
+PASS SQLite rollback, uint64, idempotency, conflicts, gap and client isolation
+PASS HTTP socket, MQTT envelope, verify-prefix migration and four C export formats
+PASS nine negative closeout cases
+PASS 12 types x 3 variants x 5 modes x 4 algos exact lossless round-trip (codecs: raw=144 rle=144 cfe=369 lz4=35 cfe_def=28 raw_def=0)
+PASS IEEE-754 -0.0f / +0.0f / 1.0f / NaN bit-exactness
+PASS corruption, unknown codecs, truncation, and 5000 CRC-valid fuzz inputs
+PASS mixed-mode mount, OTA legacy lock, pressure fallback, per-type override, and SLOTS=32 check (ED span=72 B, 32*span=2304 B / 4096 B)
+PASS schema v9 migration preserves legacy compression=1
+PASS RAW_DEFLATE independent round-trip
+PASS Python independent cross-check of 180 C-encoded records (codecs seen: [1, 2, 3, 4])

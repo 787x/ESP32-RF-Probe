@@ -1,0 +1,30 @@
+{
+  "model_only": true,
+  "zlib": "1.3.1.zlib-ng",
+  "groups": 35,
+  "records": 654,
+  "single32": {
+    "span": 96488,
+    "sectors": 37
+  },
+  "single": {
+    "span": 96488,
+    "sectors": 36
+  },
+  "shared": {
+    "span": 72048,
+    "sectors": 33
+  },
+  "joint": {
+    "span": 46400,
+    "sectors": 28
+  },
+  "delta": {
+    "span": 42012,
+    "sectors": 27
+  },
+  "columns": {
+    "span": 46444,
+    "sectors": 28
+  }
+}
