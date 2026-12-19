@@ -451,10 +451,10 @@ static bool scan(h_store_t *s, unsigned i)
                 (a->count && (a->type != p[24] || h_get(p + 12, 8) - a->first > UINT32_MAX ||
                               base_id(a, a->count - 1) + (a->unit[a->count - 1].rows - 1u) >=
                                   h_get(p + 12, 8)))) {
-                fault(s, H_CORRUPT);
-                a->sealed = true;
-                a->used += bytes;
-                continue;
+                // A damaged length may point at the commit of a later intact block.
+                if (resync_block(s, i))
+                    continue;
+                return false;
             }
             index_unit(s, a, s->block.rows, p[26], bytes, h_get(p + bytes - 4, 4), true);
             if (s->block.rows[p[26] - 1].event.meta.id == STATUS.high_id)
@@ -961,27 +961,35 @@ bool h_victim(h_store_t *s, unsigned t, history_victim_t *out)
     }
     return !s->config.overflow && find_victim(s, t, same, s->config.order, out);
 }
+static bool fits(h_store_t *s, const h_page_t *a, const history_record_t *r, unsigned bytes,
+                 bool hr4, int64_t last_us)
+{
+    unsigned t = r->event.meta.type;
+    if (a->hr4 != hr4 || a->type != t || a->rolled != r->rolled || a->used + bytes > PAGE ||
+        a->count >= (hr4 ? H_BLOCKS : SLOTS) ||
+        (hr4 && STATUS.high_id + 1 - a->first > UINT32_MAX) || a->boot != r->event.meta.boot_id)
+        return false;
+    if (!hr4 && t == OBS_CHANNEL &&
+        (a->channel != r->event.channel || a->protocol != r->protocol))
+        return false;
+    if (!r->rolled && s->config.rollup_s && (t == OBS_STATS || (!hr4 && t == OBS_CHANNEL)) &&
+        ((uint64_t)last_us - (uint64_t)a->first_us > 1000000ULL * s->config.rollup_s ||
+         (t == OBS_STATS ? r->event.stats.from_us : r->event.channel_stats.from_us) !=
+             a->last_us))
+        return false;
+    return true;
+}
 static unsigned destination(h_store_t *s, history_record_t *r, unsigned bytes, unsigned exclude,
                             bool hr4, int64_t last_us)
 {
-    unsigned t = r->event.meta.type, empty = 0, best = 0;
+    unsigned empty = 0, best = 0;
     uint64_t newest = 0;
     for (unsigned u = 0; u < s->used_pages; u++) {
         unsigned i = s->occupied[u];
         h_page_t *a = s->pages + i;
         if (i == exclude || a->sealed || !a->count)
             continue;
-        if (a->hr4 != hr4 || a->type != t || a->rolled != r->rolled || a->used + bytes > PAGE ||
-            a->count >= (hr4 ? H_BLOCKS : SLOTS) ||
-            (hr4 && STATUS.high_id + 1 - a->first > UINT32_MAX) || a->boot != r->event.meta.boot_id)
-            continue;
-        if (!hr4 && t == OBS_CHANNEL &&
-            (a->channel != r->event.channel || a->protocol != r->protocol))
-            continue;
-        if (!r->rolled && s->config.rollup_s && (t == OBS_STATS || (!hr4 && t == OBS_CHANNEL)) &&
-            ((uint64_t)last_us - (uint64_t)a->first_us > 1000000ULL * s->config.rollup_s ||
-             (t == OBS_STATS ? r->event.stats.from_us : r->event.channel_stats.from_us) !=
-                 a->last_us))
+        if (!fits(s, a, r, bytes, hr4, last_us))
             continue;
         if (hr4 ? (!best || a->used > s->pages[best].used) : base_id(a, a->count - 1) > newest) {
             newest = base_id(a, a->count - 1);
@@ -1226,7 +1234,14 @@ static bool rollup(h_store_t *s, unsigned i)
 // Evacuate sparse protected survivors. The first durable intent designates the
 // spare as disposable. Only a second, newer intent can switch ownership to it.
 // Encode sparse IDs as singleton units so gaps cannot be resurrected.
-static bool evacuate(h_store_t *s, unsigned src, unsigned reason)
+typedef struct {
+    const history_record_t *record;
+    unsigned need, destination;
+    bool hr4;
+    int64_t last_us;
+} append_plan_t;
+
+static bool evacuate(h_store_t *s, unsigned src, unsigned reason, const append_plan_t *plan)
 {
     h_page_t *a = &s->pages[src];
     unsigned dst = 0, kept = 0, bytes = 0, removed = 0;
@@ -1242,6 +1257,15 @@ static bool evacuate(h_store_t *s, unsigned src, unsigned reason)
     int ov = h_comp_type_override(s->config.comp_types, a->type);
     unsigned mode = ov >= 0 ? (unsigned)ov : s->config.compression;
     bool compact = s->config.block_bytes && mode >= HCOMP_FAST;
+    // Swapping sectors cannot increase the free count. If the existing tail
+    // disappears, the replacement itself must accommodate the pending write.
+    bool require_tail = plan && s->free_pages <= 1 &&
+                        (!plan->destination || plan->destination == src ||
+                         !s->pages[plan->destination].count);
+    if (require_tail && (compact != plan->hr4 || a->type != plan->record->event.meta.type ||
+                         a->boot != plan->record->event.meta.boot_id))
+        return false;
+    h_page_t projected = {.hr4 = compact, .type = a->type};
     uint8_t *image = s->block.migration;
     memset(image, 255, PAGE);
     for (unsigned j = 0; j < a->count; j++) {
@@ -1255,6 +1279,20 @@ static bool evacuate(h_store_t *s, unsigned src, unsigned reason)
             }
             if (++kept > SLOTS || !read_at(s, src, j * H_ROWS + l, &s->work))
                 return false;
+            if (require_tail) {
+                const monitor_event_t *e = &s->work.event;
+                if (kept == 1) {
+                    projected.first = id;
+                    projected.boot = e->meta.boot_id;
+                    projected.channel = e->channel;
+                    projected.protocol = s->work.protocol;
+                    projected.first_us = a->type == OBS_STATS ? e->stats.from_us
+                                                             : e->channel_stats.from_us;
+                    projected.last_us = e->meta.timestamp_us;
+                }
+                if (e->meta.timestamp_us > projected.last_us)
+                    projected.last_us = e->meta.timestamp_us;
+            }
             unsigned n, unit;
             const uint8_t *wire;
             if (compact) {
@@ -1277,6 +1315,12 @@ static bool evacuate(h_store_t *s, unsigned src, unsigned reason)
             bytes += unit;
             h_put(image + bytes - 8, COMMIT, 4);
         }
+    }
+    if (require_tail) {
+        projected.used = bytes;
+        projected.count = kept;
+        if (!fits(s, &projected, plan->record, plan->need, plan->hr4, plan->last_us))
+            return false;
     }
     // A background sweep must free at least half a page of occupied space.
     // Foreground eviction must reduce live charges and remove a real victim.
@@ -1310,31 +1354,33 @@ static bool evacuate(h_store_t *s, unsigned src, unsigned reason)
     return scan(s, dst) && writable(s);
 }
 
-static bool reclaim(h_store_t *s, unsigned t, bool same, const char *order)
+static bool reclaim(h_store_t *s, unsigned t, bool same, const char *order,
+                    const append_plan_t *plan)
 {
     if (!s->maintenance || !writable(s))
         return false;
     s->maintenance--;
     history_victim_t v;
     while (*order) {
-        unsigned i = find_victim(s, t, same, order, &v);
+        // Exhaust this policy before considering a less restrictive one.
+        char policy[] = {*order, 0};
+        unsigned i = find_victim(s, t, same, policy, &v);
         if (!i) {
-            // Only use reasons authorized by the configured overflow order.
-            for (const char *p = order; *p; p++) {
-                if (*p != '5' && *p != '2')
+            unsigned reason = *order++ - '0';
+            if (!plan || (reason != 5 && reason != 2))
+                continue;
+            for (unsigned u = 0; u < s->used_pages; u++) {
+                unsigned src = s->occupied[u];
+                h_page_t *a = s->pages + src;
+                if (!a->hr4 || !a->live || (same && a->type != t) ||
+                    (reason == 2 && !archived(s, a->first)))
                     continue;
-                for (unsigned u = 0; u < s->used_pages; u++) {
-                    unsigned src = s->occupied[u];
-                    h_page_t *a = s->pages + src;
-                    if (!a->hr4 || !a->live || (same && a->type != t))
-                        continue;
-                    if (evacuate(s, src, *p - '0'))
-                        return true;
-                    if (!writable(s) || STATUS.write_limited)
-                        return false;
-                }
+                if (evacuate(s, src, reason, plan))
+                    return true;
+                if (!writable(s) || STATUS.write_limited)
+                    return false;
             }
-            return false;
+            continue;
         }
         if (v.reason != 4)
             return release(s, i, v.reason);
@@ -1370,10 +1416,10 @@ bool h_maintain(h_store_t *s)
         h_page_t *a = &s->pages[i];
         if (a->hr4 && a->used >= 3 * PAGE / 4 && a->live < PAGE / 4) {
             s->maintenance--;
-            return evacuate(s, i, 0);
+            return evacuate(s, i, 0, NULL);
         }
     }
-    return reclaim(s, 0, false, s->config.age_s ? "14" : "1");
+    return reclaim(s, 0, false, s->config.age_s ? "14" : "1", NULL);
 }
 static unsigned append(h_store_t *s, history_record_t *r, history_record_t **rows, unsigned count)
 {
@@ -1475,7 +1521,8 @@ static unsigned append(h_store_t *s, history_record_t *r, history_record_t **row
         }
         if (!budget(s, n + 4 + CONTROL_COST + 4))
             return false;
-        if (!reclaim(s, t, same, s->config.order)) {
+        append_plan_t plan = {r, need, k, take != 0, last_us};
+        if (!reclaim(s, t, same, s->config.order, &plan)) {
             if (STATUS.error || STATUS.write_limited)
                 return false;
             if (take) {

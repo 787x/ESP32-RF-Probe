@@ -133,7 +133,58 @@ static void malformed(void)
         assert(!h_append(&store, &source[0]));
         flash[start + fields[k]] ^= 128;
     }
+    // A corrupt length can land exactly on the next block's valid commit.
+    h_put(flash + start + 20, store.pages[i].used - (start % PAGE) - H_HEADER - 8, 2);
+    assert(!h_mount(&store, io, 1) && store.status.index_state == H_INDEX_PARTIAL);
+    assert(store.status.count[OBS_ED] == 16);
+    for (unsigned id = 17; id <= 24; id++) {
+        history_record_t r;
+        assert(lookup(id, &r) && r.event.meta.id == id);
+    }
     puts("PASS HR4 5000 fuzz mutations and read-only middle block salvage");
+}
+
+static void reclaim_order(void)
+{
+    reset(4, 4096, 4096);
+    strcpy(store.config.order, "25");
+    fill(OBS_ED, 1);
+    for (unsigned i = 1; i <= 17; i++) {
+        for (unsigned j = 0; j < H_ROWS; j++)
+            source[j].event.meta.boot_id = i;
+        assert(h_append_batch(&store, batch, H_ROWS) == H_ROWS);
+        if (i == 1)
+            assert(h_ack(&store, 0, 31));
+    }
+    source[0].event.meta.boot_id = 18;
+    assert(h_append_batch(&store, batch, 1));
+    assert(store.status.evicted[2] == 31 && !store.status.evicted[5]);
+    assert(h_mount(&store, io, 1));
+    history_record_t r;
+    assert(!lookup(31, &r) && lookup(32, &r) && lookup(545, &r));
+    puts("PASS partial ACK eviction before oldest");
+}
+
+static void full_partition(void)
+{
+    reset(4, 4096, PROBE_HISTORY_BYTES);
+    strcpy(store.config.order, "5");
+    fill(OBS_ED, 1);
+    for (unsigned i = 1; i < PAGES - CONTROL; i++) {
+        for (unsigned j = 0; j < H_ROWS; j++)
+            source[j].event.meta.boot_id = i;
+        assert(h_append_batch(&store, batch, H_ROWS) == H_ROWS);
+    }
+    uint64_t last = store.status.high_id;
+    assert(store.free_pages == 1 && h_protect(&store, (history_range_t){1, last - 31}, true));
+    uint64_t written = store.status.written;
+    source[0].event.meta.boot_id++;
+    assert(!h_append_batch(&store, batch, 1) && store.status.full);
+    assert(store.status.written == written && store.status.count[OBS_ED] == last);
+    assert(h_mount(&store, io, 1));
+    history_record_t r;
+    assert(store.status.count[OBS_ED] == last && lookup(last, &r));
+    puts("PASS full partition preserves survivors on incompatible append");
 }
 
 static void faults(void)
@@ -332,6 +383,8 @@ int main(void)
     h_codec_init(&store.codec, true);
     cross();
     malformed();
+    reclaim_order();
+    full_partition();
     rollup_cuts();
     faults();
     FILE *in = fopen("workload.bin", "rb");
