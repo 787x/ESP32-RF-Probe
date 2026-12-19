@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as folder:
     work = Path(folder)
     run(work, "history_config", ["config", "history_policy", "filters", "posix_tz"])
     run(work, "history_host", ["config", "filters", "posix_tz"] + ["history_" + name for name in
-                               ("cache", "codec", "export", "merge", "policy", "store")])
+                               ("cache", "codec", "compress", "export", "merge", "policy", "store")])
     with (work / "export0").open("rb") as stream:
         reference = list(records(stream))
     require([r["type"] for r in reference] == list(range(12)) + [2, 2, 2, 2, 1], "incorrect type order")

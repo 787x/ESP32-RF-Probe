@@ -1,4 +1,12 @@
-"""Decode a binary HR3 stream, or a PR3 test log with --log. Standard library only.
+"""Decode a binary HR3 stream, or a PR3/PR9 test log with --log. Standard library only.
+
+Supports all HR3 v1 codecs:
+  0: RAW (legacy fixed-width)
+  1: Zero RLE (legacy)
+  2: CFE v2 (Compact Field Encoding)
+  3: CFE v2 + LZ4 block
+  4: CFE v2 + Raw DEFLATE (RFC 1951)
+  5: RAW + Raw DEFLATE (RFC 1951)
 
 rssi is signed dBm for Wi-Fi, AP, CSI, BLE and 802.15.4, or None if invalid.
 Use payload.dbm for ED and the payload distributions for statistics. Legacy
@@ -9,6 +17,69 @@ import math
 import re
 import struct
 import zlib
+
+
+def _lz4_decompress(src: bytes, expected_len: int) -> bytes:
+    out = bytearray()
+    ip = 0
+    n = len(src)
+    while ip < n:
+        tok = src[ip]
+        ip += 1
+        lit = tok >> 4
+        if lit == 15:
+            while True:
+                if ip >= n:
+                    raise ValueError("truncated LZ4 literal len")
+                b = src[ip]
+                ip += 1
+                lit += b
+                if len(out) + lit > expected_len:
+                    raise ValueError("LZ4 literal overflow")
+                if b != 255:
+                    break
+        if ip + lit > n or len(out) + lit > expected_len:
+            raise ValueError("LZ4 literal out of bounds")
+        out.extend(src[ip:ip + lit])
+        ip += lit
+        if ip == n:
+            break
+        if ip + 2 > n:
+            raise ValueError("truncated LZ4 offset")
+        off = src[ip] | (src[ip + 1] << 8)
+        ip += 2
+        if off == 0 or off > len(out):
+            raise ValueError("invalid LZ4 offset")
+        mlen = (tok & 15) + 4
+        if (tok & 15) == 15:
+            while True:
+                if ip >= n:
+                    raise ValueError("truncated LZ4 match len")
+                b = src[ip]
+                ip += 1
+                mlen += b
+                if len(out) + mlen > expected_len:
+                    raise ValueError("LZ4 match overflow")
+                if b != 255:
+                    break
+        if len(out) + mlen > expected_len:
+            raise ValueError("LZ4 match out of bounds")
+        ref = len(out) - off
+        for _ in range(mlen):
+            out.append(out[ref])
+            ref += 1
+    if len(out) != expected_len:
+        raise ValueError("LZ4 length mismatch")
+    return bytes(out)
+
+
+def _raw_inflate(src: bytes, expected_len: int) -> bytes:
+    d = zlib.decompressobj(-15)
+    out = d.decompress(src, expected_len + 1)
+    out += d.flush()
+    if not d.eof or d.unused_data or len(out) != expected_len:
+        raise ValueError("DEFLATE length or framing mismatch")
+    return out
 
 
 class Reader:
@@ -123,27 +194,763 @@ class Reader:
         return p
 
 
+class CfeReader:
+    """Independent decoder for Compact Field Encoding v2 (matches history_codec.c)."""
+    def __init__(self, data: bytes):
+        self.data = data
+        self.pos = 0
+
+    def byte(self) -> int:
+        if self.pos >= len(self.data):
+            raise ValueError("CFE truncated")
+        b = self.data[self.pos]
+        self.pos += 1
+        return b
+
+    def sbyte(self) -> int:
+        b = self.byte()
+        return b - 256 if b >= 128 else b
+
+    def take(self, n: int) -> list[int]:
+        if self.pos + n > len(self.data):
+            raise ValueError("CFE truncated bytes")
+        out = list(self.data[self.pos:self.pos + n])
+        self.pos += n
+        return out
+
+    def fixed(self, code: str):
+        sz = struct.calcsize("<" + code)
+        if self.pos + sz > len(self.data):
+            raise ValueError("CFE truncated fixed")
+        val, = struct.unpack_from("<" + code, self.data, self.pos)
+        self.pos += sz
+        return val
+
+    def uvar(self) -> int:
+        v = 0
+        shift = 0
+        for i in range(10):
+            b = self.byte()
+            if i == 9 and b > 1:
+                raise ValueError("uvar overflow")
+            v |= (b & 0x7F) << shift
+            if not (b & 0x80):
+                return v
+            shift += 7
+        raise ValueError("uvar too long")
+
+    def svar(self) -> int:
+        u = self.uvar()
+        return -(u >> 1) - 1 if (u & 1) else (u >> 1)
+
+    @staticmethod
+    def _i64(v: int) -> int:
+        v &= 0xFFFFFFFFFFFFFFFF
+        return v - (1 << 64) if v >= (1 << 63) else v
+
+    @staticmethod
+    def _u64(v: int) -> int:
+        return v & 0xFFFFFFFFFFFFFFFF
+
+    def suite(self) -> int:
+        tag = self.byte()
+        if tag & 0x80:
+            return 0x000FAC00 | (tag & 0x7F)
+        if tag == 0:
+            return 0
+        if tag == 1:
+            return self.fixed("I")
+        raise ValueError("bad suite tag")
+
+    def sparse_u32(self, n: int) -> list[int]:
+        arr = [0] * n
+        nz = self.uvar()
+        if nz > n:
+            raise ValueError("bad sparse count")
+        idx = 0
+        for _ in range(nz):
+            b = self.byte()
+            if not (b & 0x80):
+                d = b >> 4
+                v = (b & 0x0F) + 1
+            elif b != 0xFF:
+                d = b & 0x7F
+                v = self.uvar() + 1
+            else:
+                d = self.uvar()
+                v = self.uvar() + 1
+            if idx + d >= n or v > 0xFFFFFFFF:
+                raise ValueError("bad sparse entry")
+            idx += d
+            arr[idx] = v
+            idx += 1
+        return arr
+
+    def energy(self) -> dict:
+        s = self.uvar()
+        mn = self.svar()
+        sp = self.svar()
+        res = self.svar()
+        mx = mn + sp
+        if s > 0xFFFFFFFF or not (-32768 <= mn <= 32767) or not (-32768 <= mx <= 32767):
+            raise ValueError("bad energy")
+        mid = int((mn + mx) / 2)  # C trunc-toward-zero division
+        pred = self._i64(s * mid)
+        return dict(samples=s, sum=self._i64(pred + res), min=mn, max=mx)
+
+    def float_metric(self, code: int):
+        if code == 0:
+            return None
+        if code == 1:
+            return 0.0
+        if code == 2:
+            return 1.0
+        v = self.fixed("f")
+        if not math.isfinite(v):
+            raise ValueError("invalid metric")
+        return v
+
+    def decode_record(self, gen: int, ident: int, size: int, raw: int, t: int, codec: int, *, keep_rssi=False) -> dict:
+        f = self.uvar()
+        if f >> 26:
+            raise ValueError("unknown CFE flags")
+        detail = f & 3
+        partial = (f >> 2) & 1
+        uncertain = (f >> 3) & 1
+        wall_valid = (f >> 4) & 1
+        rolled = (f >> 5) & 1
+        pending = (f >> 6) & 1
+        bmode = (f >> 7) & 3
+        wmode = (f >> 20) & 3
+        if bmode > 2 or wmode > 2:
+            raise ValueError("bad CFE modes")
+
+        ts = self.svar()
+        utc_us = self.fixed("q") if wall_valid else None
+        boot_id = self.uvar() if bmode == 1 else (self.fixed("Q") if bmode == 2 else 0)
+        session = self.uvar() if (f & (1 << 9)) else 0
+        revision = self.uvar() if (f & (1 << 10)) else 0
+        sequence = self.uvar() if (f & (1 << 11)) else 0
+        window_id = self.uvar() if (f & (1 << 12)) else 0
+        capture_id = self.uvar() if (f & (1 << 13)) else 0
+        delivery_window = self.uvar() if (f & (1 << 14)) else 0
+        dumped = copied = payload_bytes = batch_index = batch_count = generated = 0
+        if f & (1 << 15):
+            bm = self.byte()
+            if bm & ~0x3F:
+                raise ValueError("bad batch mask")
+            if bm & 1: dumped = self.uvar()
+            if bm & 2: copied = self.uvar()
+            if bm & 4: payload_bytes = self.uvar()
+            if bm & 8: batch_index = self.uvar()
+            if bm & 16: batch_count = self.uvar()
+            if bm & 32: generated = self.uvar()
+        length = self.uvar() if (f & (1 << 16)) else 0
+        channel = self.byte() if (f & (1 << 17)) else 0
+        rssi = self.sbyte() if (f & (1 << 18)) else 127
+        reader = self.uvar() if (f & (1 << 19)) else 0
+        windows = 0 if wmode == 0 else (1 if wmode == 1 else self.uvar())
+        delivery_missing = storage_missing = 0
+        if f & (1 << 22):
+            delivery_missing = self.uvar()
+            storage_missing = self.uvar()
+        first_window = self._u64(window_id + self.svar()) if (f & (1 << 23)) else window_id
+        first_sequence = self._u64(sequence + self.svar()) if (f & (1 << 24)) else sequence
+        token = self.uvar() if (f & (1 << 25)) else 0
+        if channel > 177:
+            raise ValueError("bad channel")
+
+        out = dict(
+            version=1, generation=gen, id=ident, type=t, codec=codec, bytes=size, raw=raw,
+            schema=3 if t < 9 else 1, boot_id=boot_id, session=session, revision=revision,
+            timestamp_us=ts, utc_us=utc_us, sequence=sequence, window_id=window_id,
+            capture_id=capture_id, delivery_window=delivery_window, dumped=dumped, copied=copied,
+            payload_bytes=payload_bytes, batch_index=batch_index, batch_count=batch_count,
+            generated=generated, detail=detail, partial=partial, attribution_uncertain=uncertain,
+            length=length, channel=channel, rssi=rssi, reader=reader, windows=windows,
+            delivery_missing=delivery_missing, storage_missing=storage_missing, rolled=rolled,
+            first_window=first_window, first_sequence=first_sequence, token=token,
+        )
+        snap = t in (1, 3) and not reader and not sequence
+        out["snapshot"] = snap
+        out["snapshot_us"] = first_window if snap else None
+        out["source_valid"] = bool(boot_id and (not snap or out["snapshot_us"]))
+        out["rssi_valid"] = t in (0, 1, 2, 3, 4) and out["source_valid"] and rssi != 127
+        if not keep_rssi and not out["rssi_valid"]:
+            out["rssi"] = None
+        out["provisional"] = bool(token)
+        out["pending"] = pending
+
+        if t >= 9 or rolled:
+            sm = self.byte()
+            if sm & ~0x0F:
+                raise ValueError("bad sys mask")
+            out["reason"] = self.uvar() if (sm & 1) else 0
+            out["subject"] = self.uvar() if (sm & 2) else 0
+            out["value"] = self.uvar() if (sm & 4) else 0
+            out["end"] = self.uvar() if (sm & 8) else 0
+
+        if not detail:
+            if 6 <= t <= 8 or self.pos != len(self.data):
+                raise ValueError("bad CFE body")
+            return out
+
+        out["payload"] = self._payload(t, ts, channel)
+        if self.pos != len(self.data):
+            raise ValueError("trailing CFE bytes")
+        return out
+
+    def _payload(self, t: int, ts: int, channel: int) -> dict:
+        if t in (0, 1):
+            bf = self.uvar()
+            pm = self.uvar()
+            if (bf >> 31) or (pm >> 27):
+                raise ValueError("bad wifi flags")
+            bnames = (
+                "retry", "truncated", "has_load", "ht", "vht", "he", "ht_op", "vht_op", "he_op",
+                "cap40", "cap80", "cap160", "wpa", "sae", "owe", "pmf", "pmf_required",
+                "suites_clipped", "has_src", "has_dst", "has_bssid", "has_ssid", "hidden", "rsn",
+                "privacy",
+            )
+            p = {k: (bf >> i) & 1 for i, k in enumerate(bnames)}
+            src_eq_bssid = bool((bf >> 25) & 1)
+            dst_is_bcast = bool((bf >> 26) & 1)
+            bi_100 = bool((bf >> 27) & 1)
+            pw_eq_c0 = bool((bf >> 28) & 1)
+            gc_eq_pw = bool((bf >> 29) & 1)
+            akm_eq_a0 = bool((bf >> 30) & 1)
+            if p["has_src"]:
+                p["src"] = self.take(6)
+            if p["has_dst"]:
+                p["dst"] = [255] * 6 if dst_is_bcast else self.take(6)
+            if p["has_bssid"]:
+                p["bssid"] = list(p["src"]) if src_eq_bssid else self.take(6)
+            p["utilization"] = self.uvar() if (pm & (1 << 0)) else 0
+            p["primary"] = self.uvar() if (pm & (1 << 1)) else 0
+            p["center0"] = self.uvar() if (pm & (1 << 2)) else 0
+            p["center1"] = self.uvar() if (pm & (1 << 3)) else 0
+            p["width_mhz"] = self.uvar() if (pm & (1 << 4)) else 0
+            p["multiple_bssid"] = self.uvar() if (pm & (1 << 5)) else 0
+            p["stations"] = self.uvar() if (pm & (1 << 6)) else 0
+            p["admission"] = self.uvar() if (pm & (1 << 7)) else 0
+            p["noise"] = self.svar() if (pm & (1 << 8)) else 0
+            p["secondary"] = self.uvar() if (pm & (1 << 9)) else 0
+            p["signal1"] = self.uvar() if (pm & (1 << 10)) else 0
+            p["signal2"] = self.uvar() if (pm & (1 << 11)) else 0
+            p["type"] = self.uvar() if (pm & (1 << 12)) else 0
+            p["subtype"] = self.uvar() if (pm & (1 << 13)) else 0
+            p["phy"] = self.uvar() if (pm & (1 << 14)) else 0
+            p["rate"] = self.uvar() if (pm & (1 << 15)) else 0
+            p["beacon_interval"] = self.uvar() if (pm & (1 << 16)) else (100 if bi_100 else 0)
+            p["capabilities"] = self.uvar() if (pm & (1 << 17)) else 0
+            p["group_cipher"] = self.suite() if (pm & (1 << 18)) else 0
+            p["pairwise"] = self.suite() if (pm & (1 << 19)) else 0
+            p["akm"] = self.suite() if (pm & (1 << 20)) else 0
+            if pm & (1 << 21):
+                n = self.uvar()
+                if n > 8:
+                    raise ValueError("bad pair_count")
+                p["pair_count"] = n
+                p["ciphers"] = [self.suite() for _ in range(n)]
+            else:
+                p["pair_count"] = 0
+                p["ciphers"] = []
+            if pm & (1 << 22):
+                n = self.uvar()
+                if n > 8:
+                    raise ValueError("bad akm_count")
+                p["akm_count"] = n
+                p["akms"] = [self.suite() for _ in range(n)]
+            else:
+                p["akm_count"] = 0
+                p["akms"] = []
+            if pw_eq_c0:
+                if not p["ciphers"]:
+                    raise ValueError("missing cipher0")
+                p["pairwise"] = p["ciphers"][0]
+            if gc_eq_pw:
+                p["group_cipher"] = p["pairwise"]
+            if akm_eq_a0:
+                if not p["akms"]:
+                    raise ValueError("missing akm0")
+                p["akm"] = p["akms"][0]
+            if pm & (1 << 23):
+                n = self.uvar()
+                if n > 32:
+                    raise ValueError("bad ssid_len")
+                p["ssid"] = self.take(n)
+            else:
+                p["ssid"] = []
+            if pm & (1 << 24):
+                n = self.uvar()
+                if n > 32:
+                    raise ValueError("bad rates_len")
+                p["rates"] = self.take(n)
+            else:
+                p["rates"] = []
+            p["country"] = self.take(3) if (pm & (1 << 25)) else [0, 0, 0]
+            if pm & (1 << 26):
+                n = self.uvar()
+                if n > 16:
+                    raise ValueError("bad vendor_len")
+                p["vendor"] = self.take(n)
+            else:
+                p["vendor"] = []
+            return p
+
+        if t == 2:
+            src = self.take(6)
+            bf = self.byte()
+            p = dict(
+                src=src,
+                phy=self.byte() if (bf & 8) else 0,
+                rate=self.byte() if (bf & 16) else 0,
+                first_word_invalid=bf & 1,
+                raw=(bf >> 1) & 1,
+                summary=(bf >> 2) & 1,
+                sum_squares=self.uvar() if (bf & 32) else 0,
+                iq=[],
+            )
+            if bf & 64:
+                sz = self.uvar()
+                if sz > 1024 or sz % 2 or (sz and not p["raw"]):
+                    raise ValueError("invalid IQ")
+                if bf & 128:
+                    half = sz // 2
+                    di = self.take(half)
+                    dq = self.take(half)
+                    iq = [0] * sz
+                    pi = pq = 0
+                    for k in range(half):
+                        pi = (pi + di[k]) & 0xFF
+                        pq = (pq + dq[k]) & 0xFF
+                        iq[2 * k] = pi - 256 if pi >= 128 else pi
+                        iq[2 * k + 1] = pq - 256 if pq >= 128 else pq
+                    p["iq"] = iq
+                else:
+                    p["iq"] = [self.sbyte() for _ in range(sz)]
+            return p
+
+        if t == 3:
+            addr = self.take(6)
+            bf = self.uvar()
+            pm = self.uvar()
+            if (bf >> 10) or (pm >> 21):
+                raise ValueError("bad BLE flags")
+            bnames = ("extended", "response", "complete_name", "has_flags", "has_tx",
+                      "has_company", "truncated", "changed")
+            p = dict(addr=addr, **{k: (bf >> i) & 1 for i, k in enumerate(bnames)})
+            last_eq_ts = bool((bf >> 8) & 1)
+            sid_ff = bool((bf >> 9) & 1)
+            p["addr_type"] = self.uvar() if (pm & (1 << 0)) else 0
+            p["props"] = self.uvar() if (pm & (1 << 1)) else 0
+            p["sid"] = self.uvar() if (pm & (1 << 2)) else (255 if sid_ff else 0)
+            p["status"] = self.uvar() if (pm & (1 << 3)) else 0
+            p["adv_type"] = self.uvar() if (pm & (1 << 4)) else 0
+            p["flags"] = self.uvar() if (pm & (1 << 5)) else 0
+            p["tx"] = self.svar() if (pm & (1 << 6)) else 0
+            p["company"] = self.uvar() if (pm & (1 << 7)) else 0
+            p["primary_phy"] = self.uvar() if (pm & (1 << 8)) else 0
+            p["secondary_phy"] = self.uvar() if (pm & (1 << 9)) else 0
+            p["appearances"] = self.uvar() if (pm & (1 << 10)) else 0
+            p["min"] = self.svar() if (pm & (1 << 11)) else 0
+            p["max"] = self.svar() if (pm & (1 << 12)) else 0
+            p["first_us"] = self._i64(ts - self.svar()) if (pm & (1 << 13)) else 0
+            p["last_us"] = (self._i64(ts - self.svar()) if (pm & (1 << 14))
+                            else (ts if last_eq_ts else 0))
+            if pm & (1 << 15):
+                mid = int((p["min"] + p["max"]) / 2)
+                pred = self._i64(p["appearances"] * mid)
+                p["rssi_sum"] = self._i64(pred + self.svar())
+            else:
+                p["rssi_sum"] = 0
+            for bit, key in ((16, "name"), (17, "manufacturer"), (18, "service")):
+                if pm & (1 << bit):
+                    n = self.uvar()
+                    if n > 64:
+                        raise ValueError("bad BLE len")
+                    p[key] = self.take(n)
+                else:
+                    p[key] = []
+            if pm & (1 << 19):
+                cnt = self.uvar()
+                if cnt > 8:
+                    raise ValueError("bad uuid_count")
+                uuids = []
+                for _ in range(cnt):
+                    n = self.uvar()
+                    if n > 16:
+                        raise ValueError("bad uuid_size")
+                    uuids.append(self.take(n))
+                p["uuid"] = uuids
+            else:
+                p["uuid"] = []
+            if pm & (1 << 20):
+                cnt = self.uvar()
+                if cnt > 4:
+                    raise ValueError("bad service_count")
+                svs = []
+                for _ in range(cnt):
+                    n = self.uvar()
+                    if n > 64:
+                        raise ValueError("bad service_size")
+                    svs.append(self.take(n))
+                p["services"] = svs
+            else:
+                p["services"] = []
+            return p
+
+        if t == 4:
+            bf = self.byte()
+            pm = self.uvar()
+            if (bf >> 6) or (pm >> 11):
+                raise ValueError("bad 154 flags")
+            bnames = ("has_seq", "has_src_pan", "has_dst_pan", "security", "ack", "compressed")
+            p = {k: (bf >> i) & 1 for i, k in enumerate(bnames)}
+            for i, k in enumerate(("type", "version", "seq", "src_mode", "dst_mode", "lqi",
+                                   "security_control", "src_pan", "dst_pan")):
+                p[k] = self.uvar() if (pm & (1 << i)) else 0
+            for bit, key in ((9, "src"), (10, "dst")):
+                arr = [0] * 8
+                if pm & (1 << bit):
+                    n = self.byte()
+                    if n > 8:
+                        raise ValueError("bad 154 addr")
+                    arr[:n] = self.take(n)
+                p[key] = arr
+            return p
+
+        if t == 5:
+            return dict(dbm=self.sbyte())
+
+        if t == 6:
+            hm = self.uvar()
+            if hm >> 9:
+                raise ValueError("bad stats flags")
+            to_eq_ts = bool((hm >> 8) & 1)
+            to_us = ts if to_eq_ts else self._i64(ts - self.svar())
+            from_us = self._i64(to_us - self.svar())
+            p = dict(
+                from_us=from_us, to_us=to_us, incomplete=hm & 1,
+                mask=self.byte() if (hm & 2) else 0,
+                phase=self.byte() if (hm & 4) else 0,
+                unassigned=self.uvar() if (hm & 8) else 0,
+                stale_callbacks=self.uvar() if (hm & 16) else 0,
+                unique_bssid=self.uvar() if (hm & 32) else None,
+                unique_ssid=self.uvar() if (hm & 64) else None,
+                overflow=self.uvar() if (hm & 128) else 0,
+            )
+            rm = self.byte()
+            if rm & ~0x1F:
+                raise ValueError("bad radio mask")
+            p["radio"] = []
+            for i in range(5):
+                rad = dict(listening_us=0, fragments=0, received=0, parsed=0, invalid=0,
+                           filtered=0, duplicates=0, dropped=0, allocation_failures=0,
+                           accepted=0, last_us=0, sum=0, min=0, max=0)
+                if rm & (1 << i):
+                    fm = self.uvar()
+                    if fm >> 16:
+                        raise ValueError("bad radio fields")
+                    if fm & (1 << 0): rad["listening_us"] = self.uvar()
+                    if fm & (1 << 1): rad["fragments"] = self.uvar()
+                    if fm & (1 << 2): rad["received"] = self.uvar()
+                    if fm & (1 << 3): rad["parsed"] = self.uvar()
+                    elif fm & (1 << 14): rad["parsed"] = rad["received"]
+                    if fm & (1 << 4): rad["invalid"] = self.uvar()
+                    if fm & (1 << 5): rad["filtered"] = self.uvar()
+                    if fm & (1 << 6): rad["duplicates"] = self.uvar()
+                    if fm & (1 << 7): rad["dropped"] = self.uvar()
+                    if fm & (1 << 8): rad["allocation_failures"] = self.uvar()
+                    if fm & (1 << 9): rad["accepted"] = self.uvar()
+                    elif fm & (1 << 15): rad["accepted"] = rad["parsed"]
+                    if fm & (1 << 10): rad["last_us"] = self._i64(to_us - self.svar())
+                    sum_res = self.svar() if (fm & (1 << 11)) else 0
+                    if fm & (1 << 12): rad["min"] = self.sbyte()
+                    if fm & (1 << 13): rad["max"] = self.sbyte()
+                    if fm & (1 << 11):
+                        mid = int((rad["min"] + rad["max"]) / 2)
+                        pred = self._i64(rad["received"] * mid)
+                        rad["sum"] = self._i64(pred + sum_res)
+                p["radio"].append(rad)
+            tm = self.byte()
+            if tm & ~7:
+                raise ValueError("bad wifi_type mask")
+            p["wifi_type"] = [self.uvar() if (tm & (1 << i)) else 0 for i in range(3)]
+            p["wifi_channel"] = self.sparse_u32(178)
+            em = self.uvar()
+            if em >> 16:
+                raise ValueError("bad ed mask")
+            p["ed"] = [self.energy() if (em & (1 << i))
+                       else dict(samples=0, sum=0, min=0, max=0) for i in range(16)]
+            return p
+
+        if t == 7:
+            return dict(phase=self.byte(), owner=self.byte(), error=self.svar())
+
+        if t == 8:
+            bf = self.uvar()
+            if bf >> 12:
+                raise ValueError("bad channel flags")
+            proto = bf & 7
+            state = (bf >> 3) & 7
+            if state > 5 or proto >= 5:
+                raise ValueError("bad channel enum")
+            to_eq_ts = bool((bf >> 8) & 1)
+            est_eq_b = bool((bf >> 9) & 1)
+            est_eq_f = bool((bf >> 10) & 1)
+            suc_eq_v = bool((bf >> 11) & 1)
+            to_us = ts if to_eq_ts else self._i64(ts - self.svar())
+            from_us = self._i64(to_us - self.svar())
+            pm = self.uvar()
+            if pm >> 24:
+                raise ValueError("bad channel mask")
+            p = dict(
+                from_us=from_us, to_us=to_us,
+                band=self.byte() if (pm & (1 << 0)) else 0,
+                scope=self.byte() if (pm & (1 << 1)) else 0,
+                histogram_db=self.byte() if (pm & (1 << 2)) else 0,
+                last_success_us=self._i64(to_us - self.svar()) if (pm & (1 << 3)) else 0,
+                unique_bssid=self.uvar() if (pm & (1 << 4)) else None,
+                estimated_bytes=self.uvar() if (pm & (1 << 5)) else 0,
+                unknown_bytes=self.uvar() if (pm & (1 << 6)) else 0,
+                uncertain_us=self.uvar() if (pm & (1 << 7)) else 0,
+                planned_us=self.uvar() if (pm & (1 << 8)) else 0,
+                listen_us=self.uvar() if (pm & (1 << 9)) else 0,
+                wait_us=self.uvar() if (pm & (1 << 10)) else 0,
+                bytes=self.uvar() if (pm & (1 << 11)) else 0,
+                airtime_us=self.uvar() if (pm & (1 << 12)) else 0,
+                protocol=proto, state=state, channel=channel,
+                visits=self.uvar() if (pm & (1 << 13)) else 0,
+                successes=self.uvar() if (pm & (1 << 14)) else 0,
+                failures=self.uvar() if (pm & (1 << 15)) else 0,
+                frames=self.uvar() if (pm & (1 << 16)) else 0,
+                invalid=self.uvar() if (pm & (1 << 17)) else 0,
+                filtered=self.uvar() if (pm & (1 << 18)) else 0,
+                duplicates=self.uvar() if (pm & (1 << 19)) else 0,
+                dropped=self.uvar() if (pm & (1 << 20)) else 0,
+                retries=self.uvar() if (pm & (1 << 21)) else 0,
+                estimated=self.uvar() if (pm & (1 << 22)) else 0,
+                unknown=self.uvar() if (pm & (1 << 23)) else 0,
+                incomplete=(bf >> 6) & 1, unavailable=(bf >> 7) & 1,
+            )
+            if est_eq_b: p["estimated_bytes"] = p["bytes"]
+            if suc_eq_v: p["successes"] = p["visits"]
+            if est_eq_f: p["estimated"] = p["frames"]
+            flat = self.sparse_u32(120)
+            p["types"] = flat[0:8]
+            p["subtypes"] = [flat[8:24], flat[24:40], flat[40:56]]
+            p["histogram"] = flat[56:72]
+            p["phy"] = flat[72:88]
+            p["rates"] = flat[88:120]
+            em = self.uvar()
+            if em >> 16:
+                raise ValueError("bad channel energy/metric mask")
+            for i, k in enumerate(("rssi", "noise", "bss_load", "bss_by_ap", "lqi", "ed")):
+                p[k] = self.energy() if (em & (1 << i)) else dict(samples=0, sum=0, min=0, max=0)
+            for i, k in enumerate(("coverage", "frames_s", "bytes_s", "airtime_fraction",
+                                   "estimate_coverage")):
+                p[k] = self.float_metric((em >> (6 + 2 * i)) & 3)
+            return p
+
+        raise ValueError("unknown payload")
+
+
+def _pack_energy(e: dict) -> bytes:
+    return struct.pack("<Iqhh", e["samples"], e["sum"], e["min"], e["max"])
+
+
+def serialize_raw(rec: dict) -> bytes:
+    """Serialize normalized record dict into exact HR3 v1 raw body bytes."""
+    t = rec["type"]
+    out = bytearray()
+    out += struct.pack("<HQIIqB",
+                       rec["schema"], rec["boot_id"], rec["session"], rec["revision"],
+                       rec["timestamp_us"], 1 if rec["utc_us"] is not None else 0)
+    if rec["utc_us"] is not None:
+        out += struct.pack("<q", rec["utc_us"])
+    out += struct.pack(
+        "<QQIIHHHHHHBBBHBBIIIIBQQQB",
+        rec["sequence"], rec["window_id"], rec["capture_id"], rec["delivery_window"],
+        rec["dumped"], rec["copied"], rec["payload_bytes"], rec["batch_index"],
+        rec["batch_count"], rec["generated"],
+        rec["detail"], rec["partial"], rec["attribution_uncertain"],
+        rec["length"], rec["channel"], rec["rssi_raw"],
+        rec["reader"], rec["windows"], rec["delivery_missing"], rec["storage_missing"],
+        rec["rolled"], rec["first_window"], rec["first_sequence"], rec["token"], rec["pending"],
+    )
+    if t >= 9 or rec["rolled"]:
+        out += struct.pack("<IIQQ", rec["reason"], rec["subject"], rec["value"], rec["end"])
+    if not rec["detail"]:
+        return bytes(out)
+    p = rec["payload"]
+    if t in (0, 1):
+        for k in (
+            "retry", "truncated", "has_load", "ht", "vht", "he", "ht_op", "vht_op", "he_op",
+            "cap40", "cap80", "cap160", "wpa", "sae", "owe", "pmf", "pmf_required",
+            "suites_clipped", "utilization", "primary", "center0", "center1", "width_mhz",
+            "multiple_bssid", "pair_count", "akm_count",
+        ):
+            out.append(p[k])
+        out += struct.pack("<HH", p["stations"], p["admission"])
+        for v in p["ciphers"]:
+            out += struct.pack("<I", v)
+        for v in p["akms"]:
+            out += struct.pack("<I", v)
+        out += struct.pack("<bBIH", p["noise"], p["secondary"], p["signal1"], p["signal2"])
+        for k in ("type", "subtype", "phy", "rate", "has_src", "has_dst", "has_bssid",
+                  "has_ssid", "hidden", "rsn", "privacy"):
+            out.append(p[k])
+        if p["has_src"]:
+            out += bytes(p["src"])
+        if p["has_dst"]:
+            out += bytes(p["dst"])
+        if p["has_bssid"]:
+            out += bytes(p["bssid"])
+        out.append(len(p["ssid"]))
+        out += bytes(p["ssid"])
+        out += struct.pack("<HH", p["beacon_interval"], p["capabilities"])
+        out.append(len(p["rates"]))
+        out += bytes(p["rates"])
+        out += bytes(p["country"])
+        out.append(len(p["vendor"]))
+        out += bytes(p["vendor"])
+        out += struct.pack("<III", p["group_cipher"], p["pairwise"], p["akm"])
+    elif t == 2:
+        out += bytes(p["src"])
+        out += struct.pack("<BBBBBIH", p["phy"], p["rate"], p["first_word_invalid"],
+                           p["raw"], p["summary"], p["sum_squares"], len(p["iq"]))
+        out += struct.pack(f"<{len(p['iq'])}b", *p["iq"])
+    elif t == 3:
+        out += bytes(p["addr"])
+        for k in ("addr_type", "props", "sid", "status", "adv_type", "flags", "extended",
+                  "response", "complete_name", "has_flags", "has_tx", "has_company",
+                  "truncated", "changed"):
+            out.append(p[k])
+        out += struct.pack("<bH", p["tx"], p["company"])
+        for k in ("name", "manufacturer", "service"):
+            out.append(len(p[k]))
+            out += bytes(p[k])
+        out.append(len(p["uuid"]))
+        for u in p["uuid"]:
+            out.append(len(u))
+            out += bytes(u)
+        out += struct.pack("<qBB", p["first_us"], p["primary_phy"], p["secondary_phy"])
+        out.append(len(p["services"]))
+        for sv in p["services"]:
+            out.append(len(sv))
+            out += bytes(sv)
+        out += struct.pack("<Iqqbb", p["appearances"], p["rssi_sum"], p["last_us"],
+                           p["min"], p["max"])
+    elif t == 4:
+        for k in ("type", "version", "seq", "src_mode", "dst_mode", "lqi", "security_control",
+                  "has_seq", "has_src_pan", "has_dst_pan", "security", "ack", "compressed"):
+            out.append(p[k])
+        out += bytes(p["src"]) + bytes(p["dst"])
+        out += struct.pack("<HH", p["src_pan"], p["dst_pan"])
+    elif t == 5:
+        out += struct.pack("<b", p["dbm"])
+    elif t == 6:
+        out += struct.pack("<qqBBBII", p["from_us"], p["to_us"], p["incomplete"],
+                           p["mask"], p["phase"], p["unassigned"], p["stale_callbacks"])
+        for rad in p["radio"]:
+            out += struct.pack("<Q", rad["listening_us"])
+            out += struct.pack(
+                "<IIIIIIIIIqqbb",
+                rad["fragments"], rad["received"], rad["parsed"], rad["invalid"],
+                rad["filtered"], rad["duplicates"], rad["dropped"], rad["allocation_failures"],
+                rad["accepted"], rad["last_us"], rad["sum"], rad["min"], rad["max"],
+            )
+        out += struct.pack("<3I", *p["wifi_type"])
+        out += struct.pack("<178I", *p["wifi_channel"])
+        out += struct.pack("<III",
+                           0xffffffff if p["unique_bssid"] is None else p["unique_bssid"],
+                           0xffffffff if p["unique_ssid"] is None else p["unique_ssid"],
+                           p["overflow"])
+        for ed in p["ed"]:
+            out += _pack_energy(ed)
+    elif t == 7:
+        out += struct.pack("<BBi", p["phase"], p["owner"], p["error"])
+    elif t == 8:
+        out += struct.pack(
+            "<qqqQQQQQQQQBBBBBBIIIIIIIIIIII",
+            p["from_us"], p["to_us"], p["last_success_us"],
+            p["estimated_bytes"], p["unknown_bytes"], p["uncertain_us"], p["planned_us"],
+            p["listen_us"], p["wait_us"], p["bytes"], p["airtime_us"],
+            p["protocol"], p["state"], p["band"], p["channel"], p["scope"], p["histogram_db"],
+            p["visits"], p["successes"], p["failures"], p["frames"], p["invalid"],
+            p["filtered"], p["duplicates"], p["dropped"], p["retries"],
+            0xffffffff if p["unique_bssid"] is None else p["unique_bssid"],
+            p["estimated"], p["unknown"],
+        )
+        out += struct.pack("<8I", *p["types"])
+        for sub in p["subtypes"]:
+            out += struct.pack("<16I", *sub)
+        out += struct.pack("<16I", *p["histogram"])
+        out += struct.pack("<16I", *p["phy"])
+        out += struct.pack("<32I", *p["rates"])
+        for k in ("rssi", "noise", "bss_load", "bss_by_ap", "lqi", "ed"):
+            out += _pack_energy(p[k])
+        out += struct.pack("<BB", p["incomplete"], p["unavailable"])
+        for k in ("coverage", "frames_s", "bytes_s", "airtime_fraction", "estimate_coverage"):
+            v = p[k]
+            if v is None:
+                out.append(0)
+            else:
+                out.append(1)
+                out += struct.pack("<f", v)
+    return bytes(out)
+
+
+def _checked_cfe(cfe, gen, ident, size, raw, t, codec):
+    record = CfeReader(cfe).decode_record(gen, ident, size, raw, t, codec)
+    try:
+        canonical = serialize_raw(dict(record, rssi_raw=(record["rssi"] or 0) & 255))
+    except (OverflowError, struct.error) as exc:
+        raise ValueError("CFE field out of range") from exc
+    if len(canonical) != raw:
+        raise ValueError("CFE raw length mismatch")
+    return record
+
+
 def decode(data):
     magic, gen, ident, size, raw, t, codec, reserved, crc = struct.unpack_from("<4sQQHHBBHI", data)
     if (magic != b"HR3\x01" or reserved or size + 32 != len(data) or len(data) > 2048
-            or raw > 2016 or t >= 12 or codec > 1):
+            or raw == 0 or raw > 2016 or t >= 12 or codec >= 6):
         raise ValueError("unsupported header")
     if zlib.crc32(data[:28] + bytes(4) + data[32:]) != crc:
         raise ValueError("CRC mismatch")
-    payload = bytearray()
-    source = iter(data[32:])
-    for byte in source:
-        if byte == 0 and codec:
-            count = next(source, 0)
-            if count == 0:
-                raise ValueError("empty run")
-            payload.extend(bytes(count))
-        else:
-            payload.append(byte)
-        if len(payload) > raw:
-            raise ValueError("overflow")
-    if len(payload) != raw:
-        raise ValueError("bad length")
+
+    body = data[32:]
+    if codec == 2:
+        return _checked_cfe(body, gen, ident, size, raw, t, codec)
+    if codec in (3, 4):
+        hr = CfeReader(body)
+        cfe_len = hr.uvar()
+        if cfe_len == 0 or cfe_len > 2016 or hr.pos >= len(body):
+            raise ValueError("bad CFE compressed header")
+        comp = body[hr.pos:]
+        cfe = _lz4_decompress(comp, cfe_len) if codec == 3 else _raw_inflate(comp, cfe_len)
+        return _checked_cfe(cfe, gen, ident, size, raw, t, codec)
+
+    if codec == 5:
+        payload = _raw_inflate(body, raw)
+    else:
+        payload = bytearray()
+        source = iter(body)
+        for byte in source:
+            if byte == 0 and codec == 1:
+                count = next(source, 0)
+                if count == 0:
+                    raise ValueError("empty run")
+                payload.extend(bytes(count))
+            else:
+                payload.append(byte)
+            if len(payload) > raw:
+                raise ValueError("overflow")
+        if len(payload) != raw:
+            raise ValueError("bad length")
+
     r = Reader(payload)
     out = dict(version=1, generation=gen, id=ident, type=t, codec=codec, bytes=size, raw=raw,
                schema=r.number("H"), boot_id=r.number("Q"))

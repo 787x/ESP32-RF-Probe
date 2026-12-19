@@ -1,5 +1,8 @@
 #include "history_store.h"
 #include <string.h>
+#ifdef ESP_PLATFORM
+#include "esp_timer.h"
+#endif
 #define META 256u
 #define COMMIT 0x314d4f43u
 #define RETIRED (COMMIT & ~1u)
@@ -291,6 +294,10 @@ void h_configure(h_store_t *s, const storage_config_t *c)
         s->pages[s->occupied[i]].incompatible = false;
     s->config = *c;
     STATUS.enabled = c->enabled;
+    STATUS.comp_mode_active = (uint8_t)(s->legacy_only && c->compression > HCOMP_LEGACY
+                                            ? HCOMP_LEGACY
+                                            : c->compression);
+    STATUS.comp_legacy_locked = s->legacy_only;
     STATUS.full = STATUS.stopped = STATUS.write_limited = false;
     STATUS.quota = c->quota_bytes < (PAGES - CONTROL - 1) * PAGE ? c->quota_bytes
                                                                  : (PAGES - CONTROL - 1) * PAGE;
@@ -423,8 +430,16 @@ static bool read_at(h_store_t *s, unsigned i, unsigned j, history_record_t *r)
     if (!fetch(s, i * PAGE + a->offset[j], s->codec.wire, n))
         return false;
     unsigned length = H_HEADER + h_get(s->codec.wire + 20, 2);
-    if (length > n || !h_decode(&s->codec, r, length) || r->generation != STATUS.generation ||
-        r->event.meta.id != a->ids[j])
+#ifdef ESP_PLATFORM
+    int64_t t0 = esp_timer_get_time();
+#endif
+    bool dec_ok = length <= n && h_decode(&s->codec, r, length);
+#ifdef ESP_PLATFORM
+    int64_t t1 = esp_timer_get_time();
+    if (dec_ok && t1 >= t0)
+        STATUS.comp_decode_us += (uint64_t)(t1 - t0);
+#endif
+    if (!dec_ok || r->generation != STATUS.generation || r->event.meta.id != a->ids[j])
         return fault(s, H_CORRUPT);
     r->protected_record = locked(s, a->ids[j]);
     r->archived = archived(s, a->ids[j]);
@@ -522,7 +537,11 @@ static bool replay(h_store_t *s)
 }
 bool h_mount(h_store_t *s, h_io_t io, uint64_t generation)
 {
+    h_comp_ctx_t *saved_comp = s->codec.comp;
+    bool saved_legacy = s->legacy_only;
     memset(s, 0, sizeof(*s));
+    s->codec.comp = saved_comp;
+    s->legacy_only = saved_legacy;
     s->io = io;
     STATUS.total = PROBE_HISTORY_BYTES;
     STATUS.state = H_READY;
@@ -610,7 +629,7 @@ void h_space(h_store_t *s)
         STATUS.occupied += a->used;
         STATUS.reclaimable += a->used - a->live;
         if (!a->sealed && a->count && a->ids[a->count - 1] && a->count < SLOTS &&
-            PAGE - a->used >= span(H_HEADER + 108))
+            PAGE - a->used >= span(H_HEADER + 20))
             STATUS.writable += PAGE - a->used;
         else
             STATUS.overhead += PAGE - a->used;
@@ -765,11 +784,32 @@ static bool commit(h_store_t *s, history_record_t *r, unsigned i, unsigned n)
     index_record(s, a, r, n, true);
     STATUS.flushed++;
     STATUS.logical += n;
+    unsigned rec_span = span(n);
+    unsigned rec_type = r->event.meta.type;
     if (!r->rolled)
-        STATUS.generated += span(n);
+        STATUS.generated += rec_span;
+    STATUS.comp_raw_bytes += r->raw_bytes;
+    STATUS.comp_enc_bytes += r->encoded_bytes;
+    STATUS.comp_span_bytes += rec_span;
+    if (r->codec < HCODEC_COUNT)
+        STATUS.comp_codec_count[r->codec]++;
+    if (rec_type < STORAGE_TYPES) {
+        STATUS.comp_type_raw[rec_type] += r->raw_bytes;
+        STATUS.comp_type_enc[rec_type] += r->encoded_bytes;
+        STATUS.comp_type_span[rec_type] += rec_span;
+    }
+    if (s->last_encode.fallback_no_gain)
+        STATUS.comp_fallbacks++;
+    if (s->last_encode.fallback_pressure)
+        STATUS.comp_pressure_fallbacks++;
+    if (s->last_encode.fallback_budget)
+        STATUS.comp_budget_fallbacks++;
+    if (s->last_encode.fallback_memory)
+        STATUS.comp_memory_fallbacks++;
     if (r->codec) {
         STATUS.compressed++;
-        STATUS.saved_bytes += r->raw_bytes - r->encoded_bytes;
+        if (r->raw_bytes > r->encoded_bytes)
+            STATUS.saved_bytes += r->raw_bytes - r->encoded_bytes;
     }
     STATUS.last_commit_us = s->now;
     STATUS.full = false;
@@ -784,7 +824,25 @@ static unsigned prepare(h_store_t *s, history_record_t *r)
     r->event.meta.id = STATUS.high_id + 1;
     r->token = 0;
     r->pending = false;
-    return h_encode(&s->codec, r, s->config.compression);
+    int ov = h_comp_type_override(s->config.comp_types, r->event.meta.type);
+    unsigned mode = ov >= 0 ? (unsigned)ov : s->config.compression;
+    h_comp_policy_t pol = {
+        .mode = (uint8_t)mode,
+        .algo = (uint8_t)s->config.comp_algo,
+        .level = (uint8_t)(s->config.comp_level ? s->config.comp_level : 6),
+        .under_pressure = s->under_pressure,
+        .legacy_only = s->legacy_only,
+        .budget_us = s->config.comp_budget_us,
+    };
+    STATUS.comp_mode_active =
+        (uint8_t)(s->legacy_only && s->config.compression > HCOMP_LEGACY ? HCOMP_LEGACY
+                                                                         : s->config.compression);
+    STATUS.comp_legacy_locked = s->legacy_only;
+    unsigned n = h_encode_ex(&s->codec, r, &pol, &s->last_encode);
+    STATUS.comp_encode_us += s->last_encode.encode_us;
+    if (!n)
+        STATUS.comp_errors++;
+    return n;
 }
 static bool rollup(h_store_t *s, unsigned i)
 {

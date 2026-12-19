@@ -1,0 +1,38 @@
+﻿PR9 LIVE_SWITCH PASS epoch=7360670794815045883 preserved across modes 0..4
+PR9 LONG_TERM_MAX 60s commits=296 raw=153660 enc=17601 span=29868 written=28513 codecs=0,0,238,58,0,0 heap=67040 ext=3977708 stack=1256
+PR9 STATS_ONLY_MAX 65s commits=198 raw=138810 enc=11210 span=19364 written=18338
+PR9 SOAK t=60s high=2108 commits=2108 rollups=8 live=191620 written=191703 erased=32768 raw=1518185 enc=113479 span=199524 codecs=0,0,1990,118,0,0 pf=0 err=0 heap=66848 ext=3811524 stack=1208 exp=9400
+PR9 SOAK t=120s high=3802 commits=3802 rollups=69 live=259784 written=362069 erased=348160 raw=2819685 enc=202841 span=357728 codecs=0,0,3631,171,0,0 pf=0 err=0 heap=66840 ext=3811524 stack=1160 exp=17096
+PR9 SOAK t=180s high=5594 commits=5594 rollups=215 live=261816 written=580745 erased=1269760 raw=4198994 enc=299513 span=527188 codecs=0,0,5360,234,0,0 pf=0 err=0 heap=66840 ext=3811524 stack=1160 exp=26508
+PR9 SOAK t=240s high=7395 commits=7395 rollups=381 live=261936 written=806491 erased=2310144 raw=5594097 enc=398163 span=701108 codecs=0,0,7106,289,0,0 pf=0 err=0 heap=66840 ext=3811524 stack=1160 exp=34455
+PR9 SOAK t=300s high=9199 commits=9199 rollups=548 live=261940 written=1034204 erased=3330048 raw=6991422 enc=499720 span=877484 codecs=0,0,8856,343,0,0 pf=0 err=0 heap=66840 ext=3811524 stack=1160 exp=44002
+PR9 SOAK t=360s high=11001 commits=11001 rollups=715 live=260068 written=1264345 erased=4382720 raw=8386560 enc=601949 span=1054060 codecs=0,0,10603,398,0,0 pf=0 err=0 heap=66840 ext=3811524 stack=1160 exp=51864
+PR9 SOAK t=420s high=12794 commits=12794 rollups=868 live=261396 written=1495153 erased=5476352 raw=9772267 enc=702821 span=1228932 codecs=0,0,12344,450,0,0 pf=0 err=0 heap=66840 ext=3811524 stack=1160 exp=61576
+PR9 SOAK t=480s high=14568 commits=14568 rollups=1004 live=261692 written=1735753 erased=6762496 raw=11140990 enc=802705 span=1401968 codecs=0,0,14063,505,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=69679
+PR9 SOAK t=540s high=16318 commits=16318 rollups=1121 live=261696 written=1961601 erased=7839744 raw=12492732 enc=900953 span=1572384 codecs=0,0,15763,555,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=79547
+PR9 SOAK t=600s high=18097 commits=18097 rollups=1255 live=261192 written=2184011 erased=8798208 raw=13860218 enc=1002007 span=1746728 codecs=0,0,17479,618,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=88018
+PR9 SOAK t=660s high=19942 commits=19942 rollups=1393 live=261408 written=2415274 erased=9793536 raw=15267219 enc=1107198 span=1927820 codecs=0,0,19245,697,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=97840
+PR9 SOAK t=720s high=21731 commits=21731 rollups=1525 live=262068 written=2638583 erased=10739712 raw=16644244 enc=1209571 span=2103848 codecs=0,0,20966,765,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=105943
+PR9 SOAK t=780s high=23523 commits=23523 rollups=1657 live=261380 written=2863769 erased=11718656 raw=18017478 enc=1311633 span=2279660 codecs=0,0,22688,835,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=115823
+PR9 SOAK t=840s high=25338 commits=25338 rollups=1805 live=262136 written=3113354 erased=13074432 raw=19412382 enc=1414606 span=2457272 codecs=0,0,24434,904,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=123896
+PR9 SOAK t=900s high=27139 commits=27139 rollups=1937 live=262112 written=3390898 erased=14925824 raw=20793758 enc=1516598 span=2633376 codecs=0,0,26168,971,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=133841
+PR9 SOAK t=960s high=28946 commits=28946 rollups=2069 live=262108 written=3672543 erased=16822272 raw=22170376 enc=1619615 span=2810720 codecs=0,0,27896,1050,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=142252
+PR9 SOAK t=1020s high=30828 commits=30828 rollups=2196 live=261780 written=3935805 erased=18309120 raw=23615427 enc=1726037 span=2994460 codecs=0,0,29704,1124,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=152608
+PR9 SOAK t=1080s high=32614 commits=32614 rollups=2333 live=259812 written=4175222 erased=19529728 raw=24985414 enc=1828214 span=3170060 codecs=0,0,31419,1195,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=161729
+PR9 SOAK t=1140s high=34457 commits=34457 rollups=2465 live=262080 written=4413663 erased=20639744 raw=26396108 enc=1933879 span=3351560 codecs=0,0,33186,1271,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=171861
+PR9 SOAK t=1200s high=36255 commits=36255 rollups=2599 live=261216 written=4655171 erased=21889024 raw=27781082 enc=2035895 span=3527580 codecs=0,0,34927,1328,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=180067
+PR9 SOAK t=1260s high=38061 commits=38061 rollups=2735 live=261376 written=4897501 erased=23134208 raw=29171261 enc=2138705 span=3704636 codecs=0,0,36672,1389,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=190289
+PR9 SOAK t=1320s high=39872 commits=39872 rollups=2867 live=261348 written=5123212 erased=24104960 raw=30560041 enc=2241128 span=3881568 codecs=0,0,38427,1445,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=198442
+PR9 SOAK t=1380s high=41631 commits=41631 rollups=3006 live=261880 written=5354269 erased=25235456 raw=31919277 enc=2341133 span=4053988 codecs=0,0,40130,1501,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=208510
+PR9 SOAK t=1440s high=43447 commits=43447 rollups=3145 live=261608 written=5625164 erased=26959872 raw=33319761 enc=2443492 span=4231024 codecs=0,0,41894,1553,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=216449
+PR9 SOAK t=1500s high=45274 commits=45274 rollups=3282 live=261796 written=5899592 erased=28712960 raw=34729359 enc=2547168 span=4409820 codecs=0,0,43663,1611,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=226438
+PR9 SOAK t=1560s high=47106 commits=47106 rollups=3407 live=262096 written=6154651 erased=30138368 raw=36133616 enc=2650835 span=4588852 codecs=0,0,45428,1678,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=234438
+PR9 SOAK t=1620s high=48937 commits=48937 rollups=3549 live=261632 written=6398983 erased=31379456 raw=37541305 enc=2755007 span=4768380 codecs=0,0,47200,1737,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=244692
+PR9 SOAK t=1680s high=50746 commits=50746 rollups=3688 live=262096 written=6637941 erased=32575488 raw=38939355 enc=2857205 span=4944980 codecs=0,0,48954,1792,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=253413
+PR9 SOAK t=1740s high=52528 commits=52528 rollups=3821 live=260816 written=6887402 erased=33976320 raw=40312892 enc=2958634 span=5119680 codecs=0,0,50679,1849,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=263051
+PR9 SOAK t=1800s high=54308 commits=54308 rollups=3955 live=260884 written=7130491 erased=35282944 raw=41684769 enc=3059491 span=5293736 codecs=0,0,52403,1905,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160 exp=271780
+PR9 SOAK_DONE sec=1820.9 high=54404 commits=54404 rollups=3963 written=7142063 erased=35336192 raw=41761396 enc=3064479 span=5302708 enc_us=88343490 dec_us=3649558 codecs=0,0,52498,1906,0,0 pf=0 err=0 heap=66832 ext=3811524 stack=1160
+PR9 REBOOTING...
+PR9 start state=2 schema=10 high=54404 gen=12779123365460965120 heap=180412 ext=7288356 comp_ctx=178736
+PR9 REBOOT PASS high=54404 gen=12779123365460965120 read=194 codecs=0,0,194,0,0,0 recovery_err=0
+PR9 ALL PASS

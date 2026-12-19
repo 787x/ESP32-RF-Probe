@@ -1204,6 +1204,11 @@
       auto_start: "开机自动实验",
       rf_gate: "RF Gate · 每次启动需确认",
       country: "设备监管区域",
+      compression: "历史压缩模式",
+      comp_level: "压缩等级 (1-9)",
+      comp_algo: "压缩算法策略",
+      comp_budget_us: "单条压缩预算 (us · 0 不限)",
+      comp_types: "按类型覆盖模式 (type:mode)",
     };
     function field(f) {
       let k = f.key,
@@ -1231,6 +1236,8 @@
           "写入错误累计达到阈值",
         ],
         "storage.mode": ["混合", "仅 RAM", "仅 Flash"],
+        "storage.compression": ["关闭 (OFF)", "兼容 (LEGACY)", "快速 (FAST)", "平衡 (BALANCED)", "最大压缩 (MAX)"],
+        "storage.comp_algo": ["自动", "仅紧凑编码 (CFE)", "LZ4", "Raw DEFLATE"],
       }[k];
       if (k === "job.mask") title = "监测协议";
       if (k === "job.minute")
@@ -1559,6 +1566,53 @@
     }
     function storage() {
       let s = state;
+      let cModes = ["OFF", "LEGACY", "FAST", "BALANCED", "MAX"];
+      let cRaw = +(s.compRaw || 0), cEnc = +(s.compEnc || 0), cSpan = +(s.compSpan || 0);
+      let bodyRatio = cEnc > 0 ? (cRaw / cEnc).toFixed(2) + "x" : "—";
+      let bodySave = cRaw > 0 ? ((1 - cEnc / cRaw) * 100).toFixed(1) + "%" : "—";
+      let codecs = Array.isArray(s.compCodecs) ? s.compCodecs : [0, 0, 0, 0, 0, 0];
+      let cLine =
+        "<p>压缩模式 <b>" +
+        (cModes[s.compMode] || "—") +
+        "</b>" +
+        (s.compLegacyLocked ? "（OTA 待验证 · 锁定 LEGACY）" : "") +
+        "　·　数据体压缩 " +
+        bodyRatio +
+        "（省 " +
+        bodySave +
+        "）　·　已省 " +
+        kib(s.compSaved || 0) +
+        "　·　原始/编码/含帧 " +
+        kib(cRaw) +
+        " / " +
+        kib(cEnc) +
+        " / " +
+        kib(cSpan) +
+        "</p><p class=\"sub\">编码分布：RAW " +
+        codecs[0] +
+        " · RLE " +
+        codecs[1] +
+        " · CFE " +
+        codecs[2] +
+        " · CFE+LZ4 " +
+        codecs[3] +
+        " · CFE+DEF " +
+        codecs[4] +
+        " · RAW+DEF " +
+        codecs[5] +
+        "　|　无收益回退 " +
+        (s.compFallbacks || 0) +
+        " · 压力降级 " +
+        (s.compPressureFallbacks || 0) +
+        "（含预算 " + (s.compBudgetFallbacks || 0) + " · 工作区不足 " + (s.compMemoryFallbacks || 0) + "）" +
+        "</p>";
+      if (Array.isArray(s.compTypes)) {
+        const labels = ["Wi-Fi", "AP", "CSI", "BLE", "802.15.4", "ED", "统计", "状态", "信道", "丢失", "归档", "诊断"];
+        cLine += "<details><summary>各类记录占用（原始 / 编码 / 含帧）</summary>" +
+          s.compTypes.map((v, i) => +v.raw ? "<p>" + labels[i] + "　" +
+            [v.raw, v.enc, v.span].map(n => kib(+n)).join(" / ") + "</p>" : "").join("") +
+          "</details>";
+      }
       return (
         '<progress max="' +
         (s.total || 1) +
@@ -1575,6 +1629,7 @@
         "　·　预计可用 " +
         (+s.forecast ? Math.round(+s.forecast / 60) + " 分钟" : "未知") +
         "</p>" +
+        cLine +
         table(
           ["索引", "最新 ID", "待写", "写入错误", "PSRAM 可用", "PSRAM 最低"],
           [

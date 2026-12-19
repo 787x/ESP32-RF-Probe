@@ -1,0 +1,72 @@
+{
+  "device": {
+    "chip": "ESP32-C5HR8",
+    "revision": "v1.2",
+    "cpu_mhz": 240,
+    "flash_mb": 16,
+    "psram_mb": 8,
+    "port": "COM6",
+    "mac": "10:bd:a3:ff:fe:f0:0a:38",
+    "esp_idf": "v5.5.4",
+    "gcc": "14.2.0"
+  },
+  "bench_5mode_same_input": {
+    "input_hash": "83a35209",
+    "records": 120,
+    "raw_bytes": 42458,
+    "modes": {
+      "OFF": {"enc": 42458, "span": 47488, "save_vs_legacy_pct": 0.0, "enc_avg_us": 49, "dec_avg_us": 84, "enc_kibs": 6989.7, "dec_kibs": 4090.7, "codecs": [120, 0, 0, 0, 0, 0]},
+      "LEGACY": {"enc": 15757, "span": 20704, "save_vs_legacy_pct": 0.0, "enc_avg_us": 58, "dec_avg_us": 62, "enc_kibs": 5954.7, "dec_kibs": 5504.2, "codecs": [0, 120, 0, 0, 0, 0]},
+      "FAST": {"enc": 9430, "span": 14368, "save_vs_legacy_pct": 30.60, "enc_avg_us": 176, "dec_avg_us": 156, "enc_kibs": 1955.5, "dec_kibs": 2202.0, "codecs": [0, 0, 117, 3, 0, 0]},
+      "BALANCED": {"enc": 8985, "span": 13920, "save_vs_legacy_pct": 32.77, "enc_avg_us": 530, "dec_avg_us": 278, "enc_kibs": 651.4, "dec_kibs": 1241.9, "codecs": [0, 0, 117, 0, 3, 0]},
+      "MAX": {"enc": 8985, "span": 13920, "save_vs_legacy_pct": 32.77, "enc_avg_us": 1264, "dec_avg_us": 364, "enc_kibs": 273.2, "dec_kibs": 948.9, "codecs": [0, 0, 117, 0, 3, 0]}
+    }
+  },
+  "soak_30min_comparison": {
+    "quota_bytes": 262144,
+    "legacy": {
+      "duration_s": 1803.4,
+      "high_id": 52857,
+      "commits": 52857,
+      "rollups": 3918,
+      "raw_bytes": 40928945,
+      "enc_bytes": 5740820,
+      "span_bytes": 7916876,
+      "written_bytes": 9807520,
+      "erased_bytes": 36085760,
+      "enc_us_total": 41952350,
+      "dec_us_total": 7195743,
+      "codecs": [0, 52857, 0, 0, 0, 0],
+      "pressure_fallbacks": 0,
+      "errors": 0,
+      "internal_min_bytes": 70912,
+      "psram_min_bytes": 3800620,
+      "stack_min_bytes": 7076,
+      "exported_bytes": 264299,
+      "reboot_pass": true,
+      "reboot_recovery_errors": 0
+    },
+    "max": {
+      "duration_s": 1808.0,
+      "high_id": 53074,
+      "commits": 53074,
+      "rollups": 3927,
+      "raw_bytes": 41070367,
+      "enc_bytes": 2932266,
+      "span_bytes": 5113524,
+      "written_bytes": 6886426,
+      "erased_bytes": 34074624,
+      "enc_us_total": 96275388,
+      "dec_us_total": 9634200,
+      "codecs": [0, 0, 51612, 1462, 0, 0],
+      "pressure_fallbacks": 0,
+      "errors": 0,
+      "internal_min_bytes": 71584,
+      "psram_min_bytes": 4778984,
+      "stack_min_bytes": 1156,
+      "exported_bytes": 280905,
+      "reboot_pass": true,
+      "reboot_recovery_errors": 0
+    }
+  }
+}

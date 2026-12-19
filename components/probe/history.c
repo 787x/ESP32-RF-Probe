@@ -8,6 +8,7 @@
 #include "history_internal.h"
 #include "monitor_internal.h"
 #include <string.h>
+extern bool pending_verification(void);
 
 #define EXTERNAL (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
 #define INTERNAL (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
@@ -22,10 +23,17 @@ static uint8_t privacy[sizeof(((probe_config_t *)0)->privacy)];
 static void receive(h_cache_t *c, unsigned ix, unsigned budget);
 static bool same_storage(const storage_config_t *a, const storage_config_t *b)
 {
-    if (memcmp(a, b, offsetof(storage_config_t, order)) || strcmp(a->order, b->order))
+    storage_config_t x = *a, y = *b;
+    x.compression = y.compression = 0;
+    x.comp_level = y.comp_level = 0;
+    x.comp_algo = y.comp_algo = 0;
+    x.comp_budget_us = y.comp_budget_us = 0;
+    memset(x.comp_types, 0, sizeof(x.comp_types));
+    memset(y.comp_types, 0, sizeof(y.comp_types));
+    if (memcmp(&x, &y, offsetof(storage_config_t, order)) || strcmp(x.order, y.order))
         return false;
     for (unsigned i = 0; i < STORAGE_TYPES; i++)
-        if (strcmp(a->rule[i], b->rule[i]))
+        if (strcmp(x.rule[i], y.rule[i]))
             return false;
     return true;
 }
@@ -213,6 +221,13 @@ void history_finish(const probe_config_t *cfg)
         return;
     xSemaphoreTake(guard, portMAX_DELAY);
     if (reuse) {
+        if (cfg) {
+            // same_storage already verified all non-compression settings.
+            store->config = cfg->storage;
+            ST.comp_mode_active = store->legacy_only && cfg->storage.compression > HCOMP_LEGACY
+                                      ? HCOMP_LEGACY : cfg->storage.compression;
+            ST.comp_legacy_locked = store->legacy_only;
+        }
         staging = reuse = false;
         leave();
         return;
@@ -299,8 +314,10 @@ static void receive(h_cache_t *c, unsigned ix, unsigned budget)
         h_consume(store, c, false);
     }
     monitor_queue_t q;
-    if (!monitor_queue(c->sub[ix], &q))
+    if (!monitor_queue(c->sub[ix], &q)) {
         h_queue(store, c, ix, &q);
+        c->queue[ix].queued = q.queued;
+    }
 }
 static void run(void *arg)
 {
@@ -320,6 +337,16 @@ static void run(void *arg)
             if (!ST.stopped)
                 h_snapshots(store, active, monitor_snapshot, esp_timer_get_time);
             store->maintenance = store->config.maintenance;
+            store->legacy_only = pending_verification();
+            unsigned cap_bytes = active->capacity * sizeof(history_record_t);
+            store->under_pressure =
+                (cap_bytes && ST.cache * 100 >= cap_bytes * store->config.high) ||
+                heap_caps_get_free_size(EXTERNAL) < store->config.reserve_kib * 1024;
+            for (unsigned i = 0; i < 2; ++i) {
+                const monitor_queue_t *q = &active->queue[i];
+                if (q->capacity && q->queued * 100 >= q->capacity * store->config.high)
+                    store->under_pressure = true;
+            }
             if (!active->flushing && !ST.write_limited &&
                 (ST.state == H_READY || ST.state == H_BLANK) && !(ST.stopped && ST.full) &&
                 !h_drain(store, active, store->config.writes, false) && !ST.stopped &&
@@ -376,6 +403,8 @@ void history_start(const probe_config_t *cfg)
         startup_error = ESP_ERR_NO_MEM;
         return;
     }
+    store->codec.comp = h_comp_ctx_alloc();
+    store->legacy_only = pending_verification();
     if (!partition || partition->encrypted || partition->address != 0x820000 ||
         partition->size != PROBE_HISTORY_BYTES)
         ST.state = H_NO_HW;
@@ -383,7 +412,7 @@ void history_start(const probe_config_t *cfg)
         h_mount(store, (h_io_t){read_flash, write_flash, erase_flash}, nonce());
     if (cfg)
         h_configure(store, &cfg->storage);
-    if (!readers_init() || xTaskCreate(run, "history", 5120, NULL, 3, &writer) != pdPASS) {
+    if (!readers_init() || xTaskCreate(run, "history", 8192, NULL, 3, &writer) != pdPASS) {
         startup_error = ESP_ERR_NO_MEM;
         return;
     }
@@ -430,7 +459,8 @@ esp_err_t history_status(history_status_t *out)
     out->internal_min = heap_caps_get_minimum_free_size(INTERNAL);
     out->external_min = heap_caps_get_minimum_free_size(EXTERNAL);
     out->cache_capacity = active ? active->capacity : 0;
-    out->allocated = sizeof(*store) + (active ? active->allocated : 0) + ST.sub_bytes;
+    out->allocated = sizeof(*store) + (store->codec.comp ? (uint32_t)h_comp_ctx_bytes() : 0) +
+                     (active ? active->allocated : 0) + ST.sub_bytes;
     out->warning = store->config.warn_kib && ST.written >= store->config.warn_kib * 1024ULL;
     int64_t elapsed = esp_timer_get_time() - since;
     if (elapsed > 0) {
