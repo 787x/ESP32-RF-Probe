@@ -98,6 +98,8 @@ static int cmp_time(const void *x, const void *y)
     return (a > b) - (a < b);
 }
 
+static void read_bench(uint64_t high);
+
 static void device_bench(void)
 {
     for (unsigned run = 0; run < 16; run++) {
@@ -189,7 +191,11 @@ static void device_bench(void)
         vTaskDelay(1);
     }
     VERIFY(s->free_pages == 1);
-    uint64_t high = s->status.high_id;
+    read_bench(s->status.high_id);
+}
+
+static void read_bench(uint64_t high)
+{
     int64_t begin = esp_timer_get_time();
     VERIFY(h_mount(s, io, GENERATION) && high == s->status.high_id);
     int64_t mount = esp_timer_get_time() - begin;
@@ -232,6 +238,21 @@ static void run_test(void)
     VERIFY(s && app && dst);
     h_codec_init(&s->codec, true);
     VERIFY(s->codec.comp);
+#ifdef PROBE_PR11_BENCH
+    // A reboot after a successful fill must never erase the fixture again.
+    if (h_mount(s, io, GENERATION) && s->status.high_id == 79638 &&
+        s->status.generation == GENERATION && s->used_pages == 1999) {
+        read_bench(79638);
+        return;
+    }
+    for (unsigned j = 0; j < H_ROWS; j++) {
+        rows[j] = heap_caps_malloc(sizeof(*rows[j]), MALLOC_CAP_SPIRAM);
+        VERIFY(rows[j]);
+    }
+    VERIFY(!esp_partition_erase_range(part, 0, part->size));
+    device_bench();
+    return;
+#endif
     probe_config_t cfg = probe_defaults();
     cfg.storage.enabled = 1;
     cfg.storage.compression = HCOMP_MAX;

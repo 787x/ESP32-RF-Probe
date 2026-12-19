@@ -561,7 +561,7 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
         STR(o, "commands",
             "status cap schema task config patch import validate validateImport reload "
             "defaults preset plan start pause resume stop cancel survey net.test table live channels "
-            "history flush format ack protect unprotect preview clear time report "
+            "history history.summary flush format ack protect unprotect preview clear time report "
             "targets.list targets.set targets.delete targets.migrate jobs.list jobs.set "
             "jobs.delete jobs.run jobs.cancel ota.begin ota.write ota.end ota.cancel ota.url "
             "reboot tls.install ap.bootstrap beacon.list beacon.replace beacon.preview beacon.confirm beacon.start beacon.stop beacon.status");
@@ -585,6 +585,11 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
         NUM(o, "beaconAirVerified", 0);
         NUM(o, "beacon24AirVerified", 0);
         NUM(o, "beacon5AirVerified", 0);
+        NUM(o, "summaryGroups", 1024);
+        NUM(o, "summaryJobs", 1);
+        STR(o, "summaryDimensions", "all type protocol band channel device ssid spectrum");
+        NUM(o, "summaryBucketMax", 2592000);
+        NUM(o, "summaryPage", 6);
         NUM(o, "historyFormatMax", 4);
         NUM(o, "historyBlockMax", H_INPUT);
         NUM(o, "historyBlockRows", H_ROWS);
@@ -652,7 +657,7 @@ static esp_err_t dispatch(const char *cmd, cJSON *p, cJSON *o, bool usb) {
             return ESP_ERR_INVALID_STATE;
         return IS("report") ? report_command(cmd, p, o) : jobs_command(cmd, p, o);
     }
-    if (IS("history") && !usb && effective && !effective->reporting.pull)
+    if ((IS("history") || IS("history.summary")) && !usb && effective && !effective->reporting.pull)
         return ESP_ERR_NOT_SUPPORTED;
     return history_rpc(cmd, p, o);
 }

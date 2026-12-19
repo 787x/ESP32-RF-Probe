@@ -14,7 +14,7 @@ typedef struct {
     uint8_t input[H_INPUT], wire[PAGE], trial[PAGE], migration[PAGE], pending_wire[PAGE];
     unsigned key, length, count;
 } h_block_t;
-#define RECENT 8192
+#define RECENT 1024
 typedef struct {
     // RAM only. The persisted directory never depends on compiler bitfield layout.
     uint64_t boot, first;
@@ -24,14 +24,15 @@ typedef struct {
     } id;
     uint32_t mask[H_BLOCKS];
     struct {
-        unsigned offset : 12;
-        unsigned words : 11;
-        unsigned rows : 6;
+        uint16_t start_word : 10;
+        uint16_t rows : 6;
     } unit[H_BLOCKS];
-    int64_t first_us, last_us;
+    // Independent 10-bit spans (words minus one) for partial salvage.
+    uint8_t length_low[H_BLOCKS], length_high[H_BLOCKS / 4];
+    int64_t first_us, last_us, min_stamp;
     uint16_t used, live;
     uint8_t count, type, channel, protocol;
-    bool hr4, sealed, rolled, mixed, incompatible;
+    bool hr4, sealed, rolled, mixed, incompatible, mixed_radio;
 } h_page_t;
 typedef struct {
     bool (*read)(unsigned, void *, unsigned);
@@ -43,12 +44,13 @@ typedef struct {
     storage_config_t config;
     history_rule_t rules[STORAGE_TYPES];
     history_range_t locks[LOCKS];
-    uint64_t serial, boot, checkpoint;
+    uint64_t serial, boot, checkpoint, removals;
     int64_t now;
     uint32_t plan, marker;
     unsigned retire, slot, head, free_pages, maintenance, sweep;
     // Zero is not a valid hint because the control area precedes the data pages.
     uint32_t recent[RECENT];
+    uint16_t by_first[PAGES], sorted_count;
     uint16_t occupied[PAGES], used_pages;
     bool initial_torn, allocated[PAGES], under_pressure, legacy_only;
     h_page_t pages[PAGES];
@@ -75,5 +77,10 @@ bool h_victim(h_store_t *s, unsigned t, history_victim_t *out);
 bool h_maintain(h_store_t *s);
 bool h_erase_record(h_store_t *s, uint64_t id);
 void h_space(h_store_t *s);
+// Synchronous visitor under the caller's lock. The row is borrowed only for
+// this call. The visitor must not re-enter the store or retain the pointer.
+typedef void (*h_visit_fn)(void *, const history_record_t *);
+history_result_t h_visit(h_store_t *s, const history_filter_t *f, history_cursor_t *c,
+                         history_range_t *gap, h_visit_fn visit, void *context);
 history_result_t h_next(h_store_t *s, const history_filter_t *f, history_cursor_t *c,
                         history_record_t *r, history_range_t *gap);

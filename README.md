@@ -210,3 +210,7 @@ python tests/check_monitor.py capture.log
 测试版使用链接器包装模拟 NVS 无空闲页、版本过新、快照缺失、读取错误、写入和提交失败，正式版不链接该包装。测试通过指定调用次数，在首次或回滚阶段模拟 API 返回错误。被拦截的 set_str 调用不会进入底层写入，commit 错误为合成故障。测试重新打开 NVS 核对未拦截写入的实际结果；未模拟 writeItem 内部部分写入、Flash 驱动故障、写入期间复位或掉电，不能证明掉电原子性。测试会故意在测试命名空间写入一份非法配置，验证未被自动覆盖后显式恢复。断言失败时串口打印 TEST FAIL 和行号并暂停测试任务。用 `python tests/check_device.py capture.log` 检查一次完整串口记录，失败、缺失阶段或顺序异常均返回非零退出码。用 `python tests/check_layout.py build-pr2-test` 核对六个分区的类型、子类型、起始地址和容量。
 
 配置测试使用 probe_test。首次故障恢复后和模式 0、2 后分别软件重启，模式 4 的恢复测试后再次重启进模式 1。测试固件会自动开启被动监测。短测为 12 秒，长测使用 -DPROBE_SOAK=ON，持续 1810 秒。ALL PASS 后保存非默认配置并等待 POWER_CYCLE_REQUIRED。此时才完全断电再接电。用 `python tests/check_device.py before.log after.log` 核对两份日志，人工确认另记。测试固件清理检查点后下一次启动会重新测试。最后切回正式构建，注意隔离 CMake 缓存。
+
+## 端侧历史分析
+
+在「Wi-Fi」或「历史与分析」选择「长期历史」后点击「分析 / 重试」，设备遍历保留记录，只传回分组统计。支持按启动查看未校时数据，或按 UTC 跨天分析。见 [使用说明](docs/USER_GUIDE.md#长期历史分析) 和 [PR11 实现与验证](docs/PR11_ANALYTICS.md)。

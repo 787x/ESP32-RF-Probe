@@ -114,7 +114,7 @@ void history_field(probe_field_t *f)
     if (!strcmp(k, "soft_mask"))
         f->format = "one bit per storage.rule index, 1 allows borrowing above maxKiB";
     if (!strcmp(k, "query_budget"))
-        f->format = "maximum inspected IDs per request";
+        f->format = "IDs per cursor step, blocks per filtered summary step";
     if (!strcmp(k, "order"))
         f->dependency = "overflow=ordered, 4 requires age_s and rollup_s";
     if (!strcmp(k, "channel"))

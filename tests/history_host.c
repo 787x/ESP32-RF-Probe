@@ -222,7 +222,7 @@ static void faults(void)
     assert(!append(OBS_ED, 2));
     mount_flash();
     assert(get(2).event.sequence == 102);
-    flash[s.head * PAGE + s.pages[s.head].unit[1].offset + 28] ^= 1;
+    flash[s.head * PAGE + s.pages[s.head].unit[1].start_word*4 + 28] ^= 1;
     assert(!h_mount(&s, io, 42) && s.status.state == H_CORRUPT && get(1).event.sequence == 101);
     assert(!append(OBS_ED, 3));
     reset();
@@ -461,7 +461,7 @@ static void checkpoints(void)
     }
     // The first or middle bad CRC cannot make the remaining records vanish.
     reset();for(int i=1;i<=6;i++)assert(append(OBS_ED,i));
-    flash[s.head*PAGE+s.pages[s.head].unit[2].offset+28]^=1;
+    flash[s.head*PAGE+s.pages[s.head].unit[2].start_word*4+28]^=1;
     unsigned before=erases;
     assert(!h_mount(&s,io,42)&&s.status.state==H_CORRUPT);
     for(unsigned i=1;i<=6;i++)if(i!=3)assert(get(i).event.sequence==100+i);

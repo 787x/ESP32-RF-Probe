@@ -494,6 +494,7 @@ static void executor(void *arg) {
     tick:
         if (restart_at && NOW >= restart_at)
             esp_restart();
+        summary_tick();
         ota_tick();
         beacon_tick();
         if (beacon_busy()) continue;

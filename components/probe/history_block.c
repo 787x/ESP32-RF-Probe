@@ -1,5 +1,6 @@
 #include "history_store.h"
 #include <string.h>
+#include <stddef.h>
 #ifdef ESP_PLATFORM
 #include "esp_timer.h"
 #endif
@@ -144,7 +145,13 @@ bool h_unpack(h_store_t *s, uint8_t *p, unsigned n, unsigned key)
         unsigned size = h_get(src + pos, 2);
         pos += 2;
         history_record_t *r = &b->rows[j];
-        memset(r, 0, sizeof(*r));
+        // ED only touches the first byte of the union. On consecutive ED blocks
+        // the rest is already zero (only this decoder writes the block cache).
+        if (p[24] == OBS_ED && r->event.meta.type == OBS_ED) {
+            memset(r, 0, offsetof(monitor_event_t, dbm) + sizeof(r->event.dbm));
+            memset(&r->generation, 0, sizeof(*r) - offsetof(history_record_t, generation));
+        } else
+            memset(r, 0, sizeof(*r));
         if (!size || size > H_MAX - H_HEADER || size > len - pos ||
             !h_delta_decode(src + pos, size, p[24], r, &pred) || r->pending || r->token ||
             r->rolled || !(r->raw_bytes = h_raw_length(&s->codec, r)))
