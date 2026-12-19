@@ -944,23 +944,6 @@ static unsigned find_victim(h_store_t *s, unsigned t, bool same, const char *ord
     }
     return 0;
 }
-bool h_victim(h_store_t *s, unsigned t, history_victim_t *out)
-{
-    if (t >= STORAGE_TYPES || !writable(s) || STATUS.write_limited)
-        return false;
-    unsigned max = s->rules[t].quota * 1024u;
-    bool same = max && !(s->config.soft_mask & (1u << t)) && STATUS.bytes[t] >= max;
-    if (!same && s->free_pages <= 1) {
-        for (unsigned u = 0; u < s->used_pages; u++) {
-            h_page_t *a = s->pages + s->occupied[u];
-            if (!a->live) {
-                *out = (history_victim_t){{0, 0}, a->type, 0, PAGE};
-                return true;
-            }
-        }
-    }
-    return !s->config.overflow && find_victim(s, t, same, s->config.order, out);
-}
 static bool fits(h_store_t *s, const h_page_t *a, const history_record_t *r, unsigned bytes,
                  bool hr4, int64_t last_us)
 {
@@ -1236,14 +1219,16 @@ static bool rollup(h_store_t *s, unsigned i)
 // Encode sparse IDs as singleton units so gaps cannot be resurrected.
 typedef struct {
     const history_record_t *record;
-    unsigned need, destination;
-    bool hr4;
+    unsigned need, destination, reserve, program;
+    bool hr4, migrated;
     int64_t last_us;
 } append_plan_t;
 
-static bool evacuate(h_store_t *s, unsigned src, unsigned reason, const append_plan_t *plan)
+static bool evacuate(h_store_t *s, unsigned src, unsigned reason, const append_plan_t *plan,
+                     history_victim_t *preview)
 {
     h_page_t *a = &s->pages[src];
+    history_range_t victims = {0};
     unsigned dst = 0, kept = 0, bytes = 0, removed = 0;
     for (unsigned k = 1; k <= PAGES - CONTROL; k++) {
         unsigned i = CONTROL + (src - CONTROL + k) % (PAGES - CONTROL);
@@ -1274,6 +1259,9 @@ static bool evacuate(h_store_t *s, unsigned src, unsigned reason, const append_p
             if (!id)
                 continue;
             if (reason && !locked(s, id) && (reason != 2 || archived(s, id))) {
+                if (!removed)
+                    victims.first = id;
+                victims.last = id;
                 removed++;
                 continue;
             }
@@ -1335,7 +1323,20 @@ static bool evacuate(h_store_t *s, unsigned src, unsigned reason, const append_p
         (bytes > a->live && (STATUS.live - a->live + bytes + reserve > STATUS.quota ||
                              (s->rules[t].quota && !(s->config.soft_mask & (1u << t)) &&
                               after > s->rules[t].quota * 1024u))) ||
-        !budget(s, bytes + 2 * CONTROL_COST + 4))
+        (plan && STATUS.live - a->live + bytes + plan->need + plan->reserve > STATUS.quota))
+        return false;
+    // Every survivor type stays above its minimum, so the append reserve is unchanged.
+    if (plan && t == plan->record->event.meta.type && s->rules[t].quota &&
+        !(s->config.soft_mask & (1u << t)) && after + plan->need > s->rules[t].quota * 1024u)
+        return false;
+    unsigned cost = bytes + 2 * CONTROL_COST + 4 + (plan ? plan->program : 0);
+    if (preview) {
+        if (s->config.limit_kib && STATUS.written + cost > s->config.limit_kib * 1024ULL)
+            return false;
+        *preview = (history_victim_t){victims, t, reason, a->live - bytes};
+        return true;
+    }
+    if (!budget(s, cost))
         return false;
     s->retire = dst;
     if (!checkpoint(s)) {
@@ -1355,11 +1356,12 @@ static bool evacuate(h_store_t *s, unsigned src, unsigned reason, const append_p
 }
 
 static bool reclaim(h_store_t *s, unsigned t, bool same, const char *order,
-                    const append_plan_t *plan)
+                    append_plan_t *plan, history_victim_t *preview)
 {
-    if (!s->maintenance || !writable(s))
+    if ((!preview && !s->maintenance) || !writable(s))
         return false;
-    s->maintenance--;
+    if (!preview)
+        s->maintenance--;
     history_victim_t v;
     while (*order) {
         // Exhaust this policy before considering a less restrictive one.
@@ -1367,7 +1369,7 @@ static bool reclaim(h_store_t *s, unsigned t, bool same, const char *order,
         unsigned i = find_victim(s, t, same, policy, &v);
         if (!i) {
             unsigned reason = *order++ - '0';
-            if (!plan || (reason != 5 && reason != 2))
+            if ((!plan && !preview) || (reason != 5 && reason != 2))
                 continue;
             for (unsigned u = 0; u < s->used_pages; u++) {
                 unsigned src = s->occupied[u];
@@ -1375,12 +1377,19 @@ static bool reclaim(h_store_t *s, unsigned t, bool same, const char *order,
                 if (!a->hr4 || !a->live || (same && a->type != t) ||
                     (reason == 2 && !archived(s, a->first)))
                     continue;
-                if (evacuate(s, src, reason, plan))
+                if (evacuate(s, src, reason, plan, preview)) {
+                    if (plan)
+                        plan->migrated = true;
                     return true;
+                }
                 if (!writable(s) || STATUS.write_limited)
                     return false;
             }
             continue;
+        }
+        if (preview) {
+            *preview = v;
+            return true;
         }
         if (v.reason != 4)
             return release(s, i, v.reason);
@@ -1396,6 +1405,23 @@ static bool reclaim(h_store_t *s, unsigned t, bool same, const char *order,
         s->maintenance--;
     }
     return false;
+}
+bool h_victim(h_store_t *s, unsigned t, history_victim_t *out)
+{
+    if (t >= STORAGE_TYPES || !writable(s) || STATUS.write_limited)
+        return false;
+    unsigned max = s->rules[t].quota * 1024u;
+    bool same = max && !(s->config.soft_mask & (1u << t)) && STATUS.bytes[t] >= max;
+    if (!same && s->free_pages <= 1) {
+        for (unsigned u = 0; u < s->used_pages; u++) {
+            h_page_t *a = s->pages + s->occupied[u];
+            if (!a->live) {
+                *out = (history_victim_t){{0, 0}, a->type, 0, PAGE};
+                return true;
+            }
+        }
+    }
+    return !s->config.overflow && reclaim(s, t, same, s->config.order, NULL, out);
 }
 bool h_maintain(h_store_t *s)
 {
@@ -1416,10 +1442,10 @@ bool h_maintain(h_store_t *s)
         h_page_t *a = &s->pages[i];
         if (a->hr4 && a->used >= 3 * PAGE / 4 && a->live < PAGE / 4) {
             s->maintenance--;
-            return evacuate(s, i, 0, NULL);
+            return evacuate(s, i, 0, NULL, NULL);
         }
     }
-    return reclaim(s, 0, false, s->config.age_s ? "14" : "1", NULL);
+    return reclaim(s, 0, false, s->config.age_s ? "14" : "1", NULL, NULL);
 }
 static unsigned append(h_store_t *s, history_record_t *r, history_record_t **rows, unsigned count)
 {
@@ -1521,8 +1547,12 @@ static unsigned append(h_store_t *s, history_record_t *r, history_record_t **row
         }
         if (!budget(s, n + 4 + CONTROL_COST + 4))
             return false;
-        append_plan_t plan = {r, need, k, take != 0, last_us};
-        if (!reclaim(s, t, same, s->config.order, &plan)) {
+        // Migration reuses both codec buffers. Preserve the exact budgeted bytes:
+        // retrying compression under a time limit may select a larger encoding.
+        uint8_t *wire = take ? s->block.wire : s->codec.wire;
+        memcpy(s->block.pending_wire, wire, n);
+        append_plan_t plan = {r, need, k, reserve, n + 4, take != 0, false, last_us};
+        if (!reclaim(s, t, same, s->config.order, &plan, NULL)) {
             if (STATUS.error || STATUS.write_limited)
                 return false;
             if (take) {
@@ -1530,6 +1560,14 @@ static unsigned append(h_store_t *s, history_record_t *r, history_record_t **row
                 continue;
             }
             break;
+        }
+        if (plan.migrated) {
+            memcpy(wire, s->block.pending_wire, n);
+            s->block.length = n;
+            k = destination(s, r, need, 0, take != 0, last_us);
+            if (!k || (!s->pages[k].count && s->free_pages <= 1))
+                return fault(s, H_CORRUPT);
+            return take ? (commit_block(s, k, take) ? take : 0) : commit(s, r, k, n);
         }
     }
     STATUS.full = STATUS.state == H_READY && !STATUS.write_limited;

@@ -156,6 +156,8 @@ static void reclaim_order(void)
         if (i == 1)
             assert(h_ack(&store, 0, 31));
     }
+    history_victim_t v;
+    assert(h_victim(&store, OBS_ED, &v) && v.reason == 2 && v.ids.first == 1 && v.ids.last == 31);
     source[0].event.meta.boot_id = 18;
     assert(h_append_batch(&store, batch, 1));
     assert(store.status.evicted[2] == 31 && !store.status.evicted[5]);
@@ -163,6 +165,43 @@ static void reclaim_order(void)
     history_record_t r;
     assert(!lookup(31, &r) && lookup(32, &r) && lookup(545, &r));
     puts("PASS partial ACK eviction before oldest");
+}
+
+static void sparse_limits(void)
+{
+    for (unsigned first = 30; first <= 32; first++) {
+        reset(4, 4096, 4096);
+        strcpy(store.config.order, "5");
+        fill(OBS_ED, 1);
+        for (unsigned i = 1; i <= 17; i++) {
+            for (unsigned j = 0; j < H_ROWS; j++)
+                source[j].event.meta.boot_id = i;
+            assert(h_append_batch(&store, batch, H_ROWS) == H_ROWS);
+        }
+        assert(h_protect(&store, (history_range_t){first, 544}, true));
+        store.config.limit_kib = first == 32 ? 5 : 0;
+        uint64_t written = store.status.written;
+        history_victim_t v;
+        assert(h_victim(&store, OBS_ED, &v) && v.reason == 5 && v.ids.first == 1 &&
+               v.ids.last == first - 1 && store.status.written == written);
+        source[0].event.meta.boot_id = 18;
+        bool success = first == 31;
+        assert(h_append_batch(&store, batch, 1) == success);
+        if (!success) {
+            assert(store.status.written == written && !store.status.migration_program);
+            assert(first == 32 ? store.status.write_limited : store.status.full);
+        }
+        assert(h_mount(&store, io, 1));
+        history_record_t r;
+        assert(store.status.count[OBS_ED] == (success ? 515 : 544));
+        for (unsigned id = 1; id <= 544; id++) {
+            assert(lookup(id, &r) == (!success || id >= first));
+            if (id >= first)
+                assert(r.protected_record);
+        }
+        assert(lookup(545, &r) == success);
+    }
+    puts("PASS sparse preview, quota and program budget after remount");
 }
 
 static void full_partition(void)
@@ -384,6 +423,7 @@ int main(void)
     cross();
     malformed();
     reclaim_order();
+    sparse_limits();
     full_partition();
     rollup_cuts();
     faults();

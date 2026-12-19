@@ -11,7 +11,7 @@
 #define H_BLOCKS (PAGE / 64u) // minimum physical HR4 span, including bitmap
 typedef struct {
     history_record_t rows[H_ROWS];
-    uint8_t input[H_INPUT], wire[PAGE], trial[PAGE], migration[PAGE];
+    uint8_t input[H_INPUT], wire[PAGE], trial[PAGE], migration[PAGE], pending_wire[PAGE];
     unsigned key, length, count;
 } h_block_t;
 #define RECENT 8192
