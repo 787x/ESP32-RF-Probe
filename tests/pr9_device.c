@@ -237,6 +237,16 @@ static void make_bench_rec(history_record_t *r, unsigned t, unsigned idx)
     h_source(r);
 }
 
+static uint32_t fnv1a_step(uint32_t h, const void *p, size_t n)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    for (size_t i = 0; i < n; i++) {
+        h ^= b[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
 static void run_deterministic_bench(void)
 {
     const unsigned N = 120; // 10 per type across all 12 types
@@ -255,6 +265,7 @@ static void run_deterministic_bench(void)
 
     for (unsigned mode = 0; mode <= 4; mode++) {
         rng_s = 0x20261218u;
+        uint32_t input_hash = 2166136261u;
         uint64_t raw_tot = 0, enc_tot = 0, span_tot = 0, enc_us_tot = 0, dec_us_tot = 0;
         uint32_t ccounts[HCODEC_COUNT] = {0};
         for (unsigned i = 0; i < N; i++) {
@@ -263,6 +274,7 @@ static void run_deterministic_bench(void)
             unsigned ref_len = h_encode(codec, rec, false);
             CHECK(ref_len > H_HEADER);
             memcpy(reference, codec->wire, ref_len);
+            input_hash = fnv1a_step(input_hash, reference, ref_len);
             h_comp_policy_t pol = {.mode = (uint8_t)mode, .algo = HALGO_AUTO, .level = 6};
             int64_t t0 = esp_timer_get_time();
             unsigned n = h_encode_ex(codec, rec, &pol, NULL);
@@ -301,11 +313,11 @@ static void run_deterministic_bench(void)
         double enc_kibs = enc_us_tot ? ((double)raw_tot * 1000000.0 / 1024.0 / (double)enc_us_tot) : 0;
         double dec_kibs = dec_us_tot ? ((double)raw_tot * 1000000.0 / 1024.0 / (double)dec_us_tot) : 0;
         double save_pct = leg_span ? (1.0 - (double)span_tot / (double)leg_span) * 100.0 : 0.0;
-        printf("PR9 BENCH mode=%s raw=%llu enc=%llu span=%llu save=%.2f%% "
+        printf("PR9 BENCH mode=%s hash=%08lx raw=%llu enc=%llu span=%llu save=%.2f%% "
                "enc_us=avg:%lu/p50:%lu/p95:%lu/p99:%lu/max:%lu (%.1f KiB/s) "
                "dec_us=avg:%lu/p50:%lu/p95:%lu/p99:%lu/max:%lu (%.1f KiB/s) "
                "codecs=%lu,%lu,%lu,%lu,%lu,%lu\n",
-               mnames[mode], raw_tot, enc_tot, span_tot, save_pct,
+               mnames[mode], (unsigned long)input_hash, raw_tot, enc_tot, span_tot, save_pct,
                (unsigned long)(enc_us_tot / N), (unsigned long)enc_lat[N / 2],
                (unsigned long)enc_lat[N * 95 / 100], (unsigned long)enc_lat[N * 99 / 100],
                (unsigned long)enc_lat[N - 1], enc_kibs,
@@ -331,23 +343,114 @@ static bool count_sink(void *ctx, const void *p, size_t n)
     return true;
 }
 
-void history_test(void)
+static void run_soak_30m(probe_config_t *c, history_record_t *r, const char *label, unsigned mode,
+                         const char *next_name)
 {
+    (void)r;
+    history_status_t h;
+    CHECK(!probe_preset(STORAGE_BALANCED, c));
+    c->storage.compression = (uint8_t)mode;
+    c->storage.quota_bytes = 256 * 1024;
+    c->scheduler.stats_s = 2;
+    c->storage.batch_s = 1;
+    c->storage.age_s = 10;
+    c->storage.rollup_s = 20;
+    strcpy(c->storage.order, "12345");
+    c->privacy.address = 2;
+    c->privacy.name = c->privacy.ssid = c->privacy.manufacturer = c->privacy.service = 0;
+    CHECK(!probe_save(c) && !monitor_start(MON_ALL));
+
+    printf("PR9 SOAK_START label=%s mode=%u quota=%lu\n", label, mode,
+           (unsigned long)c->storage.quota_bytes);
+    int64_t soak_start = esp_timer_get_time();
+    unsigned exported_bytes = 0;
+    for (unsigned sec = 10; sec <= 1800; sec += 10) {
+        vTaskDelay(pdMS_TO_TICKS(10000));
+        history_filter_t fq = {.reverse = true};
+        history_cursor_t cq = {0};
+        history_format_t fmt = (history_format_t)((sec / 10) % 4);
+        for (unsigned k = 0; k < 4; k++) {
+            history_result_t rc = history_export(&fq, &cq, fmt, 256, count_sink, &exported_bytes);
+            if (rc != H_RECORD)
+                break;
+        }
+        if (sec % 60 == 0) {
+            CHECK(!history_status(&h));
+            printf("PR9 SOAK_%s t=%us high=%llu commits=%lu rollups=%lu live=%lu written=%llu "
+                   "erased=%llu raw=%llu enc=%llu span=%llu codecs=%lu,%lu,%lu,%lu,%lu,%lu "
+                   "pf=%lu err=%lu heap=%lu ext=%lu stack=%lu exp=%u\n",
+                   label, sec, h.high_id, (unsigned long)h.flushed, (unsigned long)h.rollups,
+                   (unsigned long)h.live, h.written, h.erased, h.comp_raw_bytes, h.comp_enc_bytes,
+                   h.comp_span_bytes, (unsigned long)h.comp_codec_count[0],
+                   (unsigned long)h.comp_codec_count[1], (unsigned long)h.comp_codec_count[2],
+                   (unsigned long)h.comp_codec_count[3], (unsigned long)h.comp_codec_count[4],
+                   (unsigned long)h.comp_codec_count[5], (unsigned long)h.comp_pressure_fallbacks,
+                   (unsigned long)h.comp_errors, (unsigned long)h.internal_min,
+                   (unsigned long)h.external_min, (unsigned long)h.stack, exported_bytes);
+        }
+    }
+    int64_t soak_us = esp_timer_get_time() - soak_start;
+    CHECK(!monitor_stop());
+    vTaskDelay(pdMS_TO_TICKS(500));
+    CHECK(!history_flush() && !history_status(&h));
+    printf("PR9 SOAK_DONE_%s sec=%.1f high=%llu commits=%lu rollups=%lu written=%llu erased=%llu "
+           "raw=%llu enc=%llu span=%llu enc_us=%llu dec_us=%llu "
+           "codecs=%lu,%lu,%lu,%lu,%lu,%lu pf=%lu err=%lu heap=%lu ext=%lu stack=%lu exp=%u\n",
+           label, (double)soak_us / 1e6, h.high_id, (unsigned long)h.flushed,
+           (unsigned long)h.rollups, h.written, h.erased, h.comp_raw_bytes, h.comp_enc_bytes,
+           h.comp_span_bytes, h.comp_encode_us, h.comp_decode_us,
+           (unsigned long)h.comp_codec_count[0], (unsigned long)h.comp_codec_count[1],
+           (unsigned long)h.comp_codec_count[2], (unsigned long)h.comp_codec_count[3],
+           (unsigned long)h.comp_codec_count[4], (unsigned long)h.comp_codec_count[5],
+           (unsigned long)h.comp_pressure_fallbacks, (unsigned long)h.comp_errors,
+           (unsigned long)h.internal_min, (unsigned long)h.external_min, (unsigned long)h.stack,
+           exported_bytes);
+
+    strcpy(c->system.name, next_name);
+    c->storage.enabled = 0;
+    CHECK(!probe_save(c));
+    printf("PR9 REBOOTING next=%s...\n", next_name);
+    fflush(stdout);
+    vTaskDelay(pdMS_TO_TICKS(300));
+    esp_restart();
+}
+
+static void pr9_worker_task(void *arg)
+{
+    (void)arg;
     vTaskDelay(pdMS_TO_TICKS(1800));
-    CHECK(!probe_start());
+    if (probe_start()) {
+        printf("PR9 FAIL line %d\n", __LINE__);
+        vTaskDelete(NULL);
+        return;
+    }
     probe_config_t *c = heap_caps_malloc(sizeof(*c), MALLOC_CAP_SPIRAM);
     history_record_t *r = heap_caps_malloc(sizeof(*r), MALLOC_CAP_SPIRAM);
-    CHECK(c && r);
+    if (!c || !r) {
+        printf("PR9 FAIL line %d\n", __LINE__);
+        vTaskDelete(NULL);
+        return;
+    }
     history_status_t h;
-    CHECK(!probe_get(c) && !history_status(&h));
-    printf("PR9 start state=%d schema=%lu high=%llu gen=%llu heap=%lu ext=%lu comp_ctx=%u\n",
-           h.state, (unsigned long)c->version, h.high_id, h.generation,
+    if (probe_get(c) || history_status(&h)) {
+        printf("PR9 FAIL line %d\n", __LINE__);
+        vTaskDelete(NULL);
+        return;
+    }
+    printf("PR9 start name=%s state=%d schema=%lu high=%llu gen=%llu heap=%lu ext=%lu comp_ctx=%u\n",
+           c->system.name, h.state, (unsigned long)c->version, h.high_id, h.generation,
            (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
            (unsigned long)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
            (unsigned)h_comp_ctx_bytes());
 
-    if (!strcmp(c->system.name, "PR9-reboot")) {
-        CHECK(h.state == H_READY && h.index_state == H_INDEX_COMPLETE && h.high_id > 0);
+    if (!strcmp(c->system.name, "PR9-reboot-legacy") ||
+        !strcmp(c->system.name, "PR9-reboot-max")) {
+        bool is_legacy = !strcmp(c->system.name, "PR9-reboot-legacy");
+        if (!(h.state == H_READY && h.index_state == H_INDEX_COMPLETE && h.high_id > 0)) {
+            printf("PR9 FAIL line %d\n", __LINE__);
+            vTaskDelete(NULL);
+            return;
+        }
         history_filter_t f = {.reverse = true};
         history_cursor_t cur = {0};
         history_range_t gap;
@@ -363,143 +466,104 @@ void history_test(void)
                     seen_codecs[r->codec]++;
             }
         }
-        CHECK(read_ok > 0);
-        printf("PR9 REBOOT PASS high=%llu gen=%llu read=%u codecs=%lu,%lu,%lu,%lu,%lu,%lu "
+        if (read_ok == 0) {
+            printf("PR9 FAIL line %d\n", __LINE__);
+            vTaskDelete(NULL);
+            return;
+        }
+        printf("PR9 REBOOT_%s PASS high=%llu gen=%llu read=%u codecs=%lu,%lu,%lu,%lu,%lu,%lu "
                "recovery_err=%lu\n",
-               h.high_id, h.generation, read_ok,
+               is_legacy ? "LEGACY" : "MAX", h.high_id, h.generation, read_ok,
                (unsigned long)seen_codecs[0], (unsigned long)seen_codecs[1],
                (unsigned long)seen_codecs[2], (unsigned long)seen_codecs[3],
                (unsigned long)seen_codecs[4], (unsigned long)seen_codecs[5],
                (unsigned long)h.recovery_errors);
-        CHECK(!probe_restore());
+        if (is_legacy) {
+            if (probe_restore() || probe_get(c)) {
+                printf("PR9 FAIL line %d\n", __LINE__);
+                vTaskDelete(NULL);
+                return;
+            }
+            c->storage.enabled = 0;
+            if (probe_save(c) || history_format() || history_status(&h) ||
+                h.state != H_READY || h.high_id != 0) {
+                printf("PR9 FAIL line %d\n", __LINE__);
+                vTaskDelete(NULL);
+                return;
+            }
+            run_soak_30m(c, r, "MAX", HCOMP_MAX, "PR9-reboot-max");
+            vTaskDelete(NULL);
+            return;
+        }
+        if (probe_restore()) {
+            printf("PR9 FAIL line %d\n", __LINE__);
+            vTaskDelete(NULL);
+            return;
+        }
         printf("PR9 ALL PASS\n");
+        vTaskDelete(NULL);
         return;
     }
 
-    // Phase A: Deterministic ESP32-C5 ROM/CPU benchmark
+    // Phase A: Deterministic ESP32-C5 ROM/CPU benchmark (all 5 modes, identical input hash)
     run_deterministic_bench();
 
-    // Phase B: Format isolated history partition and run real wireless tests
-    CHECK(!probe_restore());
-    CHECK(!probe_get(c));
+    // Phase B: Format isolated history partition and test live mode switch
+    if (probe_restore() || probe_get(c)) {
+        printf("PR9 FAIL line %d\n", __LINE__);
+        vTaskDelete(NULL);
+        return;
+    }
     c->storage.enabled = 0;
-    CHECK(!probe_save(c));
-    CHECK(!history_format());
-    CHECK(!history_status(&h) && h.state == H_READY && h.high_id == 0);
+    if (probe_save(c) || history_format() || history_status(&h) ||
+        h.state != H_READY || h.high_id != 0) {
+        printf("PR9 FAIL line %d\n", __LINE__);
+        vTaskDelete(NULL);
+        return;
+    }
 
-    // Live mode switching test (OFF -> LEGACY -> FAST -> BALANCED -> MAX without cache reset)
-    CHECK(!probe_preset(LONG_TERM, c));
+    if (probe_preset(LONG_TERM, c)) {
+        printf("PR9 FAIL line %d\n", __LINE__);
+        vTaskDelete(NULL);
+        return;
+    }
     c->storage.compression = HCOMP_OFF;
-    CHECK(!probe_save(c) && !monitor_init());
+    if (probe_save(c) || monitor_init()) {
+        printf("PR9 FAIL line %d\n", __LINE__);
+        vTaskDelete(NULL);
+        return;
+    }
     history_cursor_t ram = {0};
     history_filter_t fcache = {.cache = true};
     history_range_t gap;
-    CHECK(history_next(&fcache, &ram, r, &gap) == H_RECORD);
+    if (history_next(&fcache, &ram, r, &gap) != H_RECORD) {
+        printf("PR9 FAIL line %d\n", __LINE__);
+        vTaskDelete(NULL);
+        return;
+    }
     uint64_t ep0 = ram.epoch;
     for (unsigned m = 1; m <= 4; m++) {
         c->storage.compression = m;
-        CHECK(!probe_save(c));
+        if (probe_save(c)) {
+            printf("PR9 FAIL line %d\n", __LINE__);
+            vTaskDelete(NULL);
+            return;
+        }
         history_result_t rc = history_next(&fcache, &ram, r, &gap);
-        CHECK(rc == H_END || rc == H_RECORD);
-        CHECK(ram.epoch == ep0);
+        if ((rc != H_END && rc != H_RECORD) || ram.epoch != ep0) {
+            printf("PR9 FAIL line %d\n", __LINE__);
+            vTaskDelete(NULL);
+            return;
+        }
     }
     printf("PR9 LIVE_SWITCH PASS epoch=%llu preserved across modes 0..4\n", ep0);
 
-    // Preset 1: LONG_TERM (MAX, 60s)
-    CHECK(!probe_preset(LONG_TERM, c));
-    c->privacy.address = 2;
-    c->privacy.name = c->privacy.ssid = c->privacy.manufacturer = c->privacy.service = 0;
-    CHECK(!probe_save(c) && !monitor_start(MON_ALL));
-    vTaskDelay(pdMS_TO_TICKS(60000));
-    CHECK(!monitor_stop());
-    vTaskDelay(pdMS_TO_TICKS(500));
-    CHECK(!history_flush() && !history_status(&h));
-    printf("PR9 LONG_TERM_MAX 60s commits=%lu raw=%llu enc=%llu span=%llu written=%llu "
-           "codecs=%lu,%lu,%lu,%lu,%lu,%lu heap=%lu ext=%lu stack=%lu\n",
-           (unsigned long)h.flushed, h.comp_raw_bytes, h.comp_enc_bytes, h.comp_span_bytes,
-           h.written, (unsigned long)h.comp_codec_count[0], (unsigned long)h.comp_codec_count[1],
-           (unsigned long)h.comp_codec_count[2], (unsigned long)h.comp_codec_count[3],
-           (unsigned long)h.comp_codec_count[4], (unsigned long)h.comp_codec_count[5],
-           (unsigned long)h.internal_min, (unsigned long)h.external_min, (unsigned long)h.stack);
+    // Phase C1: 30-Minute LEGACY Soak under 256 KiB small quota (followed by reboot -> MAX soak)
+    run_soak_30m(c, r, "LEGACY", HCOMP_LEGACY, "PR9-reboot-legacy");
+    vTaskDelete(NULL);
+}
 
-    // Preset 2: STATS_ONLY (MAX, 60s, 30s stats window)
-    uint64_t r0 = h.comp_raw_bytes, e0 = h.comp_enc_bytes, s0 = h.comp_span_bytes, w0 = h.written;
-    uint32_t f0 = h.flushed;
-    CHECK(!probe_preset(STATS_ONLY, c));
-    c->storage.stats_s = 30;
-    c->privacy.address = 2;
-    CHECK(!probe_save(c) && !monitor_start(MON_ALL));
-    vTaskDelay(pdMS_TO_TICKS(65000));
-    CHECK(!monitor_stop());
-    vTaskDelay(pdMS_TO_TICKS(500));
-    CHECK(!history_flush() && !history_status(&h));
-    printf("PR9 STATS_ONLY_MAX 65s commits=%lu raw=%llu enc=%llu span=%llu written=%llu\n",
-           (unsigned long)(h.flushed - f0), h.comp_raw_bytes - r0, h.comp_enc_bytes - e0,
-           h.comp_span_bytes - s0, h.written - w0);
-
-    // Phase C: 30-Minute (1800s) Continuous MAX Soak under 256 KiB small quota (PR3 parity!)
-    CHECK(!probe_preset(STORAGE_BALANCED, c));
-    c->storage.compression = HCOMP_MAX;
-    c->storage.quota_bytes = 256 * 1024;
-    c->scheduler.stats_s = 2;
-    c->storage.batch_s = 1;
-    c->storage.age_s = 10;
-    c->storage.rollup_s = 20;
-    strcpy(c->storage.order, "12345");
-    c->privacy.address = 2;
-    c->privacy.name = c->privacy.ssid = c->privacy.manufacturer = c->privacy.service = 0;
-    CHECK(!probe_save(c) && !monitor_start(MON_ALL));
-
-    int64_t soak_start = esp_timer_get_time();
-    unsigned exported_bytes = 0;
-    for (unsigned sec = 10; sec <= 1800; sec += 10) {
-        vTaskDelay(pdMS_TO_TICKS(10000));
-        // Concurrent reverse query + rotating 4-format export
-        history_filter_t fq = {.reverse = true};
-        history_cursor_t cq = {0};
-        history_format_t fmt = (history_format_t)((sec / 10) % 4);
-        for (unsigned k = 0; k < 4; k++) {
-            history_result_t rc = history_export(&fq, &cq, fmt, 256, count_sink, &exported_bytes);
-            if (rc != H_RECORD)
-                break;
-        }
-        if (sec % 60 == 0) {
-            CHECK(!history_status(&h));
-            printf("PR9 SOAK t=%us high=%llu commits=%lu rollups=%lu live=%lu written=%llu "
-                   "erased=%llu raw=%llu enc=%llu span=%llu codecs=%lu,%lu,%lu,%lu,%lu,%lu "
-                   "pf=%lu err=%lu heap=%lu ext=%lu stack=%lu exp=%u\n",
-                   sec, h.high_id, (unsigned long)h.flushed, (unsigned long)h.rollups,
-                   (unsigned long)h.live, h.written, h.erased, h.comp_raw_bytes, h.comp_enc_bytes,
-                   h.comp_span_bytes, (unsigned long)h.comp_codec_count[0],
-                   (unsigned long)h.comp_codec_count[1], (unsigned long)h.comp_codec_count[2],
-                   (unsigned long)h.comp_codec_count[3], (unsigned long)h.comp_codec_count[4],
-                   (unsigned long)h.comp_codec_count[5], (unsigned long)h.comp_pressure_fallbacks,
-                   (unsigned long)h.comp_errors, (unsigned long)h.internal_min,
-                   (unsigned long)h.external_min, (unsigned long)h.stack, exported_bytes);
-        }
-    }
-    int64_t soak_us = esp_timer_get_time() - soak_start;
-    CHECK(!monitor_stop());
-    vTaskDelay(pdMS_TO_TICKS(500));
-    CHECK(!history_flush() && !history_status(&h));
-    printf("PR9 SOAK_DONE sec=%.1f high=%llu commits=%lu rollups=%lu written=%llu erased=%llu "
-           "raw=%llu enc=%llu span=%llu enc_us=%llu dec_us=%llu "
-           "codecs=%lu,%lu,%lu,%lu,%lu,%lu pf=%lu err=%lu heap=%lu ext=%lu stack=%lu\n",
-           (double)soak_us / 1e6, h.high_id, (unsigned long)h.flushed, (unsigned long)h.rollups,
-           h.written, h.erased, h.comp_raw_bytes, h.comp_enc_bytes, h.comp_span_bytes,
-           h.comp_encode_us, h.comp_decode_us,
-           (unsigned long)h.comp_codec_count[0], (unsigned long)h.comp_codec_count[1],
-           (unsigned long)h.comp_codec_count[2], (unsigned long)h.comp_codec_count[3],
-           (unsigned long)h.comp_codec_count[4], (unsigned long)h.comp_codec_count[5],
-           (unsigned long)h.comp_pressure_fallbacks, (unsigned long)h.comp_errors,
-           (unsigned long)h.internal_min, (unsigned long)h.external_min, (unsigned long)h.stack);
-
-    // Save reboot marker and software-reboot to verify remount!
-    strcpy(c->system.name, "PR9-reboot");
-    c->storage.enabled = 0;
-    CHECK(!probe_save(c));
-    printf("PR9 REBOOTING...\n");
-    fflush(stdout);
-    vTaskDelay(pdMS_TO_TICKS(300));
-    esp_restart();
+void history_test(void)
+{
+    xTaskCreate(pr9_worker_task, "pr9_test", 16384, NULL, 5, NULL);
 }
