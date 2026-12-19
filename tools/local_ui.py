@@ -3,6 +3,7 @@ import argparse
 import hmac
 import json
 import secrets
+import time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from threading import Lock
@@ -48,17 +49,30 @@ class Handler(BaseHTTPRequestHandler):
             port = self.server.device
             with self.server.lock:
                 port.write(frame(b"RP1 " + ident + b" - " + body))
-                for _ in range(16):
-                    line = port.read_until(b"\n", 24600)
-                    if not line:
-                        break
-                    try:
-                        reply = unpack(line)
-                    except ValueError:
-                        continue
-                    if reply.get("id", "").encode() == ident:
-                        self.answer(json.dumps(reply).encode(), "application/json")
-                        return
+                # Boot logs and delayed responses can precede the matching RP1 frame.
+                # Preserve the configured timeout across all lines and release the
+                # serial lock before writing to a potentially slow browser.
+                original = port.timeout
+                deadline = time.monotonic() + (original if original is not None else 3)
+                result = None
+                try:
+                    while (remaining := deadline - time.monotonic()) > 0:
+                        port.timeout = remaining
+                        line = port.read_until(b"\n", 24600)
+                        if not line:
+                            break
+                        try:
+                            reply = unpack(line)
+                        except ValueError:
+                            continue
+                        if reply.get("id", "").encode() == ident:
+                            result = reply
+                            break
+                finally:
+                    port.timeout = original
+            if result is not None:
+                self.answer(json.dumps(result).encode(), "application/json")
+                return
             self.send_error(504)
         except (ValueError, OSError):
             self.send_error(400)

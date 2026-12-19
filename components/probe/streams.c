@@ -406,7 +406,9 @@ static bool filter_has_constraints(const history_filter_t *f) {
 }
 
 esp_err_t history_rpc(const char *cmd, cJSON *p, cJSON *out) {
-    const char *allowed = IS("protect") || IS("unprotect") ? " cmd generation from to "
+    const char *allowed = IS("history.summary")
+                          ? " cmd from to boot since until types session revision protocol band channel cache utc group bucket capacity identity combined split job offset cancel timeout "
+                          : IS("protect") || IS("unprotect") ? " cmd generation from to "
                           : IS("ack")    ? " cmd generation client through confirm "
                           : IS("format") ? " cmd confirm "
                           : IS("flush")  ? " cmd "
@@ -443,11 +445,14 @@ esp_err_t history_rpc(const char *cmd, cJSON *p, cJSON *out) {
             history_finish(effective);
         return fe;
     }
-    history_status_t h;
-    CHECK_RPC(history_status(&h));
-    history_filter_t f = {0};
+    history_filter_t f;
+    memset(&f, 0, sizeof f);
     if (!parse_filter(p, &f))
         return ESP_ERR_INVALID_ARG;
+    if (IS("history.summary"))
+        return summary_rpc(p, out, &f);
+    history_status_t h;
+    CHECK_RPC(history_status(&h));
     uint64_t generation = 0, after = 0;
     if (!opt_u64(p, "generation", 0, &generation) || !opt_u64(p, "after", 0, &after))
         return ESP_ERR_INVALID_ARG;

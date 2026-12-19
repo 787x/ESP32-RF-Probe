@@ -217,6 +217,8 @@ void ota_tick(void);
 void ota_info(cJSON *out);
 void live_tick(void);
 esp_err_t live_read(cJSON *p, cJSON *out);
+void summary_tick(void);
+esp_err_t summary_rpc(cJSON *p, cJSON *out, const history_filter_t *f);
 esp_err_t history_rpc(const char *cmd, cJSON *p, cJSON *out);
 esp_err_t report_execute(int target_index, cJSON *out);
 void delivery_info(cJSON *o);

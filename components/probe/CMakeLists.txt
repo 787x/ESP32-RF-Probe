@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "history.c" "history_cache.c" "history_policy.c" "history_store.c" "history_block.c"
+    SRCS "history.c" "history_summary.c" "summary_rpc.c" "history_cache.c" "history_policy.c" "history_store.c" "history_block.c"
          "history_codec.c" "history_compress.c" "history_merge.c" "history_export.c"
          "config.c" "posix_tz.c" "platform.c" "manager.c"
          "filters.c" "parse.c" "pipeline.c" "readers.c" "survey.c" "radio.c" "scheduler.c" "drivers.c" "ble.c"
@@ -27,3 +27,7 @@ endif()
 if(PROBE_HISTORY_TEST)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PROBE_HISTORY_TEST)
 endif()
+
+# Keep assertions and validation, optimize the hot codec and traversal loops even in -Og builds.
+set_source_files_properties(history_codec.c history_store.c history_block.c history_summary.c
+                            PROPERTIES COMPILE_OPTIONS "-O2")

@@ -329,7 +329,10 @@ static void run(void *arg)
             continue;
         bool stop = false;
         store->now = esp_timer_get_time();
-        ST.stack = uxTaskGetStackHighWaterMark(NULL);
+        // Stack watermark scans walk the entire unused stack. Sample with
+        // the write-rate counters instead of every scheduler tick.
+        if (!ST.stack || store->now - rate_at >= 1000000)
+            ST.stack = uxTaskGetStackHighWaterMark(NULL);
         uint32_t plan = 0;
         uint64_t instance = epoch;
         if (active && !staging) {
@@ -338,7 +341,10 @@ static void run(void *arg)
             if (!ST.stopped)
                 h_snapshots(store, active, monitor_snapshot, esp_timer_get_time);
             store->maintenance = store->config.maintenance;
-            store->legacy_only = pending_verification();
+            // OTA state may require a partition read. Check before draining
+            // or doing maintenance, even when no regular rows are pending.
+            if (ST.pending || store->now >= maintain_at)
+                store->legacy_only = pending_verification();
             unsigned cap_bytes = active->capacity * sizeof(history_record_t);
             store->under_pressure =
                 (cap_bytes && ST.cache * 100 >= cap_bytes * store->config.high) ||
@@ -442,6 +448,65 @@ probe_cap_t history_capability(probe_feature_t feature)
     leave();
     return cap;
 }
+static void visit_summary(void *context, const history_record_t *row)
+{
+    summary_add(context, row);
+}
+
+// Use the same validated cursor as exports. Bound each lock acquisition by
+// both block count and elapsed time (one indivisible decode may overrun).
+history_result_t summary_step(const summary_snapshot_t *snap, summary_table_t *table,
+                              const history_filter_t *filter, history_cursor_t *cur, uint64_t *gaps)
+{
+    if (!enter()) return H_MORE; // Writer contention: unchanged cursor, bounded by job timeout.
+    history_result_t rc = H_STALE;
+    if (epoch == snap->epoch && store->removals == snap->removals &&
+        ST.generation == snap->generation && !staging) {
+        int64_t end = esp_timer_get_time() + 4000;
+        for (unsigned i = 0; i < 4; i++) {
+            history_range_t gap;
+            rc = h_visit(store, filter, cur, &gap, visit_summary, table);
+            if (rc == H_GAP)
+                *gaps += gap.last - gap.first + 1;
+            else if (rc != H_MORE)
+                break;
+            rc = H_MORE;
+            if (esp_timer_get_time() >= end) break;
+        }
+    }
+    leave();
+    return rc;
+}
+
+// Capture the Flash cutoff and volatile rows in one critical section.
+// A NULL RAM request is also the cheap validation path for worker and cache.
+esp_err_t summary_snapshot(summary_snapshot_t *snap, bool ram, bool combined)
+{
+    if (!enter()) return ESP_ERR_TIMEOUT;
+    esp_err_t rc = ESP_OK;
+    *snap = (summary_snapshot_t){.generation = ST.generation, .high = ST.high_id,
+        .epoch = epoch, .removals = store->removals, .serial = active ? active->serial : 0};
+    if (ST.index_state != H_INDEX_COMPLETE || staging)
+        rc = ESP_ERR_INVALID_STATE;
+    else if (ram && active && ST.records) {
+        if (ST.records > 1024 || !(snap->ram = heap_caps_malloc(ST.records * sizeof(*snap->ram), EXTERNAL)))
+            rc = ESP_ERR_NO_MEM;
+        else for (unsigned i = 0; i < active->capacity; i++) {
+            history_record_t *r = active->records + i;
+            if (!r->token || (combined && r->event.meta.id)) continue;
+            if (snap->count >= ST.records) {
+                free(snap->ram);
+                snap->ram = NULL;
+                rc = ESP_ERR_INVALID_STATE;
+                break;
+            }
+            snap->ram[snap->count++] = *r;
+        }
+    }
+    leave();
+    return rc;
+}
+
 esp_err_t history_status(history_status_t *out)
 {
     if (!out)

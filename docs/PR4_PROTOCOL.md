@@ -106,3 +106,18 @@ tls.install 只接受 USB 管理域，参数为 cert、key 两个 PEM 字符串�
 - `planGen` 和 `queuedGen` 在同一次启动内比较。主槽的全局配置和扩展配置都参与代次。每个自动计划最多有一个待执行实例，重复调度不会增加失败或重试次数。
 - `status.activeFromQueue` 是当前扫描来自的 `queuedInstance` 或替换实例编号，直接启动或空闲为 0。`lastStoppedAt` 是最近一次已登记运行结束的设备单调毫秒（十进制字符串，初始为 "0"）。限时任务的 `stopAt` 由启动完成时间加配置时长计算。
 - 扩展任务 `trigger=5` 的 `threshold` 单位为每个完整观测窗口新增接收事件数，`holdS` 为所需连续达标窗口数。窗口从基线到首次满 1000 ms 的检查，间隔不足 2000 ms 只算一次，更长则丢弃并重建。只累计所选协议中监听时间有增长的计数器。未采样和有采样但零事件均不能延续达标状态。获选执行或入队后重新累计。
+
+## history.summary
+
+RP1 USB、BLE、Wi-Fi 共用。非 USB 沿用 reporting.pull 检查。cap 返回 summaryGroups 和 summaryJobs。以下为 RP1 JSON 请求体，轮询时换用新 RP1 请求 ID，保留返回的 job 数字。
+
+```json
+{"cmd":"history.summary","group":"spectrum","types":314,"utc":true,"since":"1796083200000000","until":"1796169600000000","bucket":3600,"capacity":512,"timeout":180}
+{"cmd":"history.summary","job":123,"offset":0}
+{"cmd":"history.summary","job":123,"cancel":true}
+```
+
+- 使用 history 的 from/to、boot、session、revision、types、protocol、band、channel、since/until、utc、cache。仅正向。默认 Flash。cache=true 取 RAM token 闭区间，combined=true 合并两种来源，不能同时指定 cache=true 或非零 ID 边界。identity 为 12 位地址十六进制，ssid 分组时填 SSID 字节十六进制。
+- group 默认为 spectrum。all、type、protocol、band、channel 逐层增加分组键。device、ssid 限定有相应标识的行。spectrum 同时按设备和信道类记录分组。bucket 为整数秒，0 不切桶，最大 2592000。capacity 为 1–1024，默认 512。timeout 为 1–900 秒，默认 300。split=true 追加 boot、session、revision 三个键。OBS_STATS 的 protocolListen、received、losses 数组按 RF_NONE、Wi-Fi、BLE、802.15.4、ED 排列，单独累计，不与信道行相加。
+- result.state 取 running、ready、stale、timeout、failed 或 cancelled，区别于外层 RP1 交付状态。progress 为 ID 进度百分数。ms 为设备任务墙钟毫秒，含抢占和等锁。generation、high、serial、gaps、boot 使用十进制字符串。高水位为查询开始时的 Flash ID 和 RAM token。ready 时返回 total、next、rows，每次最多 6 组，以下次 offset=next 继续直至 next=total。gaps 是 ID 缺口数量，skipped 表示不可分组或标识过滤的记录数，overflow 表示超出组容量而遗漏的记录数。三者不同。出现 stale、任务被替换或分页失败要丢弃未完成页。
+- first、last、bucket 为微秒。signal、noise、energy、load、clients 均为 [样本数,最小,平均,最大]。缺失指标省略。listen、planned、airUs 和 rateUs 均以微秒计。records 包含 snapshots，rolled 表示 Rollup 行数。valid、windows 为逻辑窗口数，rejected 为拒绝的记录行数。missing 为新增投递缺数，storageLossPeak 为累计存储损失字段最大值。详见 [统计与一致性](PR11_ANALYTICS.md)。

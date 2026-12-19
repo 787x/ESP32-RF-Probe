@@ -1,6 +1,15 @@
 #pragma once
 #include "probe.h"
 #include "history.h"
+#include "history_summary.h"
+typedef struct {
+    uint64_t generation, high, epoch, removals, serial;
+    unsigned count;
+    history_record_t *ram;
+} summary_snapshot_t;
+esp_err_t summary_snapshot(summary_snapshot_t *snap, bool ram, bool combined);
+history_result_t summary_step(const summary_snapshot_t *snap, summary_table_t *table,
+                              const history_filter_t *filter, history_cursor_t *cur, uint64_t *gaps);
 void history_start(const probe_config_t *cfg);
 esp_err_t history_stage(const probe_config_t *cfg);
 void history_finish(const probe_config_t *adopted);

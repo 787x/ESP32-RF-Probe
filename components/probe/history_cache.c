@@ -1,4 +1,7 @@
 #include "history_stop.h"
+#ifdef ESP_PLATFORM
+#include "esp_timer.h"
+#endif
 #include <string.h>
 #define ST s->status
 #define CFG s->config
@@ -453,6 +456,9 @@ bool h_drain(h_store_t *s, h_cache_t *c, unsigned budget, bool force)
     if (!c->draining)
         return true;
     bool ok = true;
+#ifdef ESP_PLATFORM
+    int64_t release_at = esp_timer_get_time() + 20000;
+#endif
     while (budget-- && ST.pending) {
         unsigned index = c->capacity;
         uint64_t first = UINT64_MAX;
@@ -522,6 +528,11 @@ bool h_drain(h_store_t *s, h_cache_t *c, unsigned budget, bool force)
                 discard(s, r);
             }
         }
+#ifdef ESP_PLATFORM
+        // Return the storage mutex between expensive batches without splitting a block.
+        if (!force && esp_timer_get_time() >= release_at)
+            break;
+#endif
         if (!force && s->now < c->deadline && ST.records * 100 <= CFG.low * c->capacity &&
             ST.pending < CFG.batch_kib * 1024u) {
             c->draining = false;

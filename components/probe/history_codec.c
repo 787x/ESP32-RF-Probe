@@ -159,8 +159,9 @@ int h_comp_type_override(const char *s, unsigned type)
             return 0;                                                                              \
         if (read) {                                                                                \
             (x) = h_get(p, n);                                                                     \
-        } else                                                                                     \
+        } else if (!measure) {                                                                     \
             h_put(p, (x), n);                                                                      \
+        }                                                                                          \
         p += n;                                                                                    \
         left -= n;                                                                                 \
     } while (0)
@@ -200,7 +201,7 @@ int h_comp_type_override(const char *s, unsigned type)
             (x) = NAN;                                                                             \
     } while (0)
 
-static unsigned fields(uint8_t *start, unsigned left, history_record_t *r, bool read)
+static unsigned fields(uint8_t *start, unsigned left, history_record_t *r, bool read, bool measure)
 {
     uint8_t *p = start;
     monitor_event_t *e = &r->event;
@@ -810,7 +811,7 @@ static float float_decode(cfe_r_t *r, uint8_t code)
 
 unsigned h_raw_length(history_codec_t *c, history_record_t *r)
 {
-    return fields(c->raw, H_MAX - H_HEADER, r, false);
+    return fields(c->raw, H_MAX - H_HEADER, r, false, true);
 }
 
 unsigned h_cfe_encode(const history_record_t *r, uint8_t *dst, unsigned cap)
@@ -1953,7 +1954,7 @@ unsigned h_encode_ex(history_codec_t *c, history_record_t *r, const h_comp_polic
         memset(meta, 0, sizeof(*meta));
     uint64_t t0 = now_us();
 
-    unsigned n = fields(c->raw, H_MAX - H_HEADER, r, false);
+    unsigned n = fields(c->raw, H_MAX - H_HEADER, r, false, false);
     if (!n)
         return 0;
 
@@ -2119,7 +2120,7 @@ bool h_decode(history_codec_t *c, history_record_t *r, unsigned n)
             } else
                 c->raw[j++] = enc[i];
         }
-        if (j != raw || fields(c->raw, j, r, true) != raw)
+        if (j != raw || fields(c->raw, j, r, true, false) != raw)
             return false;
     } else if (codec == HCODEC_CFE) {
         if (!h_cfe_decode(enc, enc_len, type, r))
@@ -2160,14 +2161,14 @@ bool h_decode(history_codec_t *c, history_record_t *r, unsigned n)
             ok = h_deflate_decompress(ctx, enc, enc_len, c->raw, raw);
         if (owned && ctx)
             h_comp_ctx_free(ctx);
-        if (!ok || fields(c->raw, raw, r, true) != raw)
+        if (!ok || fields(c->raw, raw, r, true, false) != raw)
             return false;
     } else {
         return false;
     }
 
     if (codec >= HCODEC_CFE && codec <= HCODEC_CFE_DEFLATE &&
-        fields(c->raw, H_MAX - H_HEADER, r, false) != raw)
+        fields(c->raw, H_MAX - H_HEADER, r, false, true) != raw)
         return false;
     h_source(r);
     r->persistent = r->event.meta.id != 0;
