@@ -107,7 +107,7 @@ static void malformed(void)
     for (unsigned j = 0; j < 3; j++)
         assert(h_append_batch(&store, batch, 8) == 8);
     unsigned i = store.head;
-    unsigned start = i * PAGE + store.pages[i].unit[1].offset;
+    unsigned start = i * PAGE + store.pages[i].unit[1].start_word*4;
     unsigned n = H_HEADER + h_get(flash + start + 20, 2);
     uint8_t temp[PAGE];
     for (unsigned j = 0; j < 5000; j++) {

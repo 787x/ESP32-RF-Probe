@@ -329,7 +329,10 @@ static void run(void *arg)
             continue;
         bool stop = false;
         store->now = esp_timer_get_time();
-        ST.stack = uxTaskGetStackHighWaterMark(NULL);
+        // Stack watermark scans walk the entire unused stack. Sample with
+        // the write-rate counters instead of every scheduler tick.
+        if (!ST.stack || store->now - rate_at >= 1000000)
+            ST.stack = uxTaskGetStackHighWaterMark(NULL);
         uint32_t plan = 0;
         uint64_t instance = epoch;
         if (active && !staging) {
@@ -338,7 +341,10 @@ static void run(void *arg)
             if (!ST.stopped)
                 h_snapshots(store, active, monitor_snapshot, esp_timer_get_time);
             store->maintenance = store->config.maintenance;
-            store->legacy_only = pending_verification();
+            // OTA state may require a partition read. Check before draining
+            // or doing maintenance, even when no regular rows are pending.
+            if (ST.pending || store->now >= maintain_at)
+                store->legacy_only = pending_verification();
             unsigned cap_bytes = active->capacity * sizeof(history_record_t);
             store->under_pressure =
                 (cap_bytes && ST.cache * 100 >= cap_bytes * store->config.high) ||
@@ -442,6 +448,124 @@ probe_cap_t history_capability(probe_feature_t feature)
     leave();
     return cap;
 }
+static void visit_summary(void *context, const history_record_t *row)
+{
+    summary_add(context, row);
+}
+
+// Use the same validated cursor as exports. Bound each lock acquisition by
+// both block count and elapsed time (one indivisible decode may overrun).
+history_result_t summary_step(const summary_snapshot_t *snap, summary_table_t *table,
+                              const history_filter_t *filter, history_cursor_t *cur, uint64_t *gaps)
+{
+    if (!enter()) return H_MORE; // Writer contention: unchanged cursor, bounded by job timeout.
+    history_result_t rc = H_STALE;
+    if (epoch == snap->epoch && store->deletions == snap->deletions &&
+        ST.generation == snap->generation && !staging) {
+        int64_t end = esp_timer_get_time() + 4000;
+        for (unsigned i = 0; i < 4; i++) {
+            history_range_t gap;
+            rc = h_visit(store, filter, cur, &gap, visit_summary, table);
+            if (rc == H_GAP)
+                *gaps += gap.last - gap.first + 1;
+            else if (rc != H_MORE)
+                break;
+            rc = H_MORE;
+            if (esp_timer_get_time() >= end) break;
+        }
+    }
+    leave();
+    return rc;
+}
+
+unsigned summary_detach(void)
+{
+    // The writer can access the view only while owning this mutex.
+    xSemaphoreTake(guard, portMAX_DELAY);
+    h_view_t *v = store->view;
+    store->view = NULL;
+    if (store->block.key >= PAGES * PAGE)
+        store->block.key = 0;
+    leave();
+    unsigned count = v ? v->count : 0;
+    free(v);
+    return count;
+}
+
+// Attach under the same lock as the RAM copy and Flash cutoff. The writer
+// may retire pages before FreeRTOS schedules the worker for the first time.
+static esp_err_t attach_view(const history_filter_t *f)
+{
+    if (store->view)
+        return ESP_ERR_INVALID_STATE;
+    size_t largest = heap_caps_get_largest_free_block(EXTERNAL);
+    size_t available = heap_caps_get_free_size(EXTERNAL);
+    size_t reserve = (size_t)store->config.reserve_kib * 1024;
+    size_t bytes = available > reserve ? available - reserve : 0;
+    if (bytes > largest)
+        bytes = largest;
+    unsigned cap = bytes > sizeof(h_view_t) ? (bytes - sizeof(h_view_t)) / sizeof(h_image_t) : 0;
+    if (cap > 256)
+        cap = 256;
+    h_view_t *v = heap_caps_malloc(sizeof(*v) + cap * sizeof(h_image_t), EXTERNAL);
+    if (!v)
+        return ESP_ERR_NO_MEM;
+    memset(v, 0, sizeof(*v));
+    v->after = f->from ? f->from - 1 : 0;
+    v->high = f->to && f->to < ST.high_id ? f->to : ST.high_id;
+    v->capacity = cap;
+    store->view = v;
+    h_open_view(store);
+    return ESP_OK;
+}
+
+// Capture the Flash cutoff and volatile rows in one critical section.
+// A NULL RAM request is also the cheap validation path for worker and cache.
+esp_err_t summary_snapshot(summary_snapshot_t *snap, const summary_options_t *options)
+{
+    const history_filter_t *f = options ? &options->filter : NULL;
+    if (!enter()) return ESP_ERR_TIMEOUT;
+    esp_err_t rc = ESP_OK;
+    *snap = (summary_snapshot_t){.generation = ST.generation, .high = ST.high_id,
+        .epoch = epoch, .removals = store->removals, .deletions = store->deletions, .serial = active ? active->serial : 0};
+    if (staging || (f && !f->cache && ST.index_state != H_INDEX_COMPLETE))
+        rc = ESP_ERR_INVALID_STATE;
+    else if (f && (f->cache || options->combined) && active && ST.records) {
+        // Count only matching tokens. The configured cache bounds both passes.
+        for (unsigned pass = 0; pass < 2; pass++) {
+            unsigned count = 0;
+            for (unsigned i = 0; i < active->capacity; i++) {
+                history_record_t *r = active->records + i;
+                if (!r->token || (options->combined && r->event.meta.id) ||
+                    r->token < f->from || (f->to && r->token > f->to) || !h_match(r, f))
+                    continue;
+                if (pass)
+                    snap->ram[count] = *r;
+                count++;
+            }
+            if (!pass) {
+                snap->count = count;
+                if (!count)
+                    break;
+                snap->ram = heap_caps_malloc(count * sizeof(*snap->ram), EXTERNAL);
+                if (!snap->ram) {
+                    rc = ESP_ERR_NO_MEM;
+                    break;
+                }
+            }
+        }
+    }
+    if (!rc && f && !f->cache) {
+        rc = attach_view(f);
+        if (rc) {
+            free(snap->ram);
+            snap->ram = NULL;
+        }
+    }
+    leave();
+    return rc;
+}
+
 esp_err_t history_status(history_status_t *out)
 {
     if (!out)
@@ -549,7 +673,7 @@ esp_err_t history_format(void)
 {
     if (!enter())
         return ESP_ERR_INVALID_STATE;
-    bool ok = !staging && !active && ST.state != H_NO_HW && h_format(store, nonce());
+    bool ok = !staging && !active && !store->view && ST.state != H_NO_HW && h_format(store, nonce());
     if (ok) {
         epoch = nonce();
         rate_at = since = esp_timer_get_time();

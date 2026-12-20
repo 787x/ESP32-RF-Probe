@@ -2,6 +2,7 @@
 #include "beacon_frame.h"
 #include "cJSON.h"
 #include "radio.h"
+#include "filters.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +48,7 @@ enum {
     WIFI_STORAGE_RAM,
     WIFI_MODE_STA,
     WIFI_SECOND_CHAN_NONE,
-    WIFI_IF_STA
+    WIFI_IF_AP, WIFI_IF_STA
 };
 static void bump_revision(void) { revision++; }
 static int nvs_open(const char *ns, int mode, int *out) {
@@ -168,6 +169,8 @@ typedef struct {
 static int nvs_get_stats(const char *ns, nvs_stats_t *out) { return ESP_FAIL; }
 enum { FEATURE_BEACON, CAP_ON };
 static int probe_capability(int feature) { return CAP_ON; }
+esp_err_t net_enable(bool on) { online = on; return ESP_OK; }
+esp_err_t network_ap_switch_channel(uint8_t ch) { channel = ch; return ESP_OK; }
 #include "lab.inc"
 
 int main(void) {
@@ -238,8 +241,8 @@ int main(void) {
     commit_error = 0;
     assert(!save_plan(LAB_KEY, LAB_MAGIC, bank, sizeof *bank, 0, &next, sizeof next, &state, &crc));
     assert(start(0));
-    bool *conflicts[] = {&low, &active, &online, &connected, &advertising, &gate, &ota, &io};
-    for (int i = 0; i < 8; i++) {
+    bool *conflicts[] = {&low, &active, &gate, &ota, &io};
+    for (unsigned i = 0; i < sizeof conflicts / sizeof *conflicts; i++) {
         *conflicts[i] = true;
         assert(start(1) && !leased && !started);
         *conflicts[i] = false;
@@ -274,9 +277,12 @@ int main(void) {
     now += 1999000;
     beacon_tick();
     assert(!leased && !started && phase == MON_LAB_DONE && current == RF_MONITOR);
+    online = connected = advertising = true;
     assert(!start(1));
     fail_tx = ESP_FAIL;
     beacon_tick();
+    assert(online);
+    online = connected = advertising = false;
     assert(!leased && run.error == ESP_FAIL && phase == MON_LAB_ERROR);
     fail_tx = 0;
     assert(!start(1));

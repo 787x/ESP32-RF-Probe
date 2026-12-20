@@ -494,6 +494,7 @@ static void executor(void *arg) {
     tick:
         if (restart_at && NOW >= restart_at)
             esp_restart();
+        summary_tick();
         ota_tick();
         beacon_tick();
         if (beacon_busy()) continue;
@@ -549,7 +550,7 @@ static void serial_task(void *arg) {
                     unsigned chunk_max = startup ? startup->transport.usb_chunk : 512;
                     if (chunk_max < 64 || chunk_max > 4096)
                         chunk_max = 512;
-                    int64_t tx_deadline = NOW + 350;
+                    int64_t tx_deadline = NOW + 1000;
                     for (unsigned pos = 0; pos < size + 20;) {
                         unsigned chunk = size + 20 - pos;
                         if (chunk > chunk_max)
@@ -560,9 +561,14 @@ static void serial_task(void *arg) {
                         }
                         int w =
                             usb_serial_jtag_write_bytes(serial_out + pos, chunk, pdMS_TO_TICKS(50));
-                        if (w != (int)chunk) {
+                        if (w < 0 || w > (int)chunk) {
                             usb_tx_errors++;
                             break;
+                        }
+                        // A full TX ring returns zero. Retry without losing the frame boundary.
+                        if (!w) {
+                            vTaskDelay(1);
+                            continue;
                         }
                         usb_bytes_tx += (unsigned)w;
                         pos += chunk;

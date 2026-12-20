@@ -27,9 +27,41 @@ def unpack(line):
     return json.loads(data)
 
 
+def usb_reply(port, ident, seconds, *, allow_error=False):
+    """Read one matching RP1 response within a single wall-clock budget."""
+    deadline = time.monotonic() + seconds
+    pending = bytearray()
+    while time.monotonic() < deadline:
+        # Avoid per-byte OS reads and changing Windows COM settings in flight.
+        available = min(port.in_waiting, 4096)
+        if not available:
+            time.sleep(.002)
+            continue
+        chunk = port.read(available)
+        if not chunk:
+            break
+        pending.extend(chunk)
+        while (end := pending.find(b"\n")) >= 0:
+            line = bytes(pending[:end + 1])
+            del pending[:end + 1]
+            if len(line) > 24600:
+                continue
+            try:
+                result = unpack(line)
+            except ValueError:
+                continue
+            if isinstance(result, dict) and (result.get("id") == ident or
+                    (allow_error and "error" in result and "id" not in result)):
+                return result
+        if len(pending) > 24600:
+            pending.clear()
+    return None
+
+
 class Client:
     def __init__(self, address, insecure=False, ca=None):
         self.address = address
+        self.usb_recoveries = 0
         self.key = os.getenv("PROBE_KEY", "-")
         self.insecure = insecure
         self.ca = ca
@@ -68,16 +100,10 @@ class Client:
             raise ValueError("message exceeds RP1 limit")
         if self.port:
             self.port.write(frame(data))
-            while True:
-                line = self.port.read_until(b"\n", 24600)
-                if not line:
-                    raise TimeoutError(ident)
-                try:
-                    result = unpack(line)
-                except ValueError:
-                    continue
-                if result.get("id") == ident or "error" in result:
-                    return result
+            result = usb_reply(self.port, ident, self.port.timeout or 2, allow_error=True)
+            if result is None:
+                raise TimeoutError(ident)
+            return result
         if self.ble:
             data += b"\n"
             for i in range(0, len(data), 20):
@@ -121,11 +147,20 @@ class Client:
         self.last_id = ident
         body = json.dumps(dict(cmd=cmd, **params), ensure_ascii=False, separators=(",", ":"))
         deadline = time.monotonic() + 180
+        polled_after_loss = 0
         while time.monotonic() < deadline:
             try:
                 answer = await self.exchange(ident, "?" if resume_id else body)
             except (TimeoutError, OSError) as exc:
+                if self.port and isinstance(exc, TimeoutError) and polled_after_loss < 2:
+                    # Retrieve only the same slot. Never replay a command after an ambiguous write.
+                    polled_after_loss += 1
+                    self.usb_recoveries += 1
+                    resume_id = ident
+                    continue
                 raise TimeoutError(f"result unknown, resume with --resume {ident}") from exc
+            if polled_after_loss and answer.get("state") == "unknown":
+                raise TimeoutError(f"result unknown, resume with --resume {ident}")
             if answer.get("id") != ident:
                 raise RuntimeError(answer)
             if answer.get("state") == "done":

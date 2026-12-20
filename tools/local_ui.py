@@ -3,11 +3,12 @@ import argparse
 import hmac
 import json
 import secrets
+import time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from threading import Lock
 
-from probe import frame, unpack
+from probe import frame, usb_reply
 
 PAGE = Path(__file__).resolve().parents[1] / "components/probe/index.html"
 
@@ -48,17 +49,16 @@ class Handler(BaseHTTPRequestHandler):
             port = self.server.device
             with self.server.lock:
                 port.write(frame(b"RP1 " + ident + b" - " + body))
-                for _ in range(16):
-                    line = port.read_until(b"\n", 24600)
-                    if not line:
-                        break
-                    try:
-                        reply = unpack(line)
-                    except ValueError:
-                        continue
-                    if reply.get("id", "").encode() == ident:
-                        self.answer(json.dumps(reply).encode(), "application/json")
-                        return
+                # Reserve half the original deadline for a lost response.
+                budget = port.timeout if port.timeout is not None else 3
+                deadline = time.monotonic() + budget
+                result = usb_reply(port, ident.decode(), budget / 2)
+                if result is None and time.monotonic() < deadline:
+                    port.write(frame(b"RP1 " + ident + b" - ?"))
+                    result = usb_reply(port, ident.decode(), deadline - time.monotonic())
+            if result is not None:
+                self.answer(json.dumps(result).encode(), "application/json")
+                return
             self.send_error(504)
         except (ValueError, OSError):
             self.send_error(400)

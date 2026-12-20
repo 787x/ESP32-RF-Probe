@@ -1,0 +1,40 @@
+{
+  "compiler": "WSL GCC ASan UBSan",
+  "baseline_input_sha256": "2c8f0aefa76e10fe020faa34ecb62232372701772cb3e2205df04e8ac896c6bf",
+  "runs": 80,
+  "equal": [
+    "profile",
+    "mode",
+    "target",
+    "rounds",
+    "appended",
+    "retained",
+    "raw",
+    "encoded",
+    "span",
+    "pages",
+    "occupied",
+    "blocks",
+    "block_rows",
+    "data_program",
+    "control_program",
+    "data_erases",
+    "control_erases"
+  ],
+  "index_bytes": 1578594,
+  "block_cache_bytes": 85776,
+  "reference": [
+    "normalized input 2c8f0aefa76e10fe020faa34ecb62232372701772cb3e2205df04e8ac896c6bf",
+    "PASS 654 normalized records, all 12 types",
+    "scan 81923 2564 15",
+    "scan 6000 194 1",
+    "scan 0 0 0",
+    "PASS mixed summary SHA256 03a09071fa76947f2829ce5b77cfdd001c400bd7f15ff41385b06cd107d87ddd"
+  ],
+  "sha256": {
+    "tests/pr11_host.c": "b2e4d2a9555b9ec2ad4ae6cc688c88660f63399986e815d0ffcd86b4867bbba3",
+    "tests/check_pr11.py": "4c2f29ecc6746a0734058231c0540c80781952fa9cdb1e6ff52f2257da9792d3",
+    "tests/pr10_ota.c": "84dd7254b27ae252352f53ca8bfc0d1ff89545e38aa94d5448120082cf198700",
+    "tests/history_fixture.h": "5b4da520aa555b90d993edd235632d02961e5be0f786b1ab0b5ce58b5c415e60"
+  }
+}
