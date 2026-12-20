@@ -11,7 +11,7 @@ enum { RUNNING, READY, CANCELLED, EXPIRED, STALE, FAILED };
 static struct {
     summary_table_t *table;
     summary_snapshot_t snap;
-    uint32_t id, timeout, stack;
+    uint32_t id, timeout, stack, copied;
     int64_t start, end, accessed;
     uint64_t gaps;
     atomic_uint state, progress;
@@ -20,8 +20,9 @@ static struct {
 
 static bool same_snapshot(const summary_snapshot_t *s)
 {
-    return job.snap.generation == s->generation && job.snap.epoch == s->epoch &&
-           job.snap.removals == s->removals;
+    return job.snap.epoch == s->epoch &&
+           (job.table->options.filter.cache ||
+            (job.snap.generation == s->generation && job.snap.deletions == s->deletions));
 }
 
 static int order_token(const void *a, const void *b)
@@ -49,6 +50,10 @@ static void worker(void *unused)
             break;
         }
         history_result_t rc = summary_step(&job.snap, job.table, &f, &cur, &job.gaps);
+        if (job.table->allocation_failed) {
+            state = FAILED;
+            break;
+        }
         if (rc == H_END)
             break;
         if (rc != H_MORE) {
@@ -61,6 +66,7 @@ static void worker(void *unused)
             yield_at = NOW + 32;
         }
     }
+    job.copied = f.cache ? 0 : summary_detach();
     if (state == READY && job.snap.count) {
         qsort(job.snap.ram, job.snap.count, sizeof(history_record_t), order_token);
         for (unsigned i = 0; i < job.snap.count; i++) {
@@ -70,10 +76,12 @@ static void worker(void *unused)
                 summary_add(job.table, r);
         }
     }
+    if (job.table->allocation_failed)
+        state = FAILED;
     free(job.snap.ram);
     job.snap.ram = NULL;
     summary_snapshot_t now;
-    if (state == READY && (summary_snapshot(&now, false, false) || !same_snapshot(&now)))
+    if (state == READY && (summary_snapshot(&now, NULL) || !same_snapshot(&now)))
         state = STALE;
     if (atomic_load(&job.cancel))
         state = CANCELLED;
@@ -203,6 +211,8 @@ static bool emit(cJSON *v, const summary_group_t *g)
         return false;
     if (!NUM(v, "valid", g->valid))
         return false;
+    if (!NUM(v, "unknownWindows", g->unknown_windows) || !NUM(v, "scopes", g->scopes))
+        return false;
     if (!NUM(v, "windows", g->windows))
         return false;
     if (!NUM(v, "rejected", g->rejected))
@@ -236,6 +246,8 @@ static bool emit(cJSON *v, const summary_group_t *g)
 
 static void release_result(void)
 {
+    if (job.table)
+        summary_reset(job.table);
     free(job.table);
     job.table = NULL;
     job.id = 0;
@@ -297,16 +309,19 @@ static esp_err_t start(cJSON *p, const history_filter_t *f, cJSON *out)
     if (job.table && atomic_load(&job.state) == RUNNING)
         return ESP_ERR_INVALID_STATE;
     summary_snapshot_t snap;
-    CHECK_RPC(summary_snapshot(&snap, f->cache || o.combined, o.combined));
     if (job.table && !f->cache && !o.combined && atomic_load(&job.state) == READY &&
-        same_snapshot(&snap) && snap.high == job.snap.high && NOW - job.end < 60000 &&
-        !memcmp(&o, &job.table->options, sizeof o)) {
+        NOW - job.end < 60000 && !memcmp(&o, &job.table->options, sizeof o) &&
+        !summary_snapshot(&snap, NULL) && same_snapshot(&snap) &&
+        snap.removals == job.snap.removals && snap.high == job.snap.high) {
         NUM(out, "cached", 1);
         return ESP_OK;
     }
     release_result();
-    job.table = EXT(sizeof(summary_table_t) + o.capacity * sizeof(summary_group_t));
+    CHECK_RPC(summary_snapshot(&snap, &o));
+    job.table = EXT(sizeof(summary_table_t));
     if (!job.table) {
+        if (!f->cache)
+            summary_detach();
         free(snap.ram);
         return ESP_ERR_NO_MEM;
     }
@@ -327,6 +342,8 @@ static esp_err_t start(cJSON *p, const history_filter_t *f, cJSON *out)
         if (attempt < 2)
             vTaskDelay(2);
     }
+    if (!f->cache)
+        summary_detach();
     free(snap.ram);
     release_result();
     return ESP_ERR_NO_MEM;
@@ -368,7 +385,7 @@ esp_err_t summary_rpc(cJSON *p, cJSON *out, const history_filter_t *f)
     }
     if (state == READY) {
         summary_snapshot_t now;
-        CHECK_RPC(summary_snapshot(&now, false, false));
+        CHECK_RPC(summary_snapshot(&now, NULL));
         if (!same_snapshot(&now))
             state = STALE;
     }
@@ -378,6 +395,8 @@ esp_err_t summary_rpc(cJSON *p, cJSON *out, const history_filter_t *f)
     NUM(out, "ms", (state == RUNNING ? NOW : job.end) - job.start);
     if (state != RUNNING)
         NUM(out, "stackFree", job.stack);
+    if (state != RUNNING)
+        NUM(out, "copiedPages", job.copied);
     if (state != READY) {
         if (state != RUNNING)
             release_result();
@@ -401,7 +420,7 @@ esp_err_t summary_rpc(cJSON *p, cJSON *out, const history_filter_t *f)
             cJSON_Delete(v);
             return ESP_ERR_NO_MEM;
         }
-        if (!emit(v, &t->groups[offset++]))
+        if (!emit(v, summary_group(t, offset++)))
             return ESP_ERR_NO_MEM;
     }
     NUM(out, "next", offset);

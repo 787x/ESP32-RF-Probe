@@ -1,6 +1,17 @@
 #include "history_summary.h"
 #include <string.h>
 #include <ctype.h>
+#include <stdlib.h>
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+#endif
+
+void summary_reset(summary_table_t *t)
+{
+    for (unsigned i = 0; i < SUMMARY_MAX / 16; ++i)
+        free(t->blocks[i]);
+    memset(t, 0, sizeof(*t));
+}
 
 static void hex(char *out, const uint8_t *bytes, unsigned n)
 {
@@ -39,18 +50,57 @@ static summary_group_t *lookup(summary_table_t *t, const summary_key_t *key)
                 t->overflow++;
                 return NULL;
             }
+            unsigned index = t->count;
+            if (!(index % 16)) {
+#ifdef ESP_PLATFORM
+                t->blocks[index / 16] = heap_caps_calloc(16, sizeof(summary_group_t),
+                                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+                t->blocks[index / 16] = calloc(16, sizeof(summary_group_t));
+#endif
+                if (!t->blocks[index / 16]) {
+                    t->allocation_failed = true;
+                    return NULL;
+                }
+            }
             *slot = ++t->count;
-            t->groups[*slot - 1].key = *key;
-            return &t->groups[*slot - 1];
+            summary_group_t *g = summary_group(t, index);
+            g->index = index;
+            g->key = *key;
+            return g;
         }
-        summary_group_t *g = t->groups + *slot - 1;
+        summary_group_t *g = summary_group(t, *slot - 1);
         if (!memcmp(&g->key, key, sizeof(*key)))
             return g;
     }
 }
 
+// Index the most recent observation by device independently of bucket and RF footprint.
+// Each entry references one existing group, so the table remains at most half full.
+static summary_group_t *previous_ap(summary_table_t *t, summary_group_t *g)
+{
+    const summary_key_t *k = &g->key;
+    unsigned hash = 0;
+    for (const char *p = k->identity; *p; ++p)
+        hash = hash * 31u + (unsigned char)*p;
+    for (;;) {
+        uint16_t *slot = &t->last_ap[hash++ % (2 * SUMMARY_MAX)];
+        summary_group_t *prev = *slot ? summary_group(t, *slot - 1) : NULL;
+        if (prev) {
+            const summary_key_t *p = &prev->key;
+            if (p->boot != k->boot || p->revision != k->revision || p->session != k->session ||
+                p->band != k->band || strcmp(p->identity, k->identity))
+                continue;
+        }
+        *slot = (uint16_t)(g->index + 1);
+        return prev;
+    }
+}
+
 void summary_add(summary_table_t *t, const history_record_t *r)
 {
+    if (t->allocation_failed)
+        return;
     const summary_options_t *o = &t->options;
     const monitor_event_t *e = &r->event;
     const probe_record_meta_t *m = &e->meta;
@@ -111,6 +161,12 @@ void summary_add(summary_table_t *t, const history_record_t *r)
                 k.addr_type = e->ble.addr_type;
         }
     }
+    // Spectrum needs separate RF footprints even within the same time bucket.
+    if (device && o->channel && type == OBS_AP) {
+        k.primary = w->primary ? w->primary : e->channel;
+        k.center = w->center0;
+        k.width = w->width_mhz;
+    }
     summary_group_t *g = lookup(t, &k);
     if (!g)
         return;
@@ -141,7 +197,9 @@ void summary_add(summary_table_t *t, const history_record_t *r)
         if (device && !o->ssid) {
             unsigned sec = w->privacy | w->wpa << 1 | w->rsn << 2 | w->sae << 3 | w->owe << 4;
             unsigned primary = w->primary ? w->primary : e->channel;
-            if (g->gen && (g->primary != primary || g->width != w->width_mhz || g->sec != sec))
+            summary_group_t *prev = type == OBS_AP ? previous_ap(t, g) : g;
+            if (prev && prev->gen &&
+                (prev->primary != primary || prev->width != w->width_mhz || prev->sec != sec))
                 g->changes++;
             g->primary = primary;
             g->center = w->center0;
@@ -181,7 +239,11 @@ void summary_add(summary_table_t *t, const history_record_t *r)
         g->rejected++;
         return;
     }
-    g->valid += windows;
+    // A merged row proves at least one listening interval, not how many.
+    g->valid++;
+    g->unknown_windows += windows - 1;
+    if (r->protocol == RF_WIFI)
+        g->scopes |= 1u << (c->scope <= 7 ? c->scope : 0);
     g->listen += c->listen_us;
     g->frames += c->frames;
     g->air += c->airtime_us;

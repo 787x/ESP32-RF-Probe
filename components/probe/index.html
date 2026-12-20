@@ -1786,6 +1786,21 @@
       analysis[k]=e.target.value;
       if (["range","preset","weight","dfs","width","boot"].includes(k)) refreshAnalysis();
     });
+    function autoSummaryBucket(q) {
+      // Current observations are only a sizing hint. Historical devices, boots
+      // and channel changes can create more groups than are visible now.
+      const wifi=!q.protocol || q.protocol===1;
+      const ble=(!q.protocol || q.protocol===2) && q.band!==5;
+      const channels=Object.keys(channelPlan).filter(ch=>[4,5].includes(channelPlan[ch]) &&
+        (!q.band || q.band===(+ch>14?5:24))).length;
+      const groups=q.identity ? 1 : (wifi ? (q.channel?1:channels)+liveDevices.length : 0) +
+        (ble ? 1+bleDevices.length : 0) + ((!q.protocol || q.protocol>=3) && q.band!==5 ?
+          (q.channel?1:16)*(q.protocol?1:2) : 0);
+      const pixels=Math.max(12,Math.min(96,Math.floor(innerWidth/16)));
+      // Reserve one bucket for the unaligned endpoints of a half-open range.
+      const target=Math.max(1,Math.min(pixels,Math.floor(q.capacity/Math.max(1,groups))-1));
+      return q.until ? Math.min(2592000,Math.max(1,Math.ceil((q.until-q.since)/1e6/target))) : 3600;
+    }
     async function runSummary() {
       if (analysisTask || (longJob && !longJob.done)) return;
       const a={...analysis}, stamp=Date.now(), task={};
@@ -1799,14 +1814,13 @@
       } else if (+a.range) {
         q.since=String((stamp-1000*+a.range)*1000); q.until=String(stamp*1000);
       }
-      let target=Math.max(12,Math.min(96,Math.floor(innerWidth/16)));
-      q.bucket=a.bucket==="auto" ? (q.until ? Math.max(1,Math.ceil((q.until-q.since)/1e6/target)) : 3600) : +a.bucket;
+      q.bucket=a.bucket==="auto" ? autoSummaryBucket(q) : +a.bucket;
       if (q.identity) q.types=10;
       analysisTask=task; wifiSource="history"; analysisNote="正在查询…"; refreshAnalysis();
       try {
-        let rows=[], request=q, r, cached=false;
+        let rows=[], request=q, r, cached=false, retries=0;
         const began=performance.now();
-        do {
+        while (true) {
           r=await rpc("history.summary",request);
           if (analysisTask!==task) return;
           task.id=r.job;
@@ -1817,6 +1831,15 @@
           }
           if (r.state==="running") await new Promise(resolve=>setTimeout(resolve,400));
           else if (r.state==="ready") {
+            if (r.overflow && a.bucket==="auto" && retries<2 && q.bucket<2592000) {
+              // Start a fresh snapshot before downloading the remaining partial pages.
+              q={...q,bucket:Math.min(2592000,q.bucket*4)};
+              retries++;
+              rows=[]; request=q; cached=false;
+              analysisNote="分组超限，自动调整为 "+q.bucket+" 秒桶并重新查询（"+retries+"/2）";
+              if ($("summaryNote")) $("summaryNote").textContent=analysisNote;
+              continue;
+            }
             if (!Array.isArray(r.rows) || r.next!==rows.length+r.rows.length ||
                 r.next>r.total || (!r.rows.length && r.next<r.total)) throw Error("分析分页不完整");
             rows.push(...r.rows);
@@ -1824,13 +1847,14 @@
           else throw Error("查询未完成 · "+r.state+"，请重试");
           analysisNote=r.state==="running" ? "设备分析 "+r.progress+"%" : "接收 "+rows.length+" / "+r.total+" 组";
           if ($("summaryNote")) $("summaryNote").textContent=analysisNote;
+          if (r.state==="ready" && rows.length===r.total) break;
           request={job:r.job,offset:rows.length};
-        } while (r.state==="running" || rows.length<r.total);
-        spectrum={query:q,meta:{...r,cached,rows:undefined},rows,elapsedMs:Math.round(performance.now()-began)};
+        }
+        spectrum={query:q,meta:{...r,cached,retries,rows:undefined},rows,elapsedMs:Math.round(performance.now()-began)};
         analysis.boot=rows[0]?.boot||"";
         longRows=[];
         analysisNote=rows.length+" 组 · 桶 "+q.bucket+" 秒 · "+(cached?"缓存命中 · 原任务 ":"设备 ")+r.ms+" ms · ID 缺口 "+r.gaps+
-          " · 未分组 "+r.skipped+" · 快照上界 "+r.high+
+          " · 未分组 "+r.skipped+" · 快照上界 "+r.high+(retries?" · 自动扩大时间桶 "+retries+" 次":"")+
           (r.overflow?" · 已达上限，遗漏 "+r.overflow+" 条，扩大时间桶或收窄筛选后重试":"");
         await loadChannelSnapshot();
       } catch(e) {
@@ -1854,11 +1878,12 @@
         const ts=r.last/1000;
         if (r.type===1 && r.signal && r.primary) {
           const key=[r.boot,r.revision,r.identity].join("/");
-          let a=aps.get(key)||{points:[],count:0,sum:0,minRssi:Infinity,maxRssi:-Infinity,changes:0};
-          a.changes+=r.changes+Number(!!a.primary && (a.primary!==r.primary || a.width!==r.width || a.sec!==r.sec));
+          let a=aps.get(key)||{points:[],footprints:[],count:0,sum:0,minRssi:Infinity,maxRssi:-Infinity,changes:0};
+          a.changes+=r.changes||0;
           a.sum+=r.signal[0]*r.signal[2]; a.count+=r.signal[0];
           a.minRssi=Math.min(r.signal[1],a.minRssi); a.maxRssi=Math.max(r.signal[3],a.maxRssi);
-          a.points.push({ts,rssi:r.signal[2]});
+          a.points.push({ts,bucket:r.bucket,rssi:r.signal[2]});
+          a.footprints.push({primary:r.primary,center0:r.center0,width:r.width,n:r.signal[0],avgRssi:r.signal[2]});
           Object.assign(a,{primary:r.primary,bssid:fmtMac(r.identity),ssid:hexToUtf8(r.ssid),width:r.width,
             center0:r.center0||r.primary,sec:r.sec,gen:r.gen,country:r.country,bssLoad:r.load?.[2],
             stations:r.clients?Math.round(r.clients[2]):null,avgRssi:Math.round(a.sum/a.count)});
@@ -1867,6 +1892,8 @@
         if (r.type!==8 || !r.windows) continue;
         const c=chAgg.get(r.channel)||{ch:r.channel,samples:0,framesSum:0,listenSum:0,planned:0,
           airSum:0,airN:0,loadSum:0,loadN:0,points:[],high:0,bad:0,windows:0};
+        if (r.listen) c.scopes=(c.scopes||0)|(r.scopes||1);
+        c.unknown=(c.unknown||0)+(r.unknownWindows||0);
         c.planned+=r.planned; c.bad+=r.rejected; c.windows+=r.windows;
         if (r.listen) {
           c.samples+=r.valid; c.listenSum+=r.listen; c.framesSum+=r.frames;
@@ -1902,19 +1929,23 @@
         const lanes=new Map();
         for(const r of cells) {
           const day=hourly?new Date(r.bucket/1000).toISOString().slice(0,10):"";
-          const id=day+" · "+r.protocol+"/"+r.channel;
+          const ed=r.protocol===4;
+          if(ed && !r.energy) continue;
+          const id=day+" · "+r.protocol+"/"+r.channel+(ed?" ED":"");
           const lane=lanes.get(id)||Array(hourly?24:bins).fill(null);
           const index=hourly?new Date(r.bucket/1000).getUTCHours():Math.floor((r.bucket-first)/step/stride);
           const bin=lane[index] ??= {frames:0,listen:0,time:r.bucket};
-          bin.frames+=r.frames; bin.listen+=r.listen;
+          bin.ed=ed;
+          bin.frames+=ed?r.energy[0]*r.energy[2]:r.frames;
+          bin.listen+=ed?r.energy[0]:r.listen;
           lanes.set(id,lane);
         }
-        heat='<p>日期 · 协议 / 信道 · '+(hourly?"UTC 00–23 时":esc(stamp(first)+" 至 "+stamp(last)+"，每格 "+stride+" 桶"))+' · 绿到红表示帧率升高，灰色缺测</p><div class="scroll">';
+        heat='<p>日期 · 协议 / 信道 · '+(hourly?"UTC 00–23 时":esc(stamp(first)+" 至 "+stamp(last)+"，每格 "+stride+" 桶"))+' · 绿到红表示帧率升高，ED 按能量 −100 至 −30 dBm 由绿转红，灰色缺测</p><div class="scroll">';
         for(const [id,lane] of [...lanes].sort()) {
           heat+='<div style="white-space:nowrap"><b>'+esc(id)+'</b> '+lane.map(b=>{
-            const rate=b?b.frames*1e6/b.listen:null;
-            const color=b?"hsl("+Math.max(0,165-23*Math.log2(1+rate))+" 60% 45%)":"#dae2e8";
-            return '<span style="display:inline-block;width:10px;height:18px;margin-right:1px;border-radius:2px;background:'+color+'" title="'+esc(b?stamp(b.time)+" · "+rate.toFixed(2)+" 帧/s":"缺测")+'"></span>';
+            const rate=b?b.frames*(b.ed?1:1e6)/b.listen:null;
+            const color=b?"hsl("+Math.max(0,Math.min(165,b.ed?165*(-30-rate)/70:165-23*Math.log2(1+rate)))+" 60% 45%)":"#dae2e8";
+            return '<span style="display:inline-block;width:10px;height:18px;margin-right:1px;border-radius:2px;background:'+color+'" title="'+esc(b?stamp(b.time)+" · "+rate.toFixed(2)+(b.ed?" dBm":" 帧/s"):"缺测")+'"></span>';
           }).join("")+"</div>";
         }
         heat+="</div>";
@@ -2064,12 +2095,30 @@
         : [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165, 169, 173, 177];
       let allowed = chs.filter(ch => [4,5].includes(channelPlan[ch]) &&
         (!data.summary || analysis.dfs==="yes" || ch<52 || ch>144));
+      const recent=data.summary && analysis.preset==="recent";
+      const points=allowed.flatMap(ch=>data.chAgg.get(ch)?.points||[]);
+      const end=recent ? Number(spectrum.query.until)/1000 || Math.max(...points.map(p=>p.ts)) : 0;
+      const start=recent ? Number(spectrum.query.since)/1000 || Math.min(...points.map(p=>p.ts)) : 0;
+      const span=Math.max(1,end-start);
+      const fresh=c=>!recent || (c?.points.length && end-c.points.at(-1).ts<=span/4);
+      const sufficient=c=>!!c && c.samples>=3 && c.listenSum>=1000000 &&
+        (!data.summary || (c.planned>0 && c.listenSum/c.planned>=0.5 && !c.bad && fresh(c)));
+      const scopes=allowed.reduce((mask,ch)=>{
+        const c=data.chAgg.get(ch);
+        return sufficient(c) ? mask|(c.scopes||1) : mask;
+      },0);
+      const comparable=scopes>1 && !(scopes & (scopes-1));
       let scoreCh = (ch) => {
-        let overlap = data.apList.filter((a) => apSpansCh(a, ch));
-        let penalty = 0;
-        for (let a of overlap) {
-          let w = Math.max(0.2, (a.avgRssi + 100) / 55);
-          penalty += (a.primary === ch ? 2.4 : 1.5) * w;
+        let aps=0, penalty=0;
+        for (const ap of data.apList) {
+          let hit=false;
+          for (const a of ap.footprints || [ap]) {
+            if (!apSpansCh(a,ch)) continue;
+            hit=true;
+            const share=ap.footprints ? a.n/ap.count : 1;
+            penalty+=share*(a.primary===ch?2.4:1.5)*Math.max(0.2,(a.avgRssi+100)/55);
+          }
+          if (hit) aps++;
         }
         let agg = data.chAgg.get(ch);
         let avgFrames = agg?.listenSum ? agg.framesSum*1e6/agg.listenSum : 0;
@@ -2077,14 +2126,13 @@
         let avgLoad = agg && agg.loadN ? agg.loadSum / agg.loadN : 0;
         const coverage=agg?.planned?Math.min(1,agg.listenSum/agg.planned):0;
         const high=agg?.listenSum?(agg.high||0)/agg.listenSum:0;
-        const eligible=!!agg && agg.samples>=3 && agg.listenSum>=1000000 &&
-          (data.summary ? !spectrum.meta.overflow && !spectrum.query.identity && coverage>=0.5 && !agg.bad : wifiSource==="live");
+        const eligible=sufficient(agg) &&
+          (data.summary ? comparable && !spectrum.meta.overflow && !spectrum.query.identity : wifiSource==="live");
         let rate=avgFrames;
-        if(data.summary && analysis.preset==="recent" && agg?.points.length) {
-          const last=agg.points.at(-1).ts, span=Math.max(1,last-agg.points[0].ts);
+        if(recent && eligible) {
           let n=0,sum=0;
           for(const p of agg.points) {
-            const weight=p.listen*Math.pow(2,4*(p.ts-last)/span);
+            const weight=p.listen*Math.pow(2,4*(p.ts-end)/span);
             n+=weight; sum+=weight*p.frames;
           }
           rate=sum/n;
@@ -2093,7 +2141,7 @@
           Math.min(3,avgAir*10)+Math.min(2,avgLoad/128);
         if(data.summary) penalty+=(analysis.preset==="peak"?4:1)*high + (1-coverage);
         let stars = Math.max(0, Math.min(10, Math.round(10 - penalty)));
-        return { ch, stars, eligible, coverage, high, aps: overlap.length, avgFrames, avgAir, avgLoad, samples: agg ? agg.samples : 0 };
+        return { ch, stars, eligible, expired:recent && agg?.samples && !fresh(agg), coverage, high, aps, avgFrames, avgAir, avgLoad, samples: agg ? agg.samples : 0 };
       };
       let rated20 = allowed.map(scoreCh);
       let best20 = rated20.filter(r=>r.eligible).sort((a, b) => b.stars - a.stars || a.aps - b.aps).slice(0, 6).map((x) => x.ch);
@@ -2124,18 +2172,19 @@
           : "") +
         "</div>" +
         table(
-          ["信道评级", "信道", "重叠 AP 数", "帧/s", "空口估算", "平均 BSS Load", "统计窗口数","计划覆盖 / 高负载"],
+          ["信道评级", "信道", "重叠 AP 数", "帧/s", "空口估算", "平均 BSS Load", "确认 / 未知窗口","计划覆盖 / 高负载"],
           rated20.map((r) => [
-            { __html: r.eligible ? starHtml(r.stars) : "覆盖不足" },
+            { __html: r.eligible ? starHtml(r.stars) : r.expired ? "近期缺测" : "覆盖不足" },
             r.ch + " (20 MHz)",
             r.aps,
             r.samples ? r.avgFrames.toFixed(1) : "—",
             r.avgAir ? (r.avgAir * 100).toFixed(1) + "%" : "—",
             r.avgLoad ? Math.round((r.avgLoad * 100) / 255) + "%" : "—",
-            r.samples || "—",
+            data.summary ? r.samples+" / "+(data.chAgg.get(r.ch)?.unknown||0) : r.samples || "—",
             data.summary && r.samples ? Math.round(r.coverage*100)+"% / "+Math.round(r.high*100)+"%" : "—",
           ]),
         ) +
+        (data.summary ? "<p>采集范围："+(comparable ? ["管理","控制","数据"].filter((_,i)=>Math.log2(scopes)&(1<<i)).join("、")+"帧" : "未知或不一致，暂停推荐")+"。AP 干扰按各信道观测样本占比分摊。</p>" : "")+
         "<small>综合评分参考重叠 AP 数量与信号强度、帧/s、空口估算及 BSS Load，高负载指 ≥64 帧/s 的监听时间占比。至少 3 窗、1 秒，历史需计划覆盖 ≥50% 且无拒绝窗。宽带取最差子信道，仅供分析。</small>"
       );
     }
@@ -2185,7 +2234,7 @@
           .map((a) => ({
             name: (a.ssid || "[隐藏]").slice(0, 16) + " ch" + a.primary,
             color: apColor(a.bssid),
-            pts: a.points.map((p) => ({ x: p.ts, y: p.rssi })),
+            pts: a.points.map((p) => ({ x: p.ts, bucket:p.bucket, y: p.rssi })),
           }));
       } else {
         series = Array.from(data.chAgg.values())
@@ -2195,7 +2244,7 @@
           .map((c, i) => ({
             name: "信道 " + c.ch + " (" + c.framesSum + "帧)",
             color: PALETTE[i % PALETTE.length],
-            pts: c.points.map((p) => ({ x: p.ts, y: p.frames })),
+            pts: c.points.map((p) => ({ x: p.ts, bucket:p.bucket, y: p.frames })),
           }));
       }
       let bar =
@@ -2241,7 +2290,16 @@
       }
       let lines = "";
       series.forEach((s, idx) => {
-        if (s.pts.length === 1) {
+        if (data.summary) {
+          const step=spectrum.query.bucket*1e6;
+          let prev;
+          for (const p of s.pts) {
+            if (prev && step && p.bucket-prev.bucket===step)
+              lines+='<line stroke="'+s.color+'" stroke-width="2" x1="'+sx(prev.x)+'" y1="'+sy(prev.y)+'" x2="'+sx(p.x)+'" y2="'+sy(p.y)+'"/>';
+            lines+='<circle r="3" fill="'+s.color+'" cx="'+sx(p.x)+'" cy="'+sy(p.y)+'"/>';
+            prev=p;
+          }
+        } else if (s.pts.length === 1) {
           let y = sy(s.pts[0].y);
           lines += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="' + s.color + '" stroke-width="2" stroke-dasharray="4 3"/>';
         } else {

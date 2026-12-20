@@ -542,44 +542,63 @@ static bool scan(h_store_t *s, unsigned i)
     }
     return true;
 }
-static bool read_at(h_store_t *s, unsigned i, unsigned slot, history_record_t *r)
+static h_page_t *view_page(h_store_t *s, unsigned i)
 {
-    if (i < CONTROL || i >= PAGES)
+    return i < PAGES ? &s->pages[i] : &s->view->images[i - PAGES].index;
+}
+
+static bool invalid_unit(h_store_t *s, unsigned page)
+{
+    if (page < PAGES)
         return fault(s, H_CORRUPT);
-    h_page_t *a = s->pages + i;
+    // The original sector may already have been reused. A bad private copy
+    // invalidates this view only, never the live index or writer.
+    s->view->stale = true;
+    s->block.key = 0;
+    return false;
+}
+
+static bool read_unit(h_store_t *s, unsigned i, unsigned slot, history_record_t *r)
+{
+    h_page_t *a = view_page(s, i);
+    const uint8_t *image = i < PAGES ? NULL : s->view->images[i - PAGES].data;
     unsigned j = slot / H_ROWS, l = slot % H_ROWS;
     if (a->count > (a->hr4 ? H_BLOCKS : SLOTS) || j >= a->count || !a->unit[j].rows ||
         a->unit[j].rows > (a->hr4 ? H_ROWS : 1))
-        return fault(s, H_CORRUPT);
+        return invalid_unit(s, i);
     unsigned bytes = unit_bytes(a, j);
     if (bytes < (a->hr4 ? 64 : H_HEADER + 8) || bytes + (4u * a->unit[j].start_word) > PAGE ||
         (!a->hr4 && bytes > H_MAX + 8))
-        return fault(s, H_CORRUPT);
+        return invalid_unit(s, i);
     uint64_t id = row_id(a, j, l);
     if (!id)
-        return fault(s, H_CORRUPT);
+        return invalid_unit(s, i);
     if (a->hr4) {
         unsigned key = i * PAGE + (4u * a->unit[j].start_word);
         if (s->block.key != key) {
-            if (!fetch(s, key, s->buf, bytes))
+            if (image)
+                memcpy(s->buf, image + key % PAGE, bytes);
+            else if (!fetch(s, key, s->buf, bytes))
                 return false;
             unsigned len = H_HEADER + h_get(s->buf + 20, 2);
             if (h_block_span(len) != bytes || h_get(s->buf + bytes - 8, 4) != COMMIT ||
                 !(h_get(s->buf + bytes - 4, 4) & (1u << l)) || !h_unpack(s, s->buf, len, key))
-                return fault(s, H_CORRUPT);
+                return invalid_unit(s, i);
         } else
             STATUS.block_cache_hits++;
         *r = s->block.rows[l];
         if (s->block.count != a->unit[j].rows || r->event.meta.id != id ||
             r->generation != STATUS.generation || r->event.meta.type != a->type)
-            return fault(s, H_CORRUPT);
+            return invalid_unit(s, i);
         r->protected_record = locked(s, id);
         r->archived = archived(s, id);
         STATUS.reads++;
         return true;
     }
     unsigned n = bytes - 8;
-    if (!fetch(s, i * PAGE + (4u * a->unit[j].start_word), s->codec.wire, n))
+    if (image)
+        memcpy(s->codec.wire, image + 4u * a->unit[j].start_word, n);
+    else if (!fetch(s, i * PAGE + (4u * a->unit[j].start_word), s->codec.wire, n))
         return false;
     unsigned length = H_HEADER + h_get(s->codec.wire + 20, 2);
 #ifdef ESP_PLATFORM
@@ -592,18 +611,52 @@ static bool read_at(h_store_t *s, unsigned i, unsigned slot, history_record_t *r
         STATUS.comp_decode_us += (uint64_t)(t1 - t0);
 #endif
     if (!dec_ok || r->generation != STATUS.generation || r->event.meta.id != base_id(a, j))
-        return fault(s, H_CORRUPT);
+        return invalid_unit(s, i);
     r->protected_record = locked(s, base_id(a, j));
     r->archived = archived(s, base_id(a, j));
     STATUS.reads++;
     return true;
 }
+static bool read_at(h_store_t *s, unsigned i, unsigned slot, history_record_t *r)
+{
+    if (i < CONTROL || i >= PAGES)
+        return fault(s, H_CORRUPT);
+    return read_unit(s, i, slot, r);
+}
+
+// Capture before the first destructive operation. Reuse the retirement verification read.
+// A failed optional copy invalidates only this query, never the writer.
+static void preserve(h_store_t *s, h_page_t *a, const uint8_t *data)
+{
+    h_view_t *v = s->view;
+    if (!v || v->stale || !a->live || a->first > v->high)
+        return;
+    unsigned i = a - s->pages;
+    if (v->initialized && v->source[i] != i)
+        return; // Already frozen or absent at query start.
+    unsigned last = a->count - 1;
+    if (base_id(a, last) + (a->unit[last].rows - 1u) <= v->after)
+        return;
+    if (v->count == v->capacity) {
+        v->stale = true;
+        return;
+    }
+    v->source[i] = PAGES + v->count;
+    h_image_t *copy = &v->images[v->count++];
+    copy->index = *a;
+    if (data)
+        memcpy(copy->data, data, PAGE);
+    else if (!s->io.read((unsigned)(a - s->pages) * PAGE, copy->data, PAGE))
+        v->stale = true;
+}
+
 // No new allocation until the completion bit has committed.
 static bool complete_retirement(h_store_t *s)
 {
     unsigned i = s->retire;
     if (!fetch(s, i * PAGE, s->buf, PAGE))
         return false;
+    preserve(s, &s->pages[i], s->buf);
     // A newer incarnation can never be the object of this intent.
     if (!memcmp(s->buf, "HR4\1", 4) && h_get(s->buf + 12, 8) > s->checkpoint) {
         unsigned n = H_HEADER + h_get(s->buf + 20, 2);
@@ -696,6 +749,7 @@ static bool finish_channel(h_store_t *s, unsigned i, const history_record_t *sum
         return true;
     if (writable(s) && bytes == a->live)
         return release(s, i, 4);
+    preserve(s, a, NULL);
     for (unsigned j = 0; j < a->count; j++) {
         if (!remove[j])
             continue;
@@ -857,6 +911,7 @@ bool h_erase_record(h_store_t *s, uint64_t id)
                 STATUS.delete_program += 4;
                 account(s, a, j, l, false);
                 a->mask[j] &= ~(1u << l);
+                s->deletions++;
                 STATUS.evicted[0]++;
                 return true;
             }
@@ -1656,6 +1711,60 @@ bool h_cursor(const history_filter_t *f, history_cursor_t *c)
     c->filter_hash = hash;
     return true;
 }
+// Merge the monotone ID streams of the original pages. A retired page keeps
+// its heap entry and switches to its frozen image. Newly allocated pages never enter.
+static bool advance_front(h_store_t *s, h_front_t *front, uint64_t after)
+{
+    h_view_t *v = s->view;
+    h_page_t *p = view_page(s, v->source[front->page]);
+    unsigned j = front->slot / H_ROWS, l = front->slot % H_ROWS;
+    for (; j < p->count; ++j, l = 0) {
+        uint64_t base = base_id(p, j);
+        if (base > v->high)
+            break;
+        if (base + (p->unit[j].rows - 1u) <= after)
+            continue;
+        for (; l < p->unit[j].rows; ++l) {
+            uint64_t id = row_id(p, j, l);
+            if (id > after && id <= v->high) {
+                front->id = id;
+                front->slot = j * H_ROWS + l;
+                return true;
+            }
+        }
+    }
+    v->source[front->page] = 0;
+    return false;
+}
+
+static void sift_front(h_view_t *v, unsigned i)
+{
+    h_front_t entry = v->heap[i];
+    for (unsigned child; (child = 2 * i + 1) < v->size; i = child) {
+        if (child + 1 < v->size && v->heap[child + 1].id < v->heap[child].id)
+            child++;
+        if (entry.id <= v->heap[child].id)
+            break;
+        v->heap[i] = v->heap[child];
+    }
+    v->heap[i] = entry;
+}
+
+void h_open_view(h_store_t *s)
+{
+    h_view_t *v = s->view;
+    for (unsigned u = 0; u < s->used_pages; u++) {
+        unsigned page = s->occupied[u];
+        v->source[page] = page;
+        h_front_t entry = {.page = page};
+        if (s->pages[page].live && advance_front(s, &entry, v->after))
+            v->heap[v->size++] = entry;
+    }
+    for (unsigned i = v->size / 2; i--;)
+        sift_front(v, i);
+    v->initialized = true;
+}
+
 static history_result_t next_indexed(h_store_t *s, const history_filter_t *f, history_cursor_t *c,
                                      history_record_t *r, history_range_t *gap,
                                      h_visit_fn visit, void *context)
@@ -1688,7 +1797,24 @@ static history_result_t next_indexed(h_store_t *s, const history_filter_t *f, hi
         uint64_t target = f->reverse ? c->after : c->after + 1, best = 0;
         unsigned hint = s->recent[target % RECENT];
         unsigned page = hint / (H_BLOCKS * H_ROWS), slot = hint % (H_BLOCKS * H_ROWS);
-        if (hint && page < PAGES &&
+        if (visit && s->view) {
+            h_view_t *v = s->view;
+            if (!v->initialized)
+                h_open_view(s);
+            while (v->size && v->heap[0].id < target) {
+                if (!advance_front(s, v->heap, c->after)) {
+                    v->size--;
+                    v->heap[0] = v->heap[v->size];
+                }
+                if (v->size)
+                    sift_front(v, 0);
+            }
+            if (v->size) {
+                best = v->heap[0].id;
+                page = v->source[v->heap[0].page];
+                slot = v->heap[0].slot;
+            }
+        } else if (hint && page < PAGES &&
             row_id(&s->pages[page], slot / H_ROWS, slot % H_ROWS) == target && target <= c->limit &&
             target >= f->from)
             best = target;
@@ -1746,8 +1872,8 @@ static history_result_t next_indexed(h_store_t *s, const history_filter_t *f, hi
         }
         // Predict the adjacent slot, including block boundaries. Always revalidate.
         unsigned j = slot / H_ROWS, l = slot % H_ROWS;
-        h_page_t *candidate = &s->pages[page];
-        if (f->reverse ? (j || l) : (l + 1 < candidate->unit[j].rows || j + 1 < candidate->count)) {
+        h_page_t *candidate = view_page(s, page);
+        if (page < PAGES && (f->reverse ? (j || l) : (l + 1 < candidate->unit[j].rows || j + 1 < candidate->count))) {
             uint64_t adjacent = f->reverse ? best - 1 : best + 1;
             unsigned next = f->reverse
                 ? (l ? slot - 1 : (j - 1) * H_ROWS + candidate->unit[j-1].rows - 1)
@@ -1769,8 +1895,8 @@ static history_result_t next_indexed(h_store_t *s, const history_filter_t *f, hi
             }
             continue;
         }
-        if (!read_at(s, page, slot, r))
-            return H_ERROR;
+        if (!read_unit(s, page, slot, r))
+            return page >= PAGES ? H_STALE : H_ERROR;
         c->after = f->reverse ? best - 1 : best;
         if (!visit) {
             if (h_match(r, f))
@@ -1788,8 +1914,13 @@ static history_result_t next_indexed(h_store_t *s, const history_filter_t *f, hi
                     break;
                 history_record_t *row = &s->block.rows[l];
                 if (row->event.meta.id != id || row->generation != STATUS.generation ||
-                    row->event.meta.type != candidate->type)
+                    row->event.meta.type != candidate->type) {
+                    if (page >= PAGES) {
+                        invalid_unit(s, page);
+                        return H_STALE;
+                    }
                     return H_ERROR;
+                }
                 c->after = id;
                 STATUS.block_cache_hits++;
                 STATUS.reads++;
@@ -1807,7 +1938,12 @@ history_result_t h_visit(h_store_t *s, const history_filter_t *f, history_cursor
 {
     if (!visit || f->cache || f->reverse || STATUS.index_state != H_INDEX_COMPLETE)
         return H_ERROR;
-    return next_indexed(s, f, c, &s->next, gap, visit, context);
+    if (s->view && s->view->stale)
+        return H_STALE;
+    history_result_t rc = next_indexed(s, f, c, &s->next, gap, visit, context);
+    if (s->view)
+        s->view->after = c->after;
+    return rc;
 }
 
 history_result_t h_next(h_store_t *s, const history_filter_t *f, history_cursor_t *c,

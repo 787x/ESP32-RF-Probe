@@ -1,4 +1,4 @@
-"""Headless regression. Without a port, use synthetic buckets only for scoring."""
+"""Headless regression. Without a port, exercise scoring and adaptive queries offline."""
 import sys
 from pathlib import Path
 from threading import Thread
@@ -52,19 +52,44 @@ with create(0, port) as server, sync_playwright() as pw:
         report = page.evaluate("""() => {
           wifiBand=5; wifiSource="history"; channelPlan={36:5,40:5,44:5,48:5,52:5};
           const row=(channel,fps,valid=5)=>({protocol:1,type:8,band:5,channel,valid,
-            planned:2e6,listen:2e6,frames:fps*2,fps,airUs:fps*1000,estimated:fps*2,
+            scopes:2,planned:2e6,listen:2e6,frames:fps*2,fps,airUs:fps*1000,estimated:fps*2,
             rateUs:Array.from({length:12},(_,i)=>i===7&&fps>64?2e6:0),windows:5,
             rejected:0,first:1e6,last:2e6,bucket:0,boot:"1",snapshots:0,records:5});
           const score=()=>renderChannelRating(summarizedWifi()).split("</div>")[0];
           spectrum={query:{utc:true},meta:{overflow:0},rows:[row(36,200),row(40,0),row(44,0,1),row(48,20),row(52,0)]};
           const initial=score();
+          spectrum.rows.push({...row(44,0,0),listen:0,scopes:0,rejected:1});
+          if (score()!==initial) throw Error("empty candidate suppressed eligible channels");
+          spectrum.rows.pop();
+          analysis.preset="recent";
+          spectrum.query.since="1000000";
+          spectrum.query.until="86400000000";
+          spectrum.rows[0].last=86399000000;
+          if (!score().includes("20 MHz：</b>36<")) throw Error("stale channel recommended");
+          spectrum.rows[0].last=2000000;
+          analysis.preset="mean";
           spectrum.rows[2].valid=5;
           const wide=score();
           spectrum.rows.push({protocol:1,type:1,band:5,primary:40,width:40,center0:38,
             identity:"112233445566",revision:1,boot:"1",signal:[1,-35,-35,-35],changes:0,last:1e6});
           const overlap=score();
+          spectrum.rows.push({...spectrum.rows.at(-1),primary:48,center0:48,width:20,last:3e6});
+          const moved=summarizedWifi();
+          if(moved.apList[0].footprints.length!==2 || !score().includes("44, 40, 48")) throw Error("AP movement");
+          spectrum.rows[0].scopes=128;
+          if(!score().includes("覆盖不足")) throw Error("mixed scope");
+          spectrum.rows[0].scopes=2;
           spectrum.meta.overflow=1;
           const partial=score();
+          spectrum.query.bucket=1;
+          spectrum.rows=[{...row(40,0),protocol:4,energy:[3,-40,-30,-20]}];
+          if(!summaryDetails().includes("-30.00 dBm") || !summaryDetails().includes("hsl(0 ")) throw Error("ED");
+          wifiTimeMode="channel";
+          spectrum.rows=[row(40,0),{...row(40,10),bucket:3000000,last:5000000}];
+          const graph=renderTimeSvg(summarizedWifi());
+          if(graph.includes('<line stroke=') || graph.split('<circle').length!==3) throw Error("gap");
+          spectrum.rows[1].bucket=1000000;
+          if(!renderTimeSvg(summarizedWifi()).includes('<line stroke=')) throw Error("adjacent");
           return {initial,wide,overlap,partial};
         }""")
         assert "20 MHz：</b>40, 48, 36" in report["initial"], report
@@ -73,6 +98,43 @@ with create(0, port) as server, sync_playwright() as pw:
         assert "20 MHz：</b>44, 48" in report["overlap"]
         assert "覆盖不足" in report["partial"]
         print("PASS sparse, busy, adjacent, overflow, DFS and 80 MHz")
+        page.evaluate("""async () => {
+          channelPlan=Object.fromEntries(Array.from({length:13},(_,i)=>[i+1,5]));
+          const q={capacity:1024,protocol:1,band:24,since:"0",until:"86400000000"};
+          const width=autoSummaryBucket(q);
+          if (13*(Math.ceil(86400/width)+1)>1024) throw Error("13 channels exceed capacity");
+          liveDevices=Array(20).fill({});
+          if (autoSummaryBucket(q)<=width) throw Error("missing device budget");
+          liveDevices=[];
+          Object.assign(analysis,{range:"86400",bucket:"auto",protocol:"1",band:"24"});
+          const realRpc=rpc;
+          let starts=[], always=false;
+          try {
+            rpc=async (cmd,p)=>{
+              if(cmd==="channels") return {plan:channelPlan};
+              if(cmd!=="history.summary") throw Error(cmd);
+              if(!p.job) starts.push(p);
+              const job=starts.length, overflow=always || job===1 ? 81 : 0;
+              if(p.job && ((!always && overflow) || p.job!==job || p.offset!==1)) throw Error("wrong page");
+              return {state:"ready",job,overflow,high:String(job),total:2,next:p.job?2:1,
+                rows:[{boot:"1",job,type:5}],ms:1,skipped:0,gaps:"0"};
+            };
+            await runSummary();
+            if(starts.length!==2 || starts[1].bucket!==4*starts[0].bucket ||
+               starts[1].since!==starts[0].since || starts[1].until!==starts[0].until ||
+               spectrum.rows.length!==2 || spectrum.rows.some(r=>r.job!==2) ||
+               spectrum.meta.overflow || spectrum.meta.high!=="2") throw Error(analysisNote);
+            always=true; starts=[];
+            await runSummary();
+            if(starts.length!==3 || !spectrum.meta.overflow || spectrum.meta.retries!==2)
+              throw Error("retry bound");
+            analysis.bucket="60"; starts=[];
+            await runSummary();
+            if(starts.length!==1 || spectrum.query.bucket!==60 || spectrum.meta.retries!==0)
+              throw Error("manual bucket changed");
+          } finally { rpc=realRpc; }
+        }""")
+        print("PASS 13-channel budget, device sizing, fresh pagination, bounded retries, manual bucket")
     assert not errors, errors
     browser.close()
     server.shutdown()

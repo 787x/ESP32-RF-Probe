@@ -34,6 +34,26 @@ typedef struct {
     uint8_t count, type, channel, protocol;
     bool hr4, sealed, rolled, mixed, incompatible, mixed_radio;
 } h_page_t;
+
+// Only the forward summary cursor can see retired images. Protected by the store mutex.
+typedef struct {
+    h_page_t index;
+    uint8_t data[PAGE];
+} h_image_t;
+typedef struct {
+    uint64_t id;
+    uint16_t page, slot;
+} h_front_t;
+typedef struct {
+    uint64_t after, high;
+    h_front_t heap[PAGES];
+    uint16_t source[PAGES];
+    unsigned size;
+    bool initialized;
+    unsigned count, capacity;
+    bool stale;
+    h_image_t images[];
+} h_view_t;
 typedef struct {
     bool (*read)(unsigned, void *, unsigned);
     bool (*write)(unsigned, const void *, unsigned);
@@ -44,7 +64,8 @@ typedef struct {
     storage_config_t config;
     history_rule_t rules[STORAGE_TYPES];
     history_range_t locks[LOCKS];
-    uint64_t serial, boot, checkpoint, removals;
+    uint64_t serial, boot, checkpoint, removals, deletions;
+    h_view_t *view;
     int64_t now;
     uint32_t plan, marker;
     unsigned retire, slot, head, free_pages, maintenance, sweep;
@@ -66,6 +87,7 @@ unsigned h_pack(h_store_t *s, history_record_t **rows, unsigned count, unsigned 
                 unsigned target, uint64_t first);
 bool h_unpack(h_store_t *s, uint8_t *p, unsigned n, unsigned key);
 bool h_cursor(const history_filter_t *f, history_cursor_t *cur);
+void h_open_view(h_store_t *s);
 bool h_mount(h_store_t *s, h_io_t io, uint64_t generation);
 bool h_format(h_store_t *s, uint64_t generation);
 void h_configure(h_store_t *s, const storage_config_t *c);

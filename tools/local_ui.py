@@ -8,7 +8,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from threading import Lock
 
-from probe import frame, unpack
+from probe import frame, usb_reply
 
 PAGE = Path(__file__).resolve().parents[1] / "components/probe/index.html"
 
@@ -49,27 +49,13 @@ class Handler(BaseHTTPRequestHandler):
             port = self.server.device
             with self.server.lock:
                 port.write(frame(b"RP1 " + ident + b" - " + body))
-                # Boot logs and delayed responses can precede the matching RP1 frame.
-                # Preserve the configured timeout across all lines and release the
-                # serial lock before writing to a potentially slow browser.
-                original = port.timeout
-                deadline = time.monotonic() + (original if original is not None else 3)
-                result = None
-                try:
-                    while (remaining := deadline - time.monotonic()) > 0:
-                        port.timeout = remaining
-                        line = port.read_until(b"\n", 24600)
-                        if not line:
-                            break
-                        try:
-                            reply = unpack(line)
-                        except ValueError:
-                            continue
-                        if reply.get("id", "").encode() == ident:
-                            result = reply
-                            break
-                finally:
-                    port.timeout = original
+                # Reserve half the original deadline for a lost response.
+                budget = port.timeout if port.timeout is not None else 3
+                deadline = time.monotonic() + budget
+                result = usb_reply(port, ident.decode(), budget / 2)
+                if result is None and time.monotonic() < deadline:
+                    port.write(frame(b"RP1 " + ident + b" - ?"))
+                    result = usb_reply(port, ident.decode(), deadline - time.monotonic())
             if result is not None:
                 self.answer(json.dumps(result).encode(), "application/json")
                 return
