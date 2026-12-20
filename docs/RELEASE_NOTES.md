@@ -1,5 +1,7 @@
 # 0.5.0-rc3 发布说明
 
+> 注：本文件记录 PR5（`0.5.0-rc3`）发布包基线及其固定校验值。此后 `main` 分支已陆续合并 PR6–PR11（含开箱即用 SoftAP、四视图频谱分析、PR9 自适应压缩、PR10 HR4 块存储与 Schema v11、PR11 端侧历史聚合），最新特性与升级/降级注意事项请一并参阅 [README](../README.md)、[PR9 压缩](PR9_COMPRESSION.md)、[PR10 存储](PR10_STORAGE.md) 与 [PR11 分析](PR11_ANALYTICS.md)。
+
 本版本对应已合并的 PR5（`0.5.0-rc3` 候选版本），供隔离测试和集成验收；尚未发布远程 Release 或创建正式版本标签。目标硬件为 ESP32-C5（16 MiB Flash、8 MiB PSRAM），使用 ESP-IDF v5.5.4，维持 RP1、v9、HR3/HM3 和现有 16 MiB 分区布局。
 
 相对 `0.5.0-rc1`/`rc2` 的关键更新：

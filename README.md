@@ -2,8 +2,11 @@
 
 ESP32-C5 无线监测、离线记录与射频实验平台。面向 16 MiB Flash、8 MiB PSRAM 的 C5 模组，使用 ESP-IDF v5.5.4。开机默认 `NETWORK_STANDBY`（待命不自动扫描），同时在正式构建中默认启用 **开箱即用热点（`CONFIG_PROBE_QUICKSTART_AP=y`）** 并保留本地 USB 管理。
 
-**PR6–PR8 已合并至 `main`（当前基于 `0.5.0-rc3`）。** 除双频 Wi-Fi 监听、BLE 和 802.15.4 分时采集、历史记录、同步、Web 管理、应用 OTA 与 32 槽位 Country IE Beacon 实验外，新增：
-- **Wi-Fi 四视图频谱与长期空闲信道分析（PR8）**：在「Wi-Fi」和「历史与分析」页新增零外部 CDN 的 **接入点 / 信道评级 / 信道图 / 时间图** 四视图，直接展示解码后的 SSID、BSSID、主/中心信道与带宽（20/40/80/160 MHz）、Wi-Fi 4/5/6、加密方式与 **路由器 Beacon 国家码（Country IE）**；支持按 20/40/80/160 MHz 给出空闲信道推荐与 10 星综合评分，并可一键加载最近 `200 / 500` 条 Flash 历史驱动长期聚合分析。跨天统计可使用 PR11 的 `history.summary` 端侧聚合。
+**PR1–PR11 已合并至 `main`（当前配置 Schema v11，固件基线 `0.5.0-rc3`）。** 除双频 Wi-Fi 监听、BLE 和 802.15.4 分时采集、历史记录、同步、Web 管理、应用 OTA 与 32 槽位 Country IE Beacon 实验外，PR6–PR11 增量特性包括：
+- **端侧历史聚合、高容量查询加速与长期频谱分析（PR11）**：新增 `history.summary` 端侧异步聚合任务，设备直接遍历 Flash / RAM / 合并历史并按分组返回统计结果，支持按启动（boot）查看未校时数据或按 UTC 跨天分析、自动时间桶防溢出重查、回收页并发快照保护、多协议热力图与空闲信道评分；优化高容量历史读取与重挂载路径（79,638 行满盘重挂载由 30.89 s 降至 10.66 s，随机读 P99 由 11.45 ms 降至 4.03 ms）。
+- **HR4 多记录块存储、紧凑索引与事务回收（PR10）**：Schema v11 新增 `storage.block_bytes`（支持热切换，默认 0 沿用 HR3，`LONG_TERM` / `STATS_ONLY` / `STORAGE_BALANCED` 预设启用 HR4），同类型连续记录共享元数据并按块压缩写入，支持逐行位图逻辑删除、HM3 v2 事务稀疏迁移与 OTA 待确认期自动回退兼容写入。
+- **高压缩率无损编码与自适应历史压缩（PR9）**：引入无损紧凑字段编码（CFE v2）与 LZ4 / ESP32-C5 ROM Raw DEFLATE 双后端，提供 `OFF / LEGACY / FAST / BALANCED / MAX` 五档自适应压缩、按类型覆盖与压力自动降级，支持热切换且保持外部导出兼容既有 HR3。
+- **Wi-Fi 四视图频谱与长期空闲信道分析（PR8）**：在「Wi-Fi」和「历史与分析」页新增零外部 CDN 的 **接入点 / 信道评级 / 信道图 / 时间图** 四视图，直接展示解码后的 SSID、BSSID、主/中心信道与带宽（20/40/80/160 MHz）、Wi-Fi 4/5/6、加密方式与 **路由器 Beacon 国家码（Country IE）**；支持按 20/40/80/160 MHz 给出空闲信道推荐与 10 星综合评分，并可一键加载最近 `200 / 500` 条 Flash 历史或调用 PR11 端侧聚合驱动跨天分析。
 - **信道快照、可读历史与防 WebSerial 误复位（PR7 / PR8）**：新增只读 `channels` RPC（返回最近完整窗口快照、`uniqueBssid`、`bssLoad` 及 42 信道调度计划），重开网页立即回填并区分监管受限/DFS 关闭；历史 JSONL 导出直接展开可读摘要字段并保留 `hr3` 兼容；WebSerial 按先拉低 RTS 再拉低 DTR 避免关闭网页触发 `ESP_RST_USB`；连接未校时设备自动同步浏览器时间；出厂默认 `limits.live` 上调至 `256`。
 - **插电即用 SoftAP 热点与免密直连**：默认自动开启热点 `RF-Probe`（WPA2 密码 `rfprobe123`、默认区域 `US`、时区 `CST-8`），浏览器打开 `http://192.168.4.1` 即可自动直连；在网页「首次设置」中支持三档免密直连策略（`0` 关闭 / `1` 仅热点免密[默认] / `2` 局域网全局免密），并支持一键复制密钥与浏览器记住密钥。
 - **工作模式一键切换**：在网页「概览」和「首次设置」支持一键切换为「热点交互模式」、「插电静默采集 · USB 取数（自动落盘 Flash、零射频发射）」或「插电静默采集 · 定时开窗网页取数」，支持「保存并立即重启」与空闲时网络参数热重载。
@@ -15,8 +18,9 @@ ESP32-C5 无线监测、离线记录与射频实验平台。面向 16 MiB Flash�
 | 首装、OTA、镜像校验或恢复旧版本 | [发布说明与校验值](docs/RELEASE_NOTES.md) |
 | USB、BLE、Wi-Fi 管理、配网和监测 | [使用指南](docs/USER_GUIDE.md) · [自包含页面](components/probe/index.html) |
 | 导出、断点续传与持久归档 | [操作指南](docs/USER_GUIDE.md#离线记录上报与历史) · [归档配置](docs/PR4_USAGE.md) |
-| 实验配置、状态与资源限制 | [PR5 架构](docs/PR5_ARCHITECTURE.md) · [RP1 基础命令](docs/PR4_PROTOCOL.md) |
-| 构建、实测、未验证项 | [PR5 验证记录](docs/PR5_VALIDATION.md) · [PR8 实施与实机验证](docs/PR8_walkthrough.md) |
+| 历史压缩、HR4 块存储与端侧分析 | [PR9 压缩](docs/PR9_COMPRESSION.md) · [PR10 存储](docs/PR10_STORAGE.md) · [PR11 分析](docs/PR11_ANALYTICS.md) |
+| 实验配置、状态与资源限制 | [PR5 架构](docs/PR5_ARCHITECTURE.md) · [RP1 协议](docs/PR4_PROTOCOL.md) |
+| 构建、实测、未验证项 | [PR5 验证](docs/PR5_VALIDATION.md) · [PR8 实机验证](docs/PR8_walkthrough.md) · [PR11 实测与复现](docs/PR11_ANALYTICS.md#实测与复现) |
 
 ### 快速开始
 

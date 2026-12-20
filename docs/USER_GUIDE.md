@@ -37,7 +37,7 @@
 
 ## 离线记录、上报与历史
 
-在存储管理选择长期记录、均衡存储、详细记录、仅 RAM、关闭存储或仅统计，按需启用记录。PSRAM 断电丢失。需要持久化时选择 Flash 或混合并检查各类规则的去向、保留天数、容量、压缩和淘汰顺序。在「历史数据」页可使用「停止采集并刷盘到 Flash」一键将 PSRAM 尾窗刷入 Flash 再下载。在「存储管理」点「格式化历史分区」时，固件与网页会自动停止采集、临时挂起记录、清空分区并恢复原存储设置，无需手动关闭 `storage.enabled`。写入批次越大，未提交数据的掉电风险越大。关闭 reporting.push、USB/BLE 周期推送和各扩展目标，停用上报任务，仍可独立记录和主动拉取。
+在存储管理选择长期记录、均衡存储、详细记录、仅 RAM、关闭存储或仅统计，按需启用记录。PSRAM 断电丢失。需要持久化时选择 Flash 或混合并检查各类规则的去向、保留天数、容量、压缩和淘汰顺序。自 PR9/PR10 起支持五档自适应无损压缩（`OFF / LEGACY / FAST / BALANCED / MAX`，新设备默认 `BALANCED`）与 HR4 多记录块存储（`storage.block_bytes`，出厂默认 `0` 沿用 HR3，`LONG_TERM` / `STATS_ONLY` / `STORAGE_BALANCED` 预设自动启用 HR4），参数均支持热切换且普通导出仍兼容 HR3（详见 [PR9 压缩](PR9_COMPRESSION.md) 与 [PR10 存储](PR10_STORAGE.md)）。在「历史数据」页可使用「停止采集并刷盘到 Flash」一键将 PSRAM 尾窗刷入 Flash 再下载。在「存储管理」点「格式化历史分区」时，固件与网页会自动停止采集、临时挂起记录、清空分区并恢复原存储设置，无需手动关闭 `storage.enabled`。写入批次越大，未提交数据的掉电风险越大。关闭 reporting.push、USB/BLE 周期推送和各扩展目标，停用上报任务，仍可独立记录和主动拉取。
 
 ```powershell
 python tools/probe.py COM6 start '{"mask":7,"duration":120}'
