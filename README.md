@@ -2,7 +2,8 @@
 
 ESP32-C5 无线监测、离线记录与射频实验平台。面向 16 MiB Flash、8 MiB PSRAM 的 C5 模组，使用 ESP-IDF v5.5.4。开机默认 `NETWORK_STANDBY`（待命不自动扫描），同时在正式构建中默认启用 **开箱即用热点（`CONFIG_PROBE_QUICKSTART_AP=y`）** 并保留本地 USB 管理。
 
-**PR1–PR11 已合并至 `main`（当前配置 Schema v11，固件基线 `0.5.0-rc3`）。** 除双频 Wi-Fi 监听、BLE 和 802.15.4 分时采集、历史记录、同步、Web 管理、应用 OTA 与 32 槽位 Country IE Beacon 实验外，PR6–PR11 增量特性包括：
+**PR1–PR12 已合并至 `main`（当前配置 Schema v11，固件基线 `0.5.0-rc3`）。** 除双频 Wi-Fi 监听、BLE 和 802.15.4 分时采集、历史记录、同步、Web 管理、应用 OTA 与 32 槽位 Country IE Beacon 实验外，PR6–PR12 增量特性包括：
+- **Wi-Fi 国家码统计与长期历史国家码筛选（PR12）**：在频谱分析中新增第 5 个标签页 **「国家码统计」**，支持当前频段 / 全频段（2.4+5 GHz）切换，提供 KPI 概览（Country IE 携带率、主导国家码、本机监管区域一致/异区对照、室内外标识、DFS/12–14 信道与多国家码冲突 BSSID 检测）、双 SVG 图表（AP 构成堆叠图与 RSSI 箱线图）、**国家码 ↔ 信道双向分布视图**、点击联合钻取 AP 列表及 CSV/JSON 导出；同时在长期历史与 `history.summary` RPC 中新增 `country` 筛选（支持前端即时过滤与端侧预过滤），并修复历史聚合中无 Country IE 后续帧清空已识别国家码的问题。
 - **端侧历史聚合、高容量查询加速与长期频谱分析（PR11）**：新增 `history.summary` 端侧异步聚合任务，设备直接遍历 Flash / RAM / 合并历史并按分组返回统计结果，支持按启动（boot）查看未校时数据或按 UTC 跨天分析、自动时间桶防溢出重查、回收页并发快照保护、多协议热力图与空闲信道评分；优化高容量历史读取与重挂载路径（79,638 行满盘重挂载由 30.89 s 降至 10.66 s，随机读 P99 由 11.45 ms 降至 4.03 ms）。
 - **HR4 多记录块存储、紧凑索引与事务回收（PR10）**：Schema v11 新增 `storage.block_bytes`（支持热切换，默认 0 沿用 HR3，`LONG_TERM` / `STATS_ONLY` / `STORAGE_BALANCED` 预设启用 HR4），同类型连续记录共享元数据并按块压缩写入，支持逐行位图逻辑删除、HM3 v2 事务稀疏迁移与 OTA 待确认期自动回退兼容写入。
 - **高压缩率无损编码与自适应历史压缩（PR9）**：引入无损紧凑字段编码（CFE v2）与 LZ4 / ESP32-C5 ROM Raw DEFLATE 双后端，提供 `OFF / LEGACY / FAST / BALANCED / MAX` 五档自适应压缩、按类型覆盖与压力自动降级，支持热切换且保持外部导出兼容既有 HR3。
