@@ -17,6 +17,25 @@ def check_country_export(page):
     assert dominant and dominant == next(g for g in data["groups"] if g["code"] == dominant["code"])
     assert isinstance(dominant["ssids"], list) and dominant["channels"] and "chs" not in dominant
     print("PASS country JSON download", data["totalAps"], flush=True)
+    for mode in ("byCountry", "byChannel"):
+        page.click(f'[data-act="wCcDist:{mode}"]')
+        chip = page.locator('[data-act^="wCcDrill:"]').first if port.is_open else page.locator('[data-act="wCcDrill:CN:52"]')
+        _, code, channel = chip.get_attribute("data-act").split(":")
+        group = next(g for g in data["groups"] if g["code"] == code)
+        expected = next(c["aps"] for c in group["channels"] if c["ch"] == int(channel))
+        chip.click()
+        assert page.evaluate("[wifiCountryFilter,wifiCountryChFilter]") == [code, int(channel)]
+        assert page.locator("#wifiAnalyzer .apCard").count() == expected
+        page.click('[data-act="wCcClear"]')
+        assert page.locator("#wifiAnalyzer .apCard").count() == 0
+        print("PASS drill", mode, code, channel, expected, flush=True)
+    if not port.is_open:
+        page.click('[data-act="wCcDrill:CN:36"]')
+        card = page.locator("#wifiAnalyzer .apCard").inner_text()
+        assert "5 GHz" in card and "冲突国家码 CNI, US" in card
+        page.click('[data-act="wCcClear"]')
+        detail = page.locator("#wifiAnalyzer").inner_text()
+        assert "UNII-2:1" in detail and "10 / 5.0" in detail
 
 
 port = serial.Serial(timeout=3, write_timeout=3)
@@ -252,6 +271,16 @@ with create(0, port) as server, sync_playwright() as pw:
           spectrum.rows[0].codesTruncated=1;
           if (spectrumRows().length) throw Error("truncated bucket");
           analysis.country="";
+          const row = {...spectrum.rows[0], country:"CN", countries:"", codesTruncated:0};
+          spectrum.rows=[{...row,load:[1,51,51,51],clients:[1,8,8,8]}, {...row,last:3e6}];
+          analysis.country="CN";
+          const retained = summarizedWifi(5);
+          if (retained.apList[0].bssLoad!==51 || retained.apList[0].stations!==8 ||
+              !renderChannelRating(retained).includes("已暂停全网空闲信道推荐")) throw Error("load or recommendation");
+          spectrum.rows.push({...row,last:4e6,load:[1,0,0,0],clients:[1,0,0,0]});
+          const zero = summarizedWifi(5).apList[0];
+          if (zero.bssLoad!==0 || zero.stations!==0) throw Error("zero load");
+          analysis.country="";
           // Test DOM render & mobile width
           wifiSource = "live";
           page = 5;
@@ -264,6 +293,28 @@ with create(0, port) as server, sync_playwright() as pw:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "mobile overflow on wTab:4"
         page.click('[data-act="wCcDist:byChannel"]')
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "mobile overflow on byChannel"
+        toggle = page.locator('[data-act="wCcExpand"]')
+        assert toggle.count() == 0
+        page.evaluate("""() => {
+          window.savedCountryRows = [liveDevices, events];
+          events = [];
+          liveDevices = "CN US FR DE GB JP KR TW HK SG AU CA NZ".split(" ").map((country,i) =>
+            ({...window.savedCountryRows[0][0], bssid:String(100000000000+i), country}));
+          refreshAnalysis();
+        }""")
+        for step, expected in enumerate((12, 13, 12)):
+            if step:
+                toggle.click()
+            assert toggle.get_attribute("aria-expanded") == ("true" if expected == 13 else "false")
+            assert page.locator("#countryCharts svg").evaluate_all(
+                """charts => charts.map(svg => svg.querySelectorAll('text[text-anchor="end"]').length)"""
+            ) == [expected, expected]
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.evaluate("""() => {
+          [liveDevices, events] = window.savedCountryRows;
+          delete window.savedCountryRows;
+          refreshAnalysis();
+        }""")
         page.set_viewport_size({"width": 1366, "height": 900})
         page.click('[data-act="wTab:4"]')
         page.click('[data-act="wCcScope:all"]')

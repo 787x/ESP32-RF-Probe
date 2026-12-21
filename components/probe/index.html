@@ -1057,6 +1057,7 @@
       wifiSource = "live",
       wifiTimeMode = "rssi",
       wifiCountryScope = "band",
+      wifiCountryExpanded = false,
       wifiCountrySort = "aps",
       wifiCountryFilter = "",
       wifiCountryDistMode = "byCountry",
@@ -2053,8 +2054,8 @@
           const ssid = hexToUtf8(r.ssid);
           Object.assign(a,{primary:r.primary,band:r.band||(r.primary<=14?24:5),bssid:fmtMac(r.identity),
             ssid:ssid||a.ssid||"",hidden:!(ssid||a.ssid),width:r.width,
-            center0:r.center0||r.primary,sec:r.sec,gen:r.gen,country:nextCountry,bssLoad:r.load?.[2],
-            stations:r.clients?Math.round(r.clients[2]):null,avgRssi:Math.round(a.sum/a.count)});
+            center0:r.center0||r.primary,sec:r.sec,gen:r.gen,country:nextCountry,bssLoad:r.load?.[2] ?? a.bssLoad,
+            stations:r.clients?Math.round(r.clients[2]):a.stations,avgRssi:Math.round(a.sum/a.count)});
           aps.set(key,a);
         }
         if (r.type!==8 || !r.windows) continue;
@@ -2286,6 +2287,9 @@
               '<div class="apTop"><span class="apSsid" title="' + esc(a.ssid || "[隐藏 SSID]") + '">' + esc(a.ssid || "[隐藏 SSID]") + '</span><span class="apRssi" style="color:' + col + '">' + a.avgRssi + " dBm</span></div>" +
               '<div class="mono" style="color:#5e7584">' + esc(a.bssid) + " · 信道 " + chTxt + " · " + chFreq(a.primary) + " MHz · " + a.width + " MHz</div>" +
               '<div class="apMeta">' +
+              (data.drill ? '<span class="pill">' + (a.band === 24 ? "2.4" : "5") + " GHz</span>" : "") +
+              (data.drill && a.countries.size > 1 ? '<span class="pill warn">冲突国家码 ' +
+                esc([...a.countries].sort().join(", ")) + (a.codesTruncated ? "（部分）" : "") + "</span>" : "") +
               (a.country ? '<span class="pill cc">国家码 ' + esc(a.country) + "</span>" : "") +
               (a.gen >= 4 ? '<span class="pill">Wi-Fi ' + a.gen + "</span>" : "") +
               (a.sec != null ? '<span class="pill sec">' + esc(fmtSec(a.sec)) + "</span>" : "") +
@@ -2373,14 +2377,16 @@
         return '<span class="stars"><span style="color:' + col + '">' + "★".repeat(n) + '</span><span style="color:#cbd5e1">' + "★".repeat(10 - n) + "</span></span>";
       };
       return (
-        '<div class="bestBox"><b>推荐空闲信道（已排除当前监管受限/DFS关闭信道）</b><br>' +
+        (wifiSource === "history" && (normCountryFilter(analysis.country) || spectrum?.query.country)
+          ? '<div class="bestBox">国家码筛选仅覆盖部分观测，已暂停全网空闲信道推荐。清空国家码后重新分析可恢复推荐。</div>'
+          : '<div class="bestBox"><b>推荐空闲信道（已排除当前监管受限/DFS关闭信道）</b><br>' +
         ((!data.summary || !+analysis.width || analysis.width==="20") ? "<b>20 MHz：</b>" + (best20.join(", ") || "覆盖不足"):"") +
         (wifiBand === 5
           ? ((!data.summary || !+analysis.width || analysis.width==="40") ? "<br><b>40 MHz（中心）：</b>" + (b40.join(", ") || "—"):"") +
             ((!data.summary || !+analysis.width || analysis.width==="80") ? "<br><b>80 MHz（中心）：</b>" + (b80.join(", ") || "—"):"") +
             ((!data.summary || !+analysis.width || analysis.width==="160") ? "<br><b>160 MHz（中心）：</b>" + (b160.join(", ") || "—"):"")
           : "") +
-        "</div>" +
+        "</div>") +
         table(
           ["信道评级", "信道", "重叠 AP 数", "帧/s", "空口估算", "平均 BSS Load", "确认 / 未知窗口","计划覆盖 / 高负载"],
           rated20.map((r) => [
@@ -2702,8 +2708,7 @@
         envTotal, dfsTotal, edge24Total, conflicts, groups, byChannel,
       };
     }
-    function renderCountryBarSvg(stats) {
-      const rows = stats.groups.slice(0, 12);
+    function renderCountryBarSvg(rows) {
       const W = 560, L = 86, R = 82, T = 26, B = 24, RH = 24, H = T + B + Math.max(1, rows.length) * RH;
       const maxAps = Math.max(1, ...rows.map((g) => g.aps));
       const bw = W - L - R;
@@ -2727,8 +2732,7 @@
       }).join("");
       return '<div class="svgBox"><svg viewBox="0 0 '+W+" "+H+'">'+legend+bars+'</svg></div>';
     }
-    function renderCountryRssiSvg(stats) {
-      const rows = stats.groups.slice(0, 12);
+    function renderCountryRssiSvg(rows) {
       const W = 560, L = 76, R = 24, T = 26, B = 28, RH = 24, H = T + B + Math.max(1, rows.length) * RH;
       const sx = (v) => L + ((Math.max(-100, Math.min(-20, v)) + 100) / 80) * (W - L - R);
       let grid = '<text x="'+L+'" y="15" fill="#9db2bf" font-size="11">RSSI 分布：须线 Min–Max · 箱体 P25–P75 · 竖线中位数 · 圆点均值</text>';
@@ -2776,7 +2780,15 @@
         card("本机区域对照", stats.devCc ? stats.matchCount + " 一致 / " + stats.foreignCount + " 异区" : "未设定", stats.devCc ? "本机区域：" + stats.devCc : "设备区域为 00 或未读取") +
         card("环境与特殊信道", "DFS " + stats.dfsTotal + " · 12-14ch " + stats.edge24Total, "室内 I:" + stats.envTotal.I + " · 室外 O:" + stats.envTotal.O + " · 冲突 BSSID:" + stats.conflicts.length) +
         "</div>";
-      const charts = '<div class="ccCharts">' + renderCountryBarSvg(stats) + renderCountryRssiSvg(stats) + "</div>";
+      const limit = 12;
+      const chartRows = wifiCountryExpanded ? stats.groups : stats.groups.slice(0, limit);
+      const toggle = stats.groups.length > limit
+        ? '<div class="wBar"><span>图表显示 ' + chartRows.length + ' / ' + stats.groups.length +
+          ' 组</span><button type="button" data-act="wCcExpand" aria-controls="countryCharts" aria-expanded="' +
+          wifiCountryExpanded + '">' + (wifiCountryExpanded ? "收起至前 " + limit + " 组" : "展开全部") + "</button></div>"
+        : "";
+      const charts = toggle + '<div class="ccCharts" id="countryCharts">' +
+        renderCountryBarSvg(chartRows) + renderCountryRssiSvg(chartRows) + "</div>";
       const distBar =
         '<div class="ccBox"><div class="title" style="margin-bottom:8px"><b>国家码 ↔ 信道分布</b>' +
         '<div class="wSeg">' +
@@ -2822,15 +2834,17 @@
           g.strong + " / " + g.mid + " / " + g.weak,
           g.channelCount + (g.topCh ? " (Top " + g.topCh.ch + ")" : ""),
           g.dfs + " / " + g.edge24,
+          fmtDist(g.unii, Object.keys(g.unii).map(k => [k, k])),
           fmtDist(g.widths, [[20,"20"],[40,"40"],[80,"80"],[160,"160"]]),
           fmtDist(g.gens, [[6,"6"],[5,"5"],[4,"4"],[3,"早期"]]),
           fmtDist(g.secs, [["WPA3","W3"],["WPA2","W2"],["WPA","W1"],["OWE","OWE"],["WEP","WEP"],["OPEN","开放"]]),
-          g.avgLoad != null ? Math.round((g.avgLoad * 100) / 255) + "%" + (g.avgStations != null ? " / " + g.avgStations.toFixed(1) : "") : "—",
+          g.avgLoad != null ? Math.round((g.avgLoad * 100) / 255) + "%" : "—",
+          g.staN ? g.staSum + " / " + g.avgStations.toFixed(1) : "—",
           envTxt,
         ];
       });
       const detailTable = table(
-        ["国家码", "AP (占比)", "2.4G / 5G", "样本", "SSID / 隐藏", "RSSI 均/中 (范围)", "强/中/弱", "信道数", "DFS/12-14", "带宽(MHz)", "Wi-Fi代际", "加密", "负载/终端", "环境标识"],
+        ["国家码", "AP (占比)", "2.4G / 5G", "样本", "SSID / 隐藏", "RSSI 均/中 (范围)", "强/中/弱", "信道数", "DFS/12-14", "5 GHz 子频段", "带宽(MHz)", "Wi-Fi代际", "加密", "平均负载", "终端总数 / 平均", "环境标识"],
         rows,
       );
       let drill = "";
@@ -2842,7 +2856,7 @@
         drill = '<div class="ccBox"><div class="title" style="margin-bottom:8px"><b>钻取结果：' +
           esc((wifiCountryFilter === "__NONE__" ? "未携带" : wifiCountryFilter || "全部国家码") + (wifiCountryChFilter ? " · 信道 " + wifiCountryChFilter : "")) +
           "（" + filtered.length + " AP）</b>" + btn("wCcClear", "清除筛选") + "</div>" +
-          renderWifiApCards({ apList: filtered }) + "</div>";
+          renderWifiApCards({ apList: filtered, drill: true }) + "</div>";
       }
       const conflictBox = stats.conflicts.length
         ? '<details><summary>检测到 ' + stats.conflicts.length + " 个广播多国家码的 BSSID</summary>" +
@@ -4407,6 +4421,12 @@
         if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
         return;
       }
+      if (a === "wCcExpand") {
+        wifiCountryExpanded = !wifiCountryExpanded;
+        refreshAnalysis();
+        document.querySelector('[data-act="wCcExpand"]')?.focus({preventScroll:true});
+        return;
+      }
       if (a === "wCcScope") {
         wifiCountryScope = k === "all" ? "all" : "band";
         refreshAnalysis();
@@ -4424,8 +4444,8 @@
         return;
       }
       if (a === "wCcDrill") {
-        const [cc, chStr] = k.split(":");
-        const ch = Number(chStr) || 0;
+        const cc = k, ch = Number(x);
+        if (!Number.isInteger(ch) || ch <= 0) return;
         if (wifiCountryFilter === cc && wifiCountryChFilter === ch) {
           wifiCountryFilter = "";
           wifiCountryChFilter = 0;
