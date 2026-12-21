@@ -32,6 +32,7 @@ typedef struct {
     uint32_t seconds, capacity;
     bool device, ssid, channel, protocol, band, type, combined, split;
     char identity[65];
+    char country[5];
 } summary_options_t;
 typedef struct {
     summary_options_t options;

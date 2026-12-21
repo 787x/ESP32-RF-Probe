@@ -407,7 +407,7 @@ static bool filter_has_constraints(const history_filter_t *f) {
 
 esp_err_t history_rpc(const char *cmd, cJSON *p, cJSON *out) {
     const char *allowed = IS("history.summary")
-                          ? " cmd from to boot since until types session revision protocol band channel cache utc group bucket capacity identity combined split job offset cancel timeout "
+                          ? " cmd from to boot since until types session revision protocol band channel cache utc group bucket capacity identity country combined split job offset cancel timeout "
                           : IS("protect") || IS("unprotect") ? " cmd generation from to "
                           : IS("ack")    ? " cmd generation client through confirm "
                           : IS("format") ? " cmd confirm "

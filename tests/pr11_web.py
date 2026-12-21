@@ -43,7 +43,7 @@ with create(0, port) as server, sync_playwright() as pw:
         page.wait_for_function("!analysisTask", timeout=320000)
         print(page.evaluate("JSON.stringify({groups:spectrum?.rows.length,device:spectrum?.meta.ms,elapsed:spectrum?.elapsedMs,render:spectrum?.renderMs})"), flush=True)
         assert page.evaluate("spectrum && spectrum.rows.some(r=>r.energy)")
-        for i in range(4):
+        for i in range(5):
             page.click(f'[data-act="wTab:{i}"]')
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -98,6 +98,84 @@ with create(0, port) as server, sync_playwright() as pw:
         assert "20 MHz：</b>44, 48" in report["overlap"]
         assert "覆盖不足" in report["partial"]
         print("PASS sparse, busy, adjacent, overflow, DFS and 80 MHz")
+        cc_report = page.evaluate("""() => {
+          state = { firmware: "test", effectiveCountry: "CN", driverCountry: "CN" };
+          analysis.country = "";
+          wifiSource = "live";
+          wifiBand = 5;
+          wifiCountryScope = "all";
+          wifiCountrySort = "aps";
+          wifiCountryFilter = "";
+          wifiCountryChFilter = 0;
+          wifiCountryDistMode = "byCountry";
+          channelPlan = {1:5, 6:5, 13:5, 36:5, 40:5, 52:5, 149:5};
+          liveDevices = [
+            {bssid:"aa0000000001", ssid:"434e31", primary:36, center0:38, width:40, rssi:-48, gen:6, sec:8, country:"CNI", bssLoad:51, stations:4},
+            {bssid:"aa0000000002", ssid:"434e32", primary:52, center0:52, width:20, rssi:-68, gen:5, sec:4, country:"CNO", bssLoad:102, stations:6},
+            {bssid:"aa0000000003", ssid:"555331", primary:149, center0:155, width:80, rssi:-78, gen:6, sec:4, country:"US"},
+            {bssid:"aa0000000004", ssid:"4a5031", primary:13, center0:13, width:20, rssi:-55, gen:4, sec:4, country:"JP"},
+            {bssid:"aa0000000005", ssid:"", hidden:1, primary:6, center0:6, width:20, rssi:-82, gen:4, sec:2, country:""},
+          ];
+          events = [
+            {type:1, bssid:"aa0000000001", primary:36, center0:38, width:40, rssi:-52, country:"US"},
+          ];
+          const allData = wifiAnalyze(0);
+          const stats = computeCountryStats(allData.apList);
+          if (stats.totalAps !== 5 || stats.withCountry !== 4 || stats.withoutCountry !== 1) throw Error("counts");
+          if (stats.distinctCount !== 3 || stats.matchCount !== 2 || stats.foreignCount !== 2) throw Error("region match");
+          if (stats.dfsTotal !== 1 || stats.edge24Total !== 1 || stats.conflicts.length !== 1) throw Error("dfs/edge/conflict");
+          if (stats.envTotal.I !== 1 || stats.envTotal.O !== 1) throw Error("env");
+          const cn = stats.groups.find(g => g.code === "CN");
+          if (!cn || cn.aps !== 2 || cn.avgLoad == null || cn.channelCount !== 2) throw Error("CN group");
+          const ch36 = stats.byChannel.find(c => c.ch === 36);
+          if (!ch36 || ch36.totalAps !== 1 || ch36.countries[0].code !== "CN") throw Error("byChannel");
+          const htmlCountry = renderCountryStats(allData);
+          if (!htmlCountry.includes("按国家码看信道") || !htmlCountry.includes("检测到 1 个广播多国家码的 BSSID")) throw Error("html byCountry");
+          wifiCountryDistMode = "byChannel";
+          const htmlChannel = renderCountryStats(allData);
+          if (!htmlChannel.includes("信道 52 DFS")) throw Error("html byChannel");
+          wifiCountryFilter = "CN"; wifiCountryChFilter = 52;
+          const htmlDrill = renderCountryStats(allData);
+          if (!htmlDrill.includes("钻取结果：CN · 信道 52（1 AP）")) throw Error("html drill");
+          wifiCountryFilter = ""; wifiCountryChFilter = 0;
+          // Test history filter
+          wifiSource = "history"; spectrum = null;
+          longRows = [
+            {type:1, bssid:"bb0000000001", primary:36, rssi:-50, country:"CN"},
+            {type:1, bssid:"bb0000000002", primary:149, rssi:-60, country:"US"},
+            {type:1, bssid:"bb0000000003", primary:40, rssi:-70, country:""},
+          ];
+          analysis.country = "cn";
+          if (wifiAnalyze(5).apList.length !== 1) throw Error("longRows filter CN");
+          analysis.country = "NONE";
+          if (wifiAnalyze(5).apList.length !== 1) throw Error("longRows filter NONE");
+          analysis.country = "";
+          // Test spectrumRows filter & channel rating suppression
+          spectrum = {
+            query: { utc: true, country: "US" },
+            meta: { overflow: 0 },
+            rows: [
+              {protocol:1, type:1, band:5, primary:36, center0:36, width:20, identity:"cc0000000001", revision:1, boot:"1", signal:[1,-50,-50,-50], country:"CN", last:1e6},
+              {protocol:1, type:1, band:5, primary:149, center0:149, width:20, identity:"cc0000000002", revision:1, boot:"1", signal:[1,-60,-60,-60], country:"US", last:2e6},
+            ]
+          };
+          analysis.country = "US";
+          if (summarizedWifi(5).apList.length !== 1) throw Error("spectrumRows filter US");
+          analysis.country = "";
+          // Test DOM render & mobile width
+          wifiSource = "live";
+          page = 5;
+          render();
+          return { total: stats.totalAps, distinct: stats.distinctCount, conflicts: stats.conflicts.length };
+        }""")
+        page.click('[data-act="wTab:4"]')
+        page.wait_for_selector('[data-act="wCcScope:all"]', timeout=5000)
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "mobile overflow on wTab:4"
+        page.click('[data-act="wCcDist:byChannel"]')
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "mobile overflow on byChannel"
+        page.set_viewport_size({"width": 1366, "height": 900})
+        print(f"PASS country stats & history filter {cc_report}")
         page.evaluate("""async () => {
           channelPlan=Object.fromEntries(Array.from({length:13},(_,i)=>[i+1,5]));
           const q={capacity:1024,protocol:1,band:24,since:"0",until:"86400000000"};
