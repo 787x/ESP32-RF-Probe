@@ -180,6 +180,18 @@ static bool emit(cJSON *v, const summary_group_t *g)
             return false;
         if (!STR(v, "country", g->country))
             return false;
+        if (g->country_count && g->country_missing && !NUM(v, "mixedMissing", 1))
+            return false;
+        if (g->country_count > 1) {
+            char list[SUMMARY_CODES * 4] = {0};
+            for (unsigned i = 0; i < g->country_count; i++) {
+                if (i)
+                    strcat(list, ",");
+                strcat(list, g->codes[i]);
+            }
+            if (!STR(v, "countries", list) || !NUM(v, "codesTruncated", g->codes_truncated))
+                return false;
+        }
         if (!NUM(v, "primary", g->primary))
             return false;
         if (!NUM(v, "width", g->width))
@@ -267,9 +279,10 @@ static esp_err_t start(cJSON *p, const history_filter_t *f, cJSON *out)
     summary_options_t o;
     memset(&o, 0, sizeof(o));
     o.filter = *f;
-    const char *group, *identity;
+    const char *group, *identity, *country;
     uint32_t timeout;
     if (!opt_str(p, "group", "spectrum", &group) || !opt_str(p, "identity", "", &identity) ||
+        !opt_str(p, "country", "", &country) ||
         !opt_u32(p, "capacity", 512, 1, SUMMARY_MAX, &o.capacity) ||
         !opt_u32(p, "bucket", 0, 0, 2592000, &o.seconds) ||
         !opt_u32(p, "timeout", 300, 1, 900, &timeout) || !opt_bool(p, "split", false, &o.split) ||
@@ -305,6 +318,27 @@ static esp_err_t start(cJSON *p, const history_filter_t *f, cJSON *out)
         if (!isxdigit((unsigned char)identity[i]))
             return ESP_ERR_INVALID_ARG;
         o.identity[i] = tolower((unsigned char)identity[i]);
+    }
+    unsigned cn = strlen(country);
+    if (cn) {
+        if (cn == 4 && toupper((unsigned char)country[0]) == 'N' &&
+            toupper((unsigned char)country[1]) == 'O' &&
+            toupper((unsigned char)country[2]) == 'N' &&
+            toupper((unsigned char)country[3]) == 'E') {
+            strcpy(o.country, "NONE");
+        } else if ((cn == 2 || cn == 3) && isalnum((unsigned char)country[0]) &&
+                   isalnum((unsigned char)country[1])) {
+            o.country[0] = (char)toupper((unsigned char)country[0]);
+            o.country[1] = (char)toupper((unsigned char)country[1]);
+            if (cn == 3) {
+                char env = (char)toupper((unsigned char)country[2]);
+                if (env != 'I' && env != 'O' && env != 'X')
+                    return ESP_ERR_INVALID_ARG;
+                o.country[2] = env;
+            }
+        } else {
+            return ESP_ERR_INVALID_ARG;
+        }
     }
     if (job.table && atomic_load(&job.state) == RUNNING)
         return ESP_ERR_INVALID_STATE;

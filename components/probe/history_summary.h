@@ -1,5 +1,6 @@
 #pragma once
 #include "history.h"
+#define SUMMARY_CODES 4
 #define SUMMARY_MAX 1024
 typedef struct {
     uint64_t boot;
@@ -24,7 +25,9 @@ typedef struct {
     uint16_t scopes;
     uint32_t stats_rows, stats_incomplete, storage_peak, records, rejected, rolled, snapshots, changes, unsynced, crossings;
     summary_metric_t signal, noise, ed, load, stations;
-    char ssid[65], country[4];
+    char ssid[65], country[4], codes[SUMMARY_CODES][4];
+    uint8_t country_count;
+    bool codes_truncated, country_missing;
     uint8_t primary, center, width, sec, gen;
 } summary_group_t;
 typedef struct {
@@ -32,6 +35,7 @@ typedef struct {
     uint32_t seconds, capacity;
     bool device, ssid, channel, protocol, band, type, combined, split;
     char identity[65];
+    char country[5];
 } summary_options_t;
 typedef struct {
     summary_options_t options;

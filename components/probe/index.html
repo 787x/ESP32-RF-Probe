@@ -415,6 +415,97 @@
       font-family: Consolas, monospace;
       font-size: 12px;
     }
+    .ccKpi {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .ccKpi .card {
+      margin: 0;
+      padding: 12px 14px;
+    }
+    .ccCharts {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .ccBox {
+      border: 1px solid #dde7ea;
+      border-radius: 10px;
+      padding: 12px;
+      background: #fbfdfe;
+      margin-bottom: 12px;
+      min-width: 0;
+    }
+    .ccBtn {
+      border: 1px solid #cce0e5;
+      background: #f4f9fa;
+      color: #1c4454;
+      border-radius: 999px;
+      padding: 2px 9px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      max-width: 100%;
+    }
+    .ccBtn.on {
+      background: #0d7a68;
+      border-color: #0d7a68;
+      color: #fff;
+    }
+    .ccRow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 0;
+      border-bottom: 1px solid #edf2f4;
+    }
+    .ccRow:last-child {
+      border-bottom: 0;
+    }
+    .ccLabel {
+      min-width: 96px;
+      font-weight: 650;
+      font-size: 13px;
+      color: #16303d;
+    }
+    .ccStack {
+      display: flex;
+      height: 12px;
+      flex: 1 1 120px;
+      min-width: 80px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: #e8eff2;
+    }
+    .ccStack i {
+      display: block;
+      height: 100%;
+    }
+    .ccChip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 8px;
+      border: 1px solid #d5e2e6;
+      background: #fff;
+      font-size: 12px;
+      color: #1e3b49;
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+    }
+    .ccChip.on {
+      background: #0d7a68;
+      border-color: #0d7a68;
+      color: #fff;
+    }
     progress {
       width: 100%;
       height: 10px;
@@ -965,6 +1056,12 @@
       wifiBand = 5,
       wifiSource = "live",
       wifiTimeMode = "rssi",
+      wifiCountryScope = "band",
+      wifiCountryExpanded = false,
+      wifiCountrySort = "aps",
+      wifiCountryFilter = "",
+      wifiCountryDistMode = "byCountry",
+      wifiCountryChFilter = 0,
       liveAfter,
       missing = 0,
       aps = [],
@@ -1753,20 +1850,55 @@
       if (ch <= 13) return 2407 + ch * 5;
       return 5000 + ch * 5;
     }
-    const analysis = { range:"all", bucket:"auto", protocol:"0", band:"0", channel:"", identity:"",
+    const analysis = { range:"all", bucket:"auto", protocol:"0", band:"0", channel:"", identity:"", country:"",
       from:"", until:"", preset:"mean", dfs:"no", weight:"1", source:"flash", boot:"", width:"0" };
     let spectrum = null, analysisTask = null, analysisNote = "";
+    function normCountryFilter(v) {
+      return String(v || "").trim().toUpperCase();
+    }
+    function matchCountryFilter(rawCountry, filter) {
+      const f = normCountryFilter(filter);
+      if (!f) return true;
+      const c = String(rawCountry || "").trim().toUpperCase();
+      if (f === "NONE") return !c;
+      if (!c) return false;
+      return f.length === 2 ? c.slice(0, 2) === f : c === f;
+    }
+    function knownCountries() {
+      const set = new Set();
+      const add = (c) => {
+        const s = String(c || "").trim().toUpperCase();
+        if (s && s.length >= 2) {
+          set.add(s.slice(0, 2));
+          if (s.length === 3 && "IOX".includes(s[2])) set.add(s);
+        }
+      };
+      for (const r of liveDevices) add(r.country);
+      for (const r of longRows) add(r.country);
+      if (spectrum?.rows) for (const r of spectrum.rows) bucketCodes(r).forEach(add);
+      return [...set].sort();
+    }
     function summaryPanel() {
-      const input = (key,label,type="text") => '<label>'+label+'<input data-analysis="'+key+'" type="'+type+'" value="'+esc(analysis[key])+'"></label>';
+      const filter = normCountryFilter(analysis.country);
+      const ambiguous = spectrum && filter ? spectrum.rows.filter(r =>
+        (spectrum.query.utc || r.boot === analysis.boot) && mixedBucket(r, filter)).length : 0;
+      const previous = spectrum?.query.country;
+      const warning = previous && previous !== filter
+        ? "当前缓存仅含 " + esc(previous) + " 筛选结果，请重新分析。"
+        : ambiguous ? "已排除 " + ambiguous + " 个可能匹配的混合国家码桶，样本无法拆分。请点击「分析 / 重试」按原始记录精确筛选。" : "";
+      const input = (key,label,type="text",extra="") => '<label>'+label+'<input data-analysis="'+key+'" type="'+type+'" value="'+esc(analysis[key])+'"'+extra+'></label>';
       const select = (key,label,options) => '<label>'+label+'<select data-analysis="'+key+'">'+options.map(([v,l]) =>
         '<option value="'+esc(String(v))+'" '+(analysis[key]===String(v)?"selected":"")+'>'+esc(l)+'</option>').join("")+'</select></label>';
       let boots = spectrum && !spectrum.query.utc ? [...new Set(spectrum.rows.map(r=>r.boot))] : [];
+      const ccHints = '<datalist id="ccHints"><option value="NONE">未携带 Country IE</option>'+
+        knownCountries().map(c=>'<option value="'+esc(c)+'"></option>').join("")+'</datalist>';
       return '<div class="grid">'+
         select("range","历史范围", [["all","全部 · 按启动分开"],["utc","全部已同步"],[900,"最近 15 分钟"],[3600,"最近 1 小时"],[21600,"最近 6 小时"],[86400,"最近一天"],[604800,"最近 7 天"],["custom","自定义 · 本地时间"]])+
         select("bucket","时间桶", [["auto","自动"],[0,"全程"],[1,"1 秒"],[60,"1 分钟"],[900,"15 分钟"],[3600,"1 小时"],[86400,"1 天"]])+
         select("protocol","协议",[[0,"全部"],[1,"Wi-Fi"],[2,"BLE"],[3,"802.15.4"],[4,"能量检测"]])+
         select("band","频段",[[0,"全部"],[24,"2.4 GHz"],[5,"5 GHz"]])+
         input("channel","信道 · 留空不限","number")+input("identity","BSSID / BLE 地址")+
+        input("country","国家码 · 留空不限","text",' list="ccHints" placeholder="如 CN / US / NONE"')+ccHints+
         select("source","来源",[["flash","Flash"],["ram","RAM"],["both","Flash + RAM"]])+
         (analysis.range==="custom"?input("from","开始","datetime-local")+input("until","结束（不含）","datetime-local"):"")+
         (boots.length?select("boot","查看启动",boots.map(b=>[b,b])):"")+
@@ -1777,14 +1909,21 @@
         '</div><div class="wBar">'+btn("summaryRun","分析 / 重试")+
         (analysisTask?btn("summaryCancel","取消分析"):"")+(spectrum?btn("summarySave","导出 JSON"):"")+
         '</div><p id="summaryNote" role="status">'+esc(analysisNote)+'</p>'+
-        '<small>按记录时间归桶。快捷时间仅含已同步记录。空白表示缺测。设备按启动、配置修订和地址区分，快照不计入信号均值。</small>';
+        (warning ? '<p role="alert">'+warning+'</p>' : '')+
+        '<small>按记录时间归桶。快捷时间仅含已同步记录。空白表示缺测。国家码支持即时过滤已加载数据，点击「分析 / 重试」可由设备端预过滤。设备按启动、配置修订和地址区分，快照不计入信号均值。</small>';
     }
     const refreshAnalysis = () => { if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView(); };
     document.addEventListener("input", e=>{
       const k=e.target.dataset.analysis;
       if (!k) return;
       analysis[k]=e.target.value;
-      if (["range","preset","weight","dfs","width","boot"].includes(k)) refreshAnalysis();
+      if (k === "country") {
+        const {selectionStart, selectionEnd} = e.target;
+        refreshAnalysis();
+        const field = document.querySelector('#wifiAnalyzer [data-analysis="country"]');
+        field?.focus({preventScroll:true});
+        field?.setSelectionRange(selectionStart, selectionEnd);
+      } else if (["range","preset","weight","dfs","width","boot"].includes(k)) refreshAnalysis();
     });
     function autoSummaryBucket(q) {
       // Current observations are only a sizing hint. Historical devices, boots
@@ -1815,6 +1954,13 @@
         q.since=String((stamp-1000*+a.range)*1000); q.until=String(stamp*1000);
       }
       q.bucket=a.bucket==="auto" ? autoSummaryBucket(q) : +a.bucket;
+      const ccFilter = normCountryFilter(a.country);
+      if (ccFilter) {
+        if (ccFilter !== "NONE" && !/^[A-Z0-9]{2}[IOX]?$/.test(ccFilter))
+          throw Error("国家码格式无效（请输入 2 位代码如 CN、可选 I/O/X 后缀，或 NONE）");
+        q.country = ccFilter;
+        if (!q.identity) q.types = 2;
+      }
       if (q.identity) q.types=10;
       analysisTask=task; wifiSource="history"; analysisNote="正在查询…"; refreshAnalysis();
       try {
@@ -1868,25 +2014,48 @@
         }
       }
     }
-    function spectrumRows() {
-      return spectrum.rows.filter(r=>spectrum.query.utc || r.boot===analysis.boot);
+    function bucketCodes(r) {
+      return [r.country, ...(r.countries || "").split(",")].filter(Boolean);
     }
-    function summarizedWifi() {
+    function mixedBucket(r, filter) {
+      const codes = bucketCodes(r);
+      if (filter === "NONE") return !!r.mixedMissing;
+      if (r.mixedMissing && codes.some(c => matchCountryFilter(c, filter))) return true;
+      if (!r.countries) return false;
+      return r.codesTruncated || (codes.some(c => matchCountryFilter(c, filter)) &&
+        codes.some(c => !matchCountryFilter(c, filter)));
+    }
+    function spectrumRows() {
+      const cc = normCountryFilter(analysis.country);
+      return spectrum.rows.filter(r =>
+        (spectrum.query.utc || r.boot === analysis.boot) &&
+        (!cc || ((r.type === 1 || r.type === 0) && matchCountryFilter(r.country, cc) && !mixedBucket(r, cc)))
+      );
+    }
+    function summarizedWifi(bandOverride) {
+      const targetBand = bandOverride === undefined ? wifiBand : bandOverride;
       const aps=new Map(), chAgg=new Map();
       for (const r of spectrumRows().sort((a,b)=>a.last-b.last)) {
-        if (r.protocol!==1 || r.band!==wifiBand) continue;
+        if (r.protocol!==1 || (targetBand && r.band!==targetBand)) continue;
         const ts=r.last/1000;
         if (r.type===1 && r.signal && r.primary) {
           const key=[r.boot,r.revision,r.identity].join("/");
-          let a=aps.get(key)||{points:[],footprints:[],count:0,sum:0,minRssi:Infinity,maxRssi:-Infinity,changes:0};
+          let a=aps.get(key)||{points:[],footprints:[],countries:new Set(),country:"",count:0,sum:0,minRssi:Infinity,maxRssi:-Infinity,changes:0};
           a.changes+=r.changes||0;
           a.sum+=r.signal[0]*r.signal[2]; a.count+=r.signal[0];
           a.minRssi=Math.min(r.signal[1],a.minRssi); a.maxRssi=Math.max(r.signal[3],a.maxRssi);
           a.points.push({ts,bucket:r.bucket,rssi:r.signal[2]});
           a.footprints.push({primary:r.primary,center0:r.center0,width:r.width,n:r.signal[0],avgRssi:r.signal[2]});
-          Object.assign(a,{primary:r.primary,bssid:fmtMac(r.identity),ssid:hexToUtf8(r.ssid),width:r.width,
-            center0:r.center0||r.primary,sec:r.sec,gen:r.gen,country:r.country,bssLoad:r.load?.[2],
-            stations:r.clients?Math.round(r.clients[2]):null,avgRssi:Math.round(a.sum/a.count)});
+          const rc = String(r.country || "").trim().toUpperCase();
+          if (rc) a.countries.add(rc);
+          if (r.countries) for (const code of r.countries.split(",")) a.countries.add(code);
+          if (r.codesTruncated) a.codesTruncated = true;
+          const nextCountry = rc || a.country || "";
+          const ssid = hexToUtf8(r.ssid);
+          Object.assign(a,{primary:r.primary,band:r.band||(r.primary<=14?24:5),bssid:fmtMac(r.identity),
+            ssid:ssid||a.ssid||"",hidden:!(ssid||a.ssid),width:r.width,
+            center0:r.center0||r.primary,sec:r.sec,gen:r.gen,country:nextCountry,bssLoad:r.load?.[2] ?? a.bssLoad,
+            stations:r.clients?Math.round(r.clients[2]):a.stations,avgRssi:Math.round(a.sum/a.count)});
           aps.set(key,a);
         }
         if (r.type!==8 || !r.windows) continue;
@@ -1954,33 +2123,67 @@
         table(["最早","最晚","类型","信道 / 地址","记录 / 快照","RSSI 均值","能量均值","有效监听 s","帧/s","P50 / P90 / P95 区间","拒绝 / 丢帧"],
           rows.map(r=>[stamp(r.first),stamp(r.last),names[r.type]||r.type,r.identity||r.channel||"—",r.records+" / "+r.snapshots,r.signal?.[2].toFixed(1)??"—",r.energy?.[2].toFixed(1)??"—",r.listen?(r.listen/1e6).toFixed(2):"—",r.fps?.toFixed(2)??"—",r.listen?[50,90,95].map(p=>rateBand(r,p)).join(" / "):"—",r.windows?r.rejected+" / "+r.dropped:"—"]))+"</details>";
     }
-    function wifiAnalyze() {
-      if (wifiSource==="history" && spectrum) return summarizedWifi();
+    // A beacon can appear as both OBS_WIFI and OBS_AP, plus a table snapshot.
+    // Keep the richer snapshot for the same observation, without counting it twice.
+    function wifiObservations(rows) {
+      const seen = new Set();
+      return rows.filter(r => {
+        if (!r.bssid || r.gap || (r.type != null && r.type !== 1 && r.type !== 0)) return false;
+        if (r.type === 0 && (r.frame !== 0 || ![5, 8].includes(r.subtype))) return false;
+        if (/^(?:0{12}|f{12})$/i.test(r.bssid.replace(/[:-]/g, ""))) return false;
+        // Historical snapshots and missing signals must not displace a measured event.
+        if (r.snapshot || r.rssi_valid === 0 || r.rssi_valid === false || !Number.isFinite(r.rssi)) return false;
+        const stamp = r.mono_us ?? r.us;
+        if (!stamp || stamp === "0") return true;
+        const key = [r.boot ?? r.boot_id, fmtMac(r.bssid), stamp].join("/");
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
+    function wifiAnalyze(bandOverride) {
+      const targetBand = bandOverride === undefined ? wifiBand : bandOverride;
+      if (wifiSource==="history" && spectrum) return summarizedWifi(targetBand);
       let apMap = new Map(), chAgg = new Map();
+      const ccFilter = wifiSource === "history" ? normCountryFilter(analysis.country) : "";
       let srcAps = wifiSource === "history"
-        ? longRows.filter((r) => !r.gap && (r.type === 1 || r.type === 0) && r.bssid)
-        : [
-            ...liveDevices.filter((r) => r.bssid),
-            ...events.filter((e) => (e.type === 1 || e.type === 0) && e.bssid),
-          ];
+        ? wifiObservations(longRows).filter(r => matchCountryFilter(r.country, ccFilter))
+        : wifiObservations([...liveDevices, ...events]);
       let srcChs = wifiSource === "history"
-        ? longRows.filter((r) => !r.gap && r.type === 8 && r.protocol === 1)
+        ? (ccFilter ? [] : longRows.filter((r) => !r.gap && r.type === 8 && r.protocol === 1))
         : Object.values(channelStats).filter((e) => e && e.protocol === 1);
+      // History arrives newest first. Boot IDs are opaque and monotonic clocks
+      // restart at boot. Within a boot apply older observations first, even
+      // when the device snapshot preceded the event stream in the input.
+      const bootRank = new Map();
+      const bootOf = r => r.boot ?? r.boot_id;
+      const observed = r => Number(r.mono_us ?? r.us ?? r.utc_us ?? 0);
+      srcAps.reverse();
+      for (const r of srcAps) {
+        if (!bootRank.has(bootOf(r))) bootRank.set(bootOf(r), bootRank.size);
+      }
+      srcAps.sort((a,b) => bootRank.get(bootOf(a)) - bootRank.get(bootOf(b)) ||
+        observed(a) - observed(b));
       for (let r of srcAps) {
         let ch = Number(r.primary || r.ch || r.channel || 0);
         if (!ch) continue;
         let band = ch <= 14 ? 24 : 5;
-        if (band !== wifiBand) continue;
+        if (targetBand && band !== targetBand) continue;
         let bssid = fmtMac(r.bssid);
         let rssi = Number(r.rssi);
+        let rc = String(r.country || "").trim().toUpperCase();
         let ts = r.utc_valid && Number(r.utc_us) ? Number(BigInt(r.utc_us) / 1000n) : Number(r.mono_us || r.us || 0) / 1000;
         let cur = apMap.get(bssid);
         if (!cur) {
+          let countries = new Set();
+          if (rc) countries.add(rc);
           cur = {
             bssid,
+            band,
             ssid: r.hidden ? "" : hexToUtf8(r.ssid),
             hidden: Boolean(r.hidden),
-            country: r.country || "",
+            country: rc,
+            countries,
             primary: ch,
             center0: Number(r.center0 || ch),
             width: Number(r.width || 20),
@@ -2000,11 +2203,19 @@
           };
           apMap.set(bssid, cur);
         } else {
-          if (!cur.ssid && !r.hidden && r.ssid) cur.ssid = hexToUtf8(r.ssid);
-          if (!cur.country && r.country) cur.country = r.country;
-          if (r.width && r.width > cur.width) cur.width = Number(r.width);
+          if (!r.hidden && r.ssid) { cur.ssid = hexToUtf8(r.ssid); cur.hidden = false; }
+          if (rc) {
+            cur.countries.add(rc);
+            cur.country = rc;
+          }
+          if (cur.primary !== ch) {
+            cur.primary = ch;
+            cur.band = band;
+            cur.center0 = ch;
+          }
+          if (r.width) cur.width = Number(r.width);
           if (r.center0) cur.center0 = Number(r.center0);
-          if (r.gen && r.gen > cur.gen) cur.gen = Number(r.gen);
+          if (r.gen) cur.gen = Number(r.gen);
           if (r.sec != null) cur.sec = r.sec;
           if (r.bssLoad != null) cur.bssLoad = r.bssLoad;
           if (r.stations != null) cur.stations = r.stations;
@@ -2024,7 +2235,7 @@
       }
       for (let c of srcChs) {
         let ch = Number(c.ch || c.channel || 0);
-        if (!ch || (ch <= 14 ? 24 : 5) !== wifiBand) continue;
+        if (!ch || (targetBand && (ch <= 14 ? 24 : 5) !== targetBand)) continue;
         let listen = Number(c.listen ?? c.a ?? 0);
         let frames = Number(c.frames ?? c.b ?? 0);
         let air = c.airtime != null ? Number(c.airtime) : null;
@@ -2076,6 +2287,9 @@
               '<div class="apTop"><span class="apSsid" title="' + esc(a.ssid || "[隐藏 SSID]") + '">' + esc(a.ssid || "[隐藏 SSID]") + '</span><span class="apRssi" style="color:' + col + '">' + a.avgRssi + " dBm</span></div>" +
               '<div class="mono" style="color:#5e7584">' + esc(a.bssid) + " · 信道 " + chTxt + " · " + chFreq(a.primary) + " MHz · " + a.width + " MHz</div>" +
               '<div class="apMeta">' +
+              (data.drill ? '<span class="pill">' + (a.band === 24 ? "2.4" : "5") + " GHz</span>" : "") +
+              (data.drill && a.countries.size > 1 ? '<span class="pill warn">冲突国家码 ' +
+                esc([...a.countries].sort().join(", ")) + (a.codesTruncated ? "（部分）" : "") + "</span>" : "") +
               (a.country ? '<span class="pill cc">国家码 ' + esc(a.country) + "</span>" : "") +
               (a.gen >= 4 ? '<span class="pill">Wi-Fi ' + a.gen + "</span>" : "") +
               (a.sec != null ? '<span class="pill sec">' + esc(fmtSec(a.sec)) + "</span>" : "") +
@@ -2127,7 +2341,7 @@
         const coverage=agg?.planned?Math.min(1,agg.listenSum/agg.planned):0;
         const high=agg?.listenSum?(agg.high||0)/agg.listenSum:0;
         const eligible=sufficient(agg) &&
-          (data.summary ? comparable && !spectrum.meta.overflow && !spectrum.query.identity : wifiSource==="live");
+          (data.summary ? comparable && !spectrum.meta.overflow && !spectrum.query.identity && !spectrum.query.country && !normCountryFilter(analysis.country) : wifiSource==="live");
         let rate=avgFrames;
         if(recent && eligible) {
           let n=0,sum=0;
@@ -2163,14 +2377,16 @@
         return '<span class="stars"><span style="color:' + col + '">' + "★".repeat(n) + '</span><span style="color:#cbd5e1">' + "★".repeat(10 - n) + "</span></span>";
       };
       return (
-        '<div class="bestBox"><b>推荐空闲信道（已排除当前监管受限/DFS关闭信道）</b><br>' +
+        (wifiSource === "history" && (normCountryFilter(analysis.country) || spectrum?.query.country)
+          ? '<div class="bestBox">国家码筛选仅覆盖部分观测，已暂停全网空闲信道推荐。清空国家码后重新分析可恢复推荐。</div>'
+          : '<div class="bestBox"><b>推荐空闲信道（已排除当前监管受限/DFS关闭信道）</b><br>' +
         ((!data.summary || !+analysis.width || analysis.width==="20") ? "<b>20 MHz：</b>" + (best20.join(", ") || "覆盖不足"):"") +
         (wifiBand === 5
           ? ((!data.summary || !+analysis.width || analysis.width==="40") ? "<br><b>40 MHz（中心）：</b>" + (b40.join(", ") || "—"):"") +
             ((!data.summary || !+analysis.width || analysis.width==="80") ? "<br><b>80 MHz（中心）：</b>" + (b80.join(", ") || "—"):"") +
             ((!data.summary || !+analysis.width || analysis.width==="160") ? "<br><b>160 MHz（中心）：</b>" + (b160.join(", ") || "—"):"")
           : "") +
-        "</div>" +
+        "</div>") +
         table(
           ["信道评级", "信道", "重叠 AP 数", "帧/s", "空口估算", "平均 BSS Load", "确认 / 未知窗口","计划覆盖 / 高负载"],
           rated20.map((r) => [
@@ -2312,12 +2528,350 @@
       });
       return bar + '<div class="svgBox"><svg viewBox="0 0 ' + W + " " + H + '">' + grid + lines + "</svg></div>";
     }
+    const COUNTRY_NAMES = {
+      CN:"中国大陆", US:"美国", JP:"日本", TW:"中国台湾", HK:"中国香港", MO:"中国澳门",
+      DE:"德国", GB:"英国", KR:"韩国", SG:"新加坡", AU:"澳大利亚", FR:"法国", CA:"加拿大",
+      NL:"荷兰", SE:"瑞典", CH:"瑞士", IT:"意大利", ES:"西班牙", RU:"俄罗斯", IN:"印度",
+      BR:"巴西", VN:"越南", TH:"泰国", MY:"马来西亚", ID:"印度尼西亚", PH:"菲律宾", NZ:"新西兰",
+      PL:"波兰", FI:"芬兰", NO:"挪威", DK:"丹麦", AT:"奥地利", BE:"比利时", IE:"爱尔兰",
+      MX:"墨西哥", AE:"阿联酋", SA:"沙特", ZA:"南非", EU:"欧盟", "00":"全球默认",
+    };
+    function ccBase(raw) {
+      const s = String(raw || "").trim().toUpperCase();
+      return s.length >= 2 ? s.slice(0, 2) : "__NONE__";
+    }
+    function ccEnv(raw) {
+      const s = String(raw || "").trim().toUpperCase();
+      return s.length === 3 && "IOX".includes(s[2]) ? s[2] : "";
+    }
+    function ccName(code) {
+      if (code === "__NONE__") return "未携带";
+      return COUNTRY_NAMES[code] || code;
+    }
+    function isDfsCh(ch) {
+      return ch >= 52 && ch <= 144;
+    }
+    function uniiBand(ch) {
+      if (ch >= 36 && ch <= 48) return "UNII-1";
+      if (ch >= 52 && ch <= 64) return "UNII-2";
+      if (ch >= 100 && ch <= 144) return "UNII-2e";
+      if (ch >= 149 && ch <= 177) return "UNII-3";
+      return "";
+    }
+    function quantile(sorted, q) {
+      if (!sorted.length) return null;
+      const pos = (sorted.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos);
+      return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+    }
+    function computeCountryStats(apList) {
+      const devRaw = String(state.effectiveCountry || state.driverCountry || "").trim().toUpperCase();
+      const devCc = devRaw.length >= 2 && devRaw !== "00" ? devRaw.slice(0, 2) : "";
+      const map = new Map(), chMap = new Map(), conflicts = [];
+      let totalSamples = 0, withCountry = 0, matchCount = 0, foreignCount = 0, dfsTotal = 0, edge24Total = 0;
+      const envTotal = { all: 0, I: 0, O: 0, X: 0 };
+      for (const a of apList) {
+        const band = a.band || (a.primary <= 14 ? 24 : 5);
+        const code = ccBase(a.country);
+        const env = ccEnv(a.country);
+        const cnt = Math.max(1, Number(a.count) || 1);
+        totalSamples += cnt;
+        if (code !== "__NONE__") {
+          withCountry++;
+          if (devCc) {
+            if (code === devCc) matchCount++;
+            else foreignCount++;
+          }
+          if (env === "I") envTotal.I++;
+          else if (env === "O") envTotal.O++;
+          else if (env === "X") envTotal.X++;
+          else envTotal.all++;
+        }
+        const cset = a.countries instanceof Set ? [...a.countries].sort() : (a.country ? [String(a.country).toUpperCase()] : []);
+        if (cset.length > 1) conflicts.push({ bssid: a.bssid, ssid: a.ssid, primary: a.primary, band, countries: cset, truncated: !!a.codesTruncated });
+        const dfs = band === 5 && isDfsCh(a.primary);
+        const edge24 = band === 24 && a.primary >= 12 && a.primary <= 14;
+        if (dfs) dfsTotal++;
+        if (edge24) edge24Total++;
+        let g = map.get(code);
+        if (!g) {
+          g = {
+            code, name: ccName(code), aps: 0, samples: 0, b24: 0, b5: 0,
+            ssids: new Set(), hidden: 0, rssis: [], sumRssi: 0, minRssi: Infinity, maxRssi: -Infinity,
+            strong: 0, mid: 0, weak: 0, chs: new Map(), dfs: 0, edge24: 0,
+            unii: { "UNII-1": 0, "UNII-2": 0, "UNII-2e": 0, "UNII-3": 0 },
+            widths: { 20: 0, 40: 0, 80: 0, 160: 0, other: 0 },
+            gens: { 6: 0, 5: 0, 4: 0, 3: 0 },
+            secs: { WPA3: 0, WPA2: 0, WPA: 0, OWE: 0, WEP: 0, OPEN: 0 },
+            envs: { all: 0, I: 0, O: 0, X: 0 },
+            loadSum: 0, loadN: 0, staSum: 0, staN: 0, conflicts: 0,
+          };
+          map.set(code, g);
+        }
+        g.aps++;
+        g.samples += cnt;
+        if (band === 24) g.b24++; else g.b5++;
+        if (a.hidden || !a.ssid) g.hidden++; else g.ssids.add(a.ssid);
+        if (cset.length > 1) g.conflicts++;
+        const rssi = Number.isFinite(a.avgRssi) ? a.avgRssi : -100;
+        g.rssis.push(rssi);
+        g.sumRssi += rssi;
+        g.minRssi = Math.min(g.minRssi, Number.isFinite(a.minRssi) ? a.minRssi : rssi);
+        g.maxRssi = Math.max(g.maxRssi, Number.isFinite(a.maxRssi) ? a.maxRssi : rssi);
+        if (rssi >= -60) g.strong++; else if (rssi >= -75) g.mid++; else g.weak++;
+        if (dfs) g.dfs++;
+        if (edge24) g.edge24++;
+        if (band === 5) {
+          const ub = uniiBand(a.primary);
+          if (ub) g.unii[ub]++;
+        }
+        const w = Number(a.width || 20);
+        if (g.widths[w] != null) g.widths[w]++; else g.widths.other++;
+        const gen = a.gen >= 6 ? 6 : a.gen === 5 ? 5 : a.gen === 4 ? 4 : 3;
+        g.gens[gen]++;
+        if (a.sec != null) {
+          const s = Number(a.sec);
+          if (s & 8) g.secs.WPA3++;
+          else if (s & 16) g.secs.OWE++;
+          else if (s & 4) g.secs.WPA2++;
+          else if (s & 2) g.secs.WPA++;
+          else if (s & 1) g.secs.WEP++;
+          else g.secs.OPEN++;
+        }
+        if (code !== "__NONE__") {
+          if (env === "I") g.envs.I++;
+          else if (env === "O") g.envs.O++;
+          else if (env === "X") g.envs.X++;
+          else g.envs.all++;
+        }
+        if (a.bssLoad != null && Number.isFinite(Number(a.bssLoad))) { g.loadSum += Number(a.bssLoad); g.loadN++; }
+        if (a.stations != null && Number.isFinite(Number(a.stations))) { g.staSum += Number(a.stations); g.staN++; }
+        const ch = Number(a.primary || 0);
+        if (ch) {
+          const gc = g.chs.get(ch) || { ch, aps: 0, sumRssi: 0, minRssi: Infinity, maxRssi: -Infinity };
+          gc.aps++; gc.sumRssi += rssi; gc.minRssi = Math.min(gc.minRssi, rssi); gc.maxRssi = Math.max(gc.maxRssi, rssi);
+          g.chs.set(ch, gc);
+          const cm = chMap.get(ch) || { ch, band, freq: chFreq(ch), isDfs: band === 5 && isDfsCh(ch), totalAps: 0, countries: new Map() };
+          cm.totalAps++;
+          const ccEntry = cm.countries.get(code) || { code, aps: 0, sumRssi: 0 };
+          ccEntry.aps++; ccEntry.sumRssi += rssi;
+          cm.countries.set(code, ccEntry);
+          chMap.set(ch, cm);
+        }
+      }
+      const totalAps = apList.length;
+      const groups = [...map.values()].map((g) => {
+        const sorted = g.rssis.slice().sort((x, y) => x - y);
+        const channels = [...g.chs.values()]
+          .map((c) => ({ ...c, share: g.aps ? (c.aps * 100) / g.aps : 0, avgRssi: c.aps ? c.sumRssi / c.aps : -100 }))
+          .sort((x, y) => y.aps - x.aps || x.ch - y.ch);
+        const topCh = channels[0] || null;
+        return {
+          ...g,
+          share: totalAps ? (g.aps * 100) / totalAps : 0,
+          uniqueSsids: g.ssids.size,
+          apPerSsid: g.ssids.size ? g.aps / g.ssids.size : null,
+          avgRssi: g.aps ? g.sumRssi / g.aps : -100,
+          medianRssi: quantile(sorted, 0.5) ?? -100,
+          p25Rssi: quantile(sorted, 0.25) ?? -100,
+          p75Rssi: quantile(sorted, 0.75) ?? -100,
+          channels,
+          channelCount: channels.length,
+          topCh,
+          avgLoad: g.loadN ? g.loadSum / g.loadN : null,
+          avgStations: g.staN ? g.staSum / g.staN : null,
+          isMatch: devCc && g.code === devCc,
+          isForeign: devCc && g.code !== "__NONE__" && g.code !== devCc,
+        };
+      });
+      const sortFn = {
+        aps: (a, b) => b.aps - a.aps || b.avgRssi - a.avgRssi,
+        avgRssi: (a, b) => b.avgRssi - a.avgRssi || b.aps - a.aps,
+        maxRssi: (a, b) => b.maxRssi - a.maxRssi || b.aps - a.aps,
+        samples: (a, b) => b.samples - a.samples || b.aps - a.aps,
+        channels: (a, b) => b.channelCount - a.channelCount || b.aps - a.aps,
+      }[wifiCountrySort] || ((a, b) => b.aps - a.aps);
+      groups.sort(sortFn);
+      const byChannel = [...chMap.values()]
+        .map((c) => ({
+          ...c,
+          countries: [...c.countries.values()]
+            .map((e) => ({ ...e, share: c.totalAps ? (e.aps * 100) / c.totalAps : 0, avgRssi: e.aps ? e.sumRssi / e.aps : -100 }))
+            .sort((x, y) => y.aps - x.aps || y.avgRssi - x.avgRssi),
+        }))
+        .sort((a, b) => a.ch - b.ch);
+      const distinctCodes = groups.filter((g) => g.code !== "__NONE__");
+      const dominant = distinctCodes.slice().sort((a, b) => b.aps - a.aps)[0] || null;
+      return {
+        totalAps, totalSamples, withCountry, withoutCountry: totalAps - withCountry,
+        coverage: totalAps ? (withCountry * 100) / totalAps : 0,
+        distinctCount: distinctCodes.length, dominant, devCc, matchCount, foreignCount,
+        envTotal, dfsTotal, edge24Total, conflicts, groups, byChannel,
+      };
+    }
+    function renderCountryBarSvg(rows) {
+      const W = 560, L = 86, R = 82, T = 26, B = 24, RH = 24, H = T + B + Math.max(1, rows.length) * RH;
+      const maxAps = Math.max(1, ...rows.map((g) => g.aps));
+      const bw = W - L - R;
+      const isAll = wifiCountryScope === "all";
+      const legend = isAll
+        ? '<rect x="'+L+'" y="7" width="10" height="10" rx="2" fill="#38bdf8"/><text x="'+(L+14)+'" y="16" fill="#cbd5e1" font-size="11">2.4 GHz</text><rect x="'+(L+76)+'" y="7" width="10" height="10" rx="2" fill="#2dd4bf"/><text x="'+(L+90)+'" y="16" fill="#cbd5e1" font-size="11">5 GHz</text>'
+        : '<rect x="'+L+'" y="7" width="10" height="10" rx="2" fill="#10b981"/><text x="'+(L+14)+'" y="16" fill="#cbd5e1" font-size="11">强 ≥-60</text><rect x="'+(L+72)+'" y="7" width="10" height="10" rx="2" fill="#f59e0b"/><text x="'+(L+86)+'" y="16" fill="#cbd5e1" font-size="11">中 -75~-61</text><rect x="'+(L+162)+'" y="7" width="10" height="10" rx="2" fill="#ef4444"/><text x="'+(L+176)+'" y="16" fill="#cbd5e1" font-size="11">弱 &lt;-75</text>';
+      const bars = rows.map((g, i) => {
+        const y = T + i * RH + 4;
+        const lbl = g.code === "__NONE__" ? "未携带" : g.code;
+        const segs = isAll ? [[g.b24, "#38bdf8", "2.4G"], [g.b5, "#2dd4bf", "5G"]] : [[g.strong, "#10b981", "强"], [g.mid, "#f59e0b", "中"], [g.weak, "#ef4444", "弱"]];
+        let cx = L;
+        const rects = segs.filter((s) => s[0] > 0).map(([n, col, t]) => {
+          const w = (n / maxAps) * bw;
+          const r = '<rect x="'+cx.toFixed(1)+'" y="'+y+'" width="'+Math.max(2, w).toFixed(1)+'" height="15" fill="'+col+'"><title>'+esc(lbl+" · "+t+" "+n+" AP")+'</title></rect>';
+          cx += w;
+          return r;
+        }).join("");
+        return '<text x="'+(L-8)+'" y="'+(y+11)+'" fill="#d6e2e8" font-size="11" text-anchor="end">'+esc(lbl)+'</text>'+rects+
+          '<text x="'+(cx+6).toFixed(1)+'" y="'+(y+11)+'" fill="#9db2bf" font-size="11">'+g.aps+" ("+g.share.toFixed(0)+"%)</text>";
+      }).join("");
+      return '<div class="svgBox"><svg viewBox="0 0 '+W+" "+H+'">'+legend+bars+'</svg></div>';
+    }
+    function renderCountryRssiSvg(rows) {
+      const W = 560, L = 76, R = 24, T = 26, B = 28, RH = 24, H = T + B + Math.max(1, rows.length) * RH;
+      const sx = (v) => L + ((Math.max(-100, Math.min(-20, v)) + 100) / 80) * (W - L - R);
+      let grid = '<text x="'+L+'" y="15" fill="#9db2bf" font-size="11">RSSI 分布：须线 Min–Max · 箱体 P25–P75 · 竖线中位数 · 圆点均值</text>';
+      for (let d = -100; d <= -20; d += 20) {
+        const x = sx(d);
+        grid += '<line x1="'+x+'" y1="'+T+'" x2="'+x+'" y2="'+(H-B)+'" stroke="#283542" stroke-width="1"/>'+
+          '<text x="'+x+'" y="'+(H-10)+'" fill="#8ea3b0" font-size="11" text-anchor="middle">'+d+'</text>';
+      }
+      const items = rows.map((g, i) => {
+        const yc = T + i * RH + 12;
+        const lbl = g.code === "__NONE__" ? "未携带" : g.code;
+        const col = g.code === "__NONE__" ? "#94a3b8" : apColor(g.code);
+        const xMin = sx(g.minRssi), xMax = sx(g.maxRssi), xP25 = sx(g.p25Rssi), xP75 = sx(g.p75Rssi), xMed = sx(g.medianRssi), xAvg = sx(g.avgRssi);
+        return '<g><title>'+esc(lbl+" · Min "+g.minRssi+" / P25 "+g.p25Rssi.toFixed(1)+" / 中位 "+g.medianRssi.toFixed(1)+" / 均值 "+g.avgRssi.toFixed(1)+" / P75 "+g.p75Rssi.toFixed(1)+" / Max "+g.maxRssi+" dBm")+'</title>'+
+          '<text x="'+(L-8)+'" y="'+(yc+4)+'" fill="#d6e2e8" font-size="11" text-anchor="end">'+esc(lbl)+'</text>'+
+          '<line x1="'+xMin.toFixed(1)+'" y1="'+yc+'" x2="'+xMax.toFixed(1)+'" y2="'+yc+'" stroke="'+col+'" stroke-width="1.5"/>'+
+          '<rect x="'+xP25.toFixed(1)+'" y="'+(yc-6)+'" width="'+Math.max(3, xP75-xP25).toFixed(1)+'" height="12" fill="'+col+'" fill-opacity="0.35" stroke="'+col+'" rx="2"/>'+
+          '<line x1="'+xMed.toFixed(1)+'" y1="'+(yc-7)+'" x2="'+xMed.toFixed(1)+'" y2="'+(yc+7)+'" stroke="#fff" stroke-width="2"/>'+
+          '<circle cx="'+xAvg.toFixed(1)+'" cy="'+yc+'" r="3" fill="#fde047"/></g>';
+      }).join("");
+      return '<div class="svgBox"><svg viewBox="0 0 '+W+" "+H+'">'+grid+items+'</svg></div>';
+    }
+    function renderCountryStats(data) {
+      const stats = computeCountryStats(data.apList);
+      const controls =
+        '<div class="wBar">' +
+        '<div class="wSeg">' +
+        '<button type="button" class="' + (wifiCountryScope === "band" ? "on" : "") + '" data-act="wCcScope:band">当前频段 (' + (wifiBand === 24 ? "2.4G" : "5G") + ")</button>" +
+        '<button type="button" class="' + (wifiCountryScope === "all" ? "on" : "") + '" data-act="wCcScope:all">全频段 (2.4+5G)</button>' +
+        "</div>" +
+        '<select data-act="wCcSort" aria-label="排序方式">' +
+        [["aps","按 AP 数"],["avgRssi","按平均信号"],["maxRssi","按最强信号"],["samples","按样本数"],["channels","按覆盖信道"]]
+          .map(([v, l]) => '<option value="'+v+'" '+(wifiCountrySort===v?"selected":"")+">"+l+"</option>").join("") +
+        "</select>" +
+        btn("wCcExport:csv", "导出 CSV") + btn("wCcExport:json", "导出 JSON") +
+        "</div>";
+      if (!stats.totalAps) {
+        return controls + "<p>当前" + (wifiSource === "history" ? "历史分析缓存" : "实时窗口") + "中暂无可用于国家码统计的 AP 数据。" +
+          (normCountryFilter(analysis.country) ? "请检查历史国家码筛选条件。" : "") + "</p>";
+      }
+      const kpis =
+        '<div class="ccKpi">' +
+        card("观测 AP / 样本", stats.totalAps + " / " + stats.totalSamples, "Country IE 携带率 " + stats.coverage.toFixed(1) + "%（未携带 " + stats.withoutCountry + "）") +
+        card("独立国家码", stats.distinctCount, stats.dominant ? "主导 " + stats.dominant.code + " " + stats.dominant.name + " (" + stats.dominant.share.toFixed(1) + "%)" : "暂无携带 Country IE 的 AP") +
+        card("本机区域对照", stats.devCc ? stats.matchCount + " 一致 / " + stats.foreignCount + " 异区" : "未设定", stats.devCc ? "本机区域：" + stats.devCc : "设备区域为 00 或未读取") +
+        card("环境与特殊信道", "DFS " + stats.dfsTotal + " · 12-14ch " + stats.edge24Total, "室内 I:" + stats.envTotal.I + " · 室外 O:" + stats.envTotal.O + " · 冲突 BSSID:" + stats.conflicts.length) +
+        "</div>";
+      const limit = 12;
+      const chartRows = wifiCountryExpanded ? stats.groups : stats.groups.slice(0, limit);
+      const toggle = stats.groups.length > limit
+        ? '<div class="wBar"><span>图表显示 ' + chartRows.length + ' / ' + stats.groups.length +
+          ' 组</span><button type="button" data-act="wCcExpand" aria-controls="countryCharts" aria-expanded="' +
+          wifiCountryExpanded + '">' + (wifiCountryExpanded ? "收起至前 " + limit + " 组" : "展开全部") + "</button></div>"
+        : "";
+      const charts = toggle + '<div class="ccCharts" id="countryCharts">' +
+        renderCountryBarSvg(chartRows) + renderCountryRssiSvg(chartRows) + "</div>";
+      const distBar =
+        '<div class="ccBox"><div class="title" style="margin-bottom:8px"><b>国家码 ↔ 信道分布</b>' +
+        '<div class="wSeg">' +
+        '<button type="button" class="' + (wifiCountryDistMode === "byCountry" ? "on" : "") + '" data-act="wCcDist:byCountry">按国家码看信道</button>' +
+        '<button type="button" class="' + (wifiCountryDistMode === "byChannel" ? "on" : "") + '" data-act="wCcDist:byChannel">按信道看国家码</button>' +
+        "</div></div>" +
+        (wifiCountryDistMode === "byCountry"
+          ? stats.groups.map((g) => {
+              const lbl = g.code === "__NONE__" ? "未携带" : g.code;
+              return '<div class="ccRow"><span class="ccLabel">' + esc(lbl) + ' <small>(' + g.aps + ')</small></span>' +
+                g.channels.map((c) => {
+                  const active = wifiCountryFilter === g.code && wifiCountryChFilter === c.ch;
+                  return '<button type="button" class="ccChip ' + (active ? "on" : "") + '" data-act="wCcDrill:' + esc(g.code + ":" + c.ch) + '" title="点击查看 ' + esc(lbl) + " 信道 " + c.ch + ' AP">' +
+                    "ch" + c.ch + (isDfsCh(c.ch) ? "*" : "") + " · " + c.aps + " (" + c.share.toFixed(0) + "%, " + Math.round(c.avgRssi) + " dBm)</button>";
+                }).join("") + "</div>";
+            }).join("")
+          : stats.byChannel.map((c) => {
+              const bar = '<div class="ccStack">' + c.countries.map((e) => {
+                const col = e.code === "__NONE__" ? "#94a3b8" : apColor(e.code);
+                return '<i style="width:' + e.share.toFixed(1) + "%;background:" + col + '" title="' + esc((e.code === "__NONE__" ? "未携带" : e.code) + " " + e.aps + " AP (" + e.share.toFixed(0) + "%)") + '"></i>';
+              }).join("") + "</div>";
+              const chips = c.countries.map((e) => {
+                const lbl = e.code === "__NONE__" ? "未携带" : e.code;
+                const active = wifiCountryFilter === e.code && wifiCountryChFilter === c.ch;
+                return '<button type="button" class="ccChip ' + (active ? "on" : "") + '" data-act="wCcDrill:' + esc(e.code + ":" + c.ch) + '">' +
+                  esc(lbl) + " " + e.aps + " (" + e.share.toFixed(0) + "%, " + Math.round(e.avgRssi) + ")</button>";
+              }).join("");
+              return '<div class="ccRow"><span class="ccLabel">信道 ' + c.ch + (c.isDfs ? " DFS" : "") + ' <small>' + c.freq + "M · " + c.totalAps + "</small></span>" + bar + chips + "</div>";
+            }).join("")) +
+        "<small>提示：点击任意胶囊可按「国家码 + 信道」联合钻取下方 AP 列表；* 表示 5 GHz DFS 信道。</small></div>";
+      const fmtDist = (obj, labels) => labels.filter(([k]) => obj[k]).map(([k, l]) => l + ":" + obj[k]).join(" / ") || "—";
+      const rows = stats.groups.map((g) => {
+        const lbl = g.code === "__NONE__" ? "未携带" : g.code + (g.name !== g.code ? " · " + g.name : "");
+        const badge = g.isMatch ? ' <span class="pill cc">一致</span>' : g.isForeign ? ' <span class="pill warn">异区</span>' : "";
+        const envTxt = g.code === "__NONE__" ? "—" : [g.envs.all ? "通用:" + g.envs.all : "", g.envs.I ? "I:" + g.envs.I : "", g.envs.O ? "O:" + g.envs.O : "", g.envs.X ? "X:" + g.envs.X : ""].filter(Boolean).join(" ");
+        return [
+          { __html: '<button type="button" class="ccBtn ' + (wifiCountryFilter === g.code && !wifiCountryChFilter ? "on" : "") + '" data-act="wCcFilter:' + esc(g.code) + '">' + esc(lbl) + "</button>" + badge },
+          g.aps + " (" + g.share.toFixed(1) + "%)",
+          g.b24 + " / " + g.b5,
+          g.samples,
+          g.uniqueSsids + " / " + g.hidden,
+          g.avgRssi.toFixed(1) + " / " + g.medianRssi.toFixed(1) + " (" + g.minRssi + "~" + g.maxRssi + ")",
+          g.strong + " / " + g.mid + " / " + g.weak,
+          g.channelCount + (g.topCh ? " (Top " + g.topCh.ch + ")" : ""),
+          g.dfs + " / " + g.edge24,
+          fmtDist(g.unii, Object.keys(g.unii).map(k => [k, k])),
+          fmtDist(g.widths, [[20,"20"],[40,"40"],[80,"80"],[160,"160"]]),
+          fmtDist(g.gens, [[6,"6"],[5,"5"],[4,"4"],[3,"早期"]]),
+          fmtDist(g.secs, [["WPA3","W3"],["WPA2","W2"],["WPA","W1"],["OWE","OWE"],["WEP","WEP"],["OPEN","开放"]]),
+          g.avgLoad != null ? Math.round((g.avgLoad * 100) / 255) + "%" : "—",
+          g.staN ? g.staSum + " / " + g.avgStations.toFixed(1) : "—",
+          envTxt,
+        ];
+      });
+      const detailTable = table(
+        ["国家码", "AP (占比)", "2.4G / 5G", "样本", "SSID / 隐藏", "RSSI 均/中 (范围)", "强/中/弱", "信道数", "DFS/12-14", "5 GHz 子频段", "带宽(MHz)", "Wi-Fi代际", "加密", "平均负载", "终端总数 / 平均", "环境标识"],
+        rows,
+      );
+      let drill = "";
+      if (wifiCountryFilter || wifiCountryChFilter) {
+        const filtered = data.apList.filter((a) =>
+          (!wifiCountryFilter || ccBase(a.country) === wifiCountryFilter) &&
+          (!wifiCountryChFilter || a.primary === wifiCountryChFilter)
+        );
+        drill = '<div class="ccBox"><div class="title" style="margin-bottom:8px"><b>钻取结果：' +
+          esc((wifiCountryFilter === "__NONE__" ? "未携带" : wifiCountryFilter || "全部国家码") + (wifiCountryChFilter ? " · 信道 " + wifiCountryChFilter : "")) +
+          "（" + filtered.length + " AP）</b>" + btn("wCcClear", "清除筛选") + "</div>" +
+          renderWifiApCards({ apList: filtered, drill: true }) + "</div>";
+      }
+      const conflictBox = stats.conflicts.length
+        ? '<details><summary>检测到 ' + stats.conflicts.length + " 个广播多国家码的 BSSID</summary>" +
+          table(["BSSID", "SSID", "信道", "频段", "观测到的国家码"], stats.conflicts.map((c) => [c.bssid, c.ssid || "[隐藏]", c.primary, c.band === 24 ? "2.4 GHz" : "5 GHz", c.countries.join(", ") + (c.truncated ? " …（部分）" : "")])) +
+          "</details>"
+        : "";
+      return controls + kpis + charts + distBar + detailTable + drill + conflictBox;
+    }
     function wifiAnalyzerView() {
       let data = wifiAnalyze();
+      let ccData = wifiTab === 4 && wifiCountryScope === "all" ? wifiAnalyze(0) : data;
       let controls =
         '<div class="wBar">' +
         '<div class="wSeg">' +
-        ["接入点", "信道评级", "信道图", "时间图"]
+        ["接入点", "信道评级", "信道图", "时间图", "国家码统计"]
           .map((t, i) => '<button type="button" class="' + (wifiTab === i ? "on" : "") + '" data-act="wTab:' + i + '">' + t + "</button>")
           .join("") +
         "</div>" +
@@ -2341,7 +2895,9 @@
             ? renderChannelRating(data)
             : wifiTab === 2
               ? renderSpectrumSvg(data)
-              : renderTimeSvg(data);
+              : wifiTab === 3
+                ? renderTimeSvg(data)
+                : renderCountryStats(ccData);
       return section("Wi-Fi 频谱与空闲信道分析", controls + (wifiSource==="history"?summaryPanel():"") + body + (data.summary?summaryDetails():""));
     }
     function eventTable(list) {
@@ -2915,6 +3471,11 @@
         section("列表备份",'<input type="file" id="labFile" accept=".json">'+btn("lab:import","导入并替换列表")+btn("lab:export","导出已保存列表"));
     }
     document.addEventListener("change", e => {
+      if (e.target.dataset && e.target.dataset.act === "wCcSort") {
+        wifiCountrySort = e.target.value;
+        refreshAnalysis();
+        return;
+      }
       if (e.target.id === "labSelect") {
         let next = +e.target.value;
         if (labIsDirty() && !confirm("当前槽位有未保存的修改，切换将放弃草稿，是否继续？")) {
@@ -3859,6 +4420,74 @@
         wifiTimeMode = k;
         if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView();
         return;
+      }
+      if (a === "wCcExpand") {
+        wifiCountryExpanded = !wifiCountryExpanded;
+        refreshAnalysis();
+        document.querySelector('[data-act="wCcExpand"]')?.focus({preventScroll:true});
+        return;
+      }
+      if (a === "wCcScope") {
+        wifiCountryScope = k === "all" ? "all" : "band";
+        refreshAnalysis();
+        return;
+      }
+      if (a === "wCcDist") {
+        wifiCountryDistMode = k === "byChannel" ? "byChannel" : "byCountry";
+        refreshAnalysis();
+        return;
+      }
+      if (a === "wCcFilter") {
+        wifiCountryFilter = wifiCountryFilter === k && !wifiCountryChFilter ? "" : k;
+        wifiCountryChFilter = 0;
+        refreshAnalysis();
+        return;
+      }
+      if (a === "wCcDrill") {
+        const cc = k, ch = Number(x);
+        if (!Number.isInteger(ch) || ch <= 0) return;
+        if (wifiCountryFilter === cc && wifiCountryChFilter === ch) {
+          wifiCountryFilter = "";
+          wifiCountryChFilter = 0;
+        } else {
+          wifiCountryFilter = cc;
+          wifiCountryChFilter = ch;
+        }
+        refreshAnalysis();
+        return;
+      }
+      if (a === "wCcClear") {
+        wifiCountryFilter = "";
+        wifiCountryChFilter = 0;
+        refreshAnalysis();
+        return;
+      }
+      if (a === "wCcExport") {
+        const ccData = wifiCountryScope === "all" ? wifiAnalyze(0) : wifiAnalyze();
+        const stats = computeCountryStats(ccData.apList);
+        if (k === "json") {
+          const groups = stats.groups.map(({ssids, chs, ...g}) => ({
+            ...g, ssids: [...ssids], // channels already contains the normalized channel list
+          }));
+          const payload = {
+            ...stats, groups,
+            dominant: groups.find(g => g.code === stats.dominant?.code) ?? null,
+          };
+          return saveFile("country_stats.json", [JSON.stringify(payload, null, 2)]);
+        }
+        const cols = ["country","name","aps","share_pct","b24","b5","samples","unique_ssids","hidden","avg_rssi","median_rssi","p25_rssi","p75_rssi","min_rssi","max_rssi","strong","mid","weak","channels","top_ch","dfs","edge_24","conflicts"];
+        const lines = [cols.join(",")];
+        for (const g of stats.groups) {
+          lines.push([
+            g.code === "__NONE__" ? "NONE" : g.code,
+            '"' + String(g.name).replace(/"/g, '""') + '"',
+            g.aps, g.share.toFixed(2), g.b24, g.b5, g.samples, g.uniqueSsids, g.hidden,
+            g.avgRssi.toFixed(1), g.medianRssi.toFixed(1), g.p25Rssi.toFixed(1), g.p75Rssi.toFixed(1),
+            g.minRssi, g.maxRssi, g.strong, g.mid, g.weak,
+            g.channelCount, g.topCh ? g.topCh.ch : "", g.dfs, g.edge24, g.conflicts,
+          ].join(","));
+        }
+        return saveFile("country_stats.csv", [lines.join("\n") + "\n"]);
       }
       if (a==="summarySave") return saveFile("spectrum.json",[JSON.stringify(spectrum)]);
       if (a === "loadLong") {

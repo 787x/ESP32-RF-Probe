@@ -248,6 +248,62 @@ int main(void)
     summary_add(t, &r);
     assert(t->count == 2 && t->overflow == 1);
     summary_reset(t);
+    // Country IE retention: a later frame without Country IE must not clear g->country.
+    t->options = (summary_options_t){.capacity = 4, .device = true, .type = true};
+    history_record_t ca = make_record(OBS_AP, 1);
+    ca.event.wifi.country[0] = 'C';
+    ca.event.wifi.country[1] = 'N';
+    ca.event.wifi.country[2] = 'I';
+    summary_add(t, &ca);
+    ca.event.wifi.country[0] = ca.event.wifi.country[1] = ca.event.wifi.country[2] = 0;
+    summary_add(t, &ca);
+    assert(t->count == 1 && strcmp(summary_group(t, 0)->country, "CNI") == 0);
+    assert(summary_group(t, 0)->country_missing && summary_group(t, 0)->country_count == 1);
+    memcpy(ca.event.wifi.country, "usx", 3);
+    summary_add(t, &ca);
+    summary_add(t, &ca);
+    const summary_group_t *cg = summary_group(t, 0);
+    assert(cg->country_count == 2 && !strcmp(cg->country, "USX"));
+    assert(!strcmp(cg->codes[0], "CNI") && !strcmp(cg->codes[1], "USX"));
+    for (int i = 0; i < 3; i++) {
+        ca.event.wifi.country[0] = 'A' + i;
+        summary_add(t, &ca);
+    }
+    assert(cg->codes_truncated && cg->country_count == SUMMARY_CODES && !strcmp(cg->country, "CSX"));
+    // Country filtering: 2-char base match ("CN" matches "CN " and "CNI", skips "US " and "").
+    summary_reset(t);
+    t->options = (summary_options_t){.capacity = 4, .device = true, .type = true, .country = "CN"};
+    ca = make_record(OBS_AP, 1);
+    ca.event.wifi.country[0] = 'C'; ca.event.wifi.country[1] = 'N'; ca.event.wifi.country[2] = ' ';
+    summary_add(t, &ca);
+    ca.event.wifi.country[0] = 'C'; ca.event.wifi.country[1] = 'N'; ca.event.wifi.country[2] = 'I';
+    summary_add(t, &ca);
+    ca.event.wifi.country[0] = 'U'; ca.event.wifi.country[1] = 'S'; ca.event.wifi.country[2] = ' ';
+    summary_add(t, &ca);
+    ca.event.wifi.country[0] = ca.event.wifi.country[1] = ca.event.wifi.country[2] = 0;
+    summary_add(t, &ca);
+    history_record_t non_ap = make_record(OBS_CHANNEL, 1);
+    summary_add(t, &non_ap);
+    assert(t->count == 1 && summary_group(t, 0)->records == 2 && t->skipped == 3);
+    // Country filtering: 3-char exact match ("CNI" matches "CNI", skips "CN " and "CNO").
+    summary_reset(t);
+    t->options = (summary_options_t){.capacity = 4, .device = true, .type = true, .country = "CNI"};
+    ca.event.wifi.country[0] = 'C'; ca.event.wifi.country[1] = 'N'; ca.event.wifi.country[2] = 'I';
+    summary_add(t, &ca);
+    ca.event.wifi.country[0] = 'C'; ca.event.wifi.country[1] = 'N'; ca.event.wifi.country[2] = ' ';
+    summary_add(t, &ca);
+    ca.event.wifi.country[0] = 'C'; ca.event.wifi.country[1] = 'N'; ca.event.wifi.country[2] = 'O';
+    summary_add(t, &ca);
+    assert(t->count == 1 && summary_group(t, 0)->records == 1 && t->skipped == 2);
+    // Country filtering: "NONE" matches empty country, skips "CN ".
+    summary_reset(t);
+    t->options = (summary_options_t){.capacity = 4, .device = true, .type = true, .country = "NONE"};
+    ca.event.wifi.country[0] = ca.event.wifi.country[1] = ca.event.wifi.country[2] = 0;
+    summary_add(t, &ca);
+    ca.event.wifi.country[0] = 'C'; ca.event.wifi.country[1] = 'N'; ca.event.wifi.country[2] = ' ';
+    summary_add(t, &ca);
+    assert(t->count == 1 && summary_group(t, 0)->records == 1 && t->skipped == 1);
+    summary_reset(t);
     t->options.capacity = 2;
     r = make_record(OBS_CHANNEL, 1);
     history_record_t merged = {.windows = 1, .protocol = RF_WIFI, .first_window = 1,

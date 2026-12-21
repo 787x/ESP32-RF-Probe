@@ -1,3 +1,4 @@
+#include "wifi_country.h"
 #include "history_summary.h"
 #include <string.h>
 #include <ctype.h>
@@ -97,6 +98,15 @@ static summary_group_t *previous_ap(summary_table_t *t, summary_group_t *g)
     }
 }
 
+static bool country_match(const char *filter, const uint8_t raw[3])
+{
+    char code[4];
+    bool valid = wifi_country_code(raw, code);
+    if (!strcmp(filter, "NONE"))
+        return !valid;
+    return valid && !strncmp(filter, code, strlen(filter));
+}
+
 void summary_add(summary_table_t *t, const history_record_t *r)
 {
     if (t->allocation_failed)
@@ -138,7 +148,8 @@ void summary_add(summary_table_t *t, const history_record_t *r)
         k.channel = e->channel;
     bool ap = type == OBS_AP || type == OBS_WIFI;
     bool device = o->device && (ap || type == OBS_BLE);
-    if ((o->device && !o->channel && !device) || (o->ssid && !ap)) {
+    if ((o->device && !o->channel && !device) || (o->ssid && !ap) ||
+        (o->country[0] && (!ap || !e->detail || !country_match(o->country, w->country)))) {
         t->skipped++;
         return;
     }
@@ -208,8 +219,22 @@ void summary_add(summary_table_t *t, const history_record_t *r)
             g->gen = w->he ? 6 : w->vht ? 5 : w->ht ? 4 : 3;
             if (w->ssid_len <= 32 && w->has_ssid)
                 hex(g->ssid, w->ssid, w->ssid_len);
-            for (int i = 0; i < 3; i++)
-                g->country[i] = isalnum(w->country[i]) ? w->country[i] : 0;
+            char code[4];
+            if (wifi_country_code(w->country, code)) {
+                // Keep the latest code and bounded evidence of changes within this bucket.
+                memcpy(g->country, code, sizeof(code));
+                unsigned i = 0;
+                while (i < g->country_count && strcmp(g->codes[i], code))
+                    i++;
+                if (i == g->country_count) {
+                    if (i < SUMMARY_CODES)
+                        memcpy(g->codes[g->country_count++], code, sizeof(code));
+                    else
+                        g->codes_truncated = true;
+                }
+            } else {
+                g->country_missing = true;
+            }
         }
     }
     // OBS_STATS and OBS_CHANNEL can describe the same interval. Never
