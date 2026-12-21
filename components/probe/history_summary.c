@@ -1,3 +1,4 @@
+#include "wifi_country.h"
 #include "history_summary.h"
 #include <string.h>
 #include <ctype.h>
@@ -99,17 +100,11 @@ static summary_group_t *previous_ap(summary_table_t *t, summary_group_t *g)
 
 static bool country_match(const char *filter, const uint8_t raw[3])
 {
-    unsigned char c0 = raw[0], c1 = raw[1], c2 = raw[2];
-    bool valid = isalnum(c0) && isalnum(c1);
+    char code[4];
+    bool valid = wifi_country_code(raw, code);
     if (!strcmp(filter, "NONE"))
         return !valid;
-    if (!valid)
-        return false;
-    if (toupper(c0) != (unsigned char)filter[0] || toupper(c1) != (unsigned char)filter[1])
-        return false;
-    if (filter[2])
-        return toupper(c2) == (unsigned char)filter[2];
-    return true;
+    return valid && !strncmp(filter, code, strlen(filter));
 }
 
 void summary_add(summary_table_t *t, const history_record_t *r)
@@ -224,15 +219,19 @@ void summary_add(summary_table_t *t, const history_record_t *r)
             g->gen = w->he ? 6 : w->vht ? 5 : w->ht ? 4 : 3;
             if (w->ssid_len <= 32 && w->has_ssid)
                 hex(g->ssid, w->ssid, w->ssid_len);
-            unsigned char c0 = w->country[0], c1 = w->country[1], c2 = w->country[2];
-            if (isalnum(c0) && isalnum(c1)) {
-                g->country[0] = (char)toupper(c0);
-                g->country[1] = (char)toupper(c1);
-                g->country[2] = (c2 == 'I' || c2 == 'O' || c2 == 'X' ||
-                                 c2 == 'i' || c2 == 'o' || c2 == 'x')
-                                    ? (char)toupper(c2)
-                                    : 0;
-                g->country[3] = 0;
+            char code[4];
+            if (wifi_country_code(w->country, code)) {
+                // Keep the latest code and bounded evidence of changes within this bucket.
+                memcpy(g->country, code, sizeof(code));
+                unsigned i = 0;
+                while (i < g->country_count && strcmp(g->codes[i], code))
+                    i++;
+                if (i == g->country_count) {
+                    if (i < SUMMARY_CODES)
+                        memcpy(g->codes[g->country_count++], code, sizeof(code));
+                    else
+                        g->codes_truncated = true;
+                }
             }
         }
     }

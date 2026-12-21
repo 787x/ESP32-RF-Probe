@@ -29,6 +29,23 @@ with create(0, port) as server, sync_playwright() as pw:
         page.wait_for_selector("#dialog", state="hidden", timeout=60000)
         assert page.evaluate("caps.summaryJobs===1")
         page.click('[data-act="go:5"]')
+        print(page.evaluate("""async ()=>{
+          await loadDeviceTable(1);
+          events=[];
+          let q={types:3};
+          for(let i=0;i<10;i++){
+            const r=await rpc("live",q);
+            events.push(...r.events);
+            if (!r.events.length) break;
+            q={types:3,after:r.after,streamGen:r.streamGen};
+          }
+          const rows=[...liveDevices,...events].filter(r=>r.bssid && (r.primary||r.ch));
+          const keys=new Set(rows.map(r=>[r.boot,r.bssid,r.us].join("/")));
+          wifiSource="live";
+          const actual=computeCountryStats(wifiAnalyze(0).apList).totalSamples;
+          if (actual!==keys.size) throw Error(JSON.stringify([rows.length,keys.size,actual]));
+          return {raw:rows.length,events:events.length,unique:actual,duplicates:rows.length-actual};
+        }"""),flush=True)
         page.click('[data-act="wSrc:history"]')
         page.select_option('[data-analysis="range"]', 'custom')
         page.fill('[data-analysis="from"]', '2026-12-01T12:00')
@@ -138,6 +155,17 @@ with create(0, port) as server, sync_playwright() as pw:
           const htmlDrill = renderCountryStats(allData);
           if (!htmlDrill.includes("钻取结果：CN · 信道 52（1 AP）")) throw Error("html drill");
           wifiCountryFilter = ""; wifiCountryChFilter = 0;
+          // Snapshot, paired events and a distinct older sample.
+          const snap = {...liveDevices[0], us:"1000000", boot:"1", rssi:-50};
+          const saved = [liveDevices,events];
+          liveDevices=[snap];
+          events=[{...snap,type:0}, {...snap,type:1}, {...snap,type:1,us:"900000",rssi:-70}];
+          const unique = wifiObservations([snap, ...events]);
+          if (unique.length!==2 || wifiObservations([...unique,{...snap,boot:"2"}]).length!==3)
+            throw Error("observation identity");
+          const ap=wifiAnalyze(0).apList[0];
+          if (ap.count!==2 || ap.avgRssi!==-60) throw Error("snapshot and paired events");
+          [liveDevices,events]=saved;
           // Test history filter
           wifiSource = "history"; spectrum = null;
           longRows = [
@@ -162,6 +190,25 @@ with create(0, port) as server, sync_playwright() as pw:
           analysis.country = "US";
           if (summarizedWifi(5).apList.length !== 1) throw Error("spectrumRows filter US");
           analysis.country = "";
+          Object.assign(spectrum.rows[0], {countries:"USX,CN", sec:21, codesTruncated:1});
+          const mixed = computeCountryStats(summarizedWifi(5).apList);
+          const sec = mixed.groups.find(g=>g.code==="CN").secs;
+          if (sec.OWE!==1 || sec.WPA2 || mixed.conflicts.length!==1 ||
+              !mixed.conflicts[0].truncated || !mixed.conflicts[0].countries.includes("USX"))
+            throw Error("OWE or within-bucket conflicts");
+          delete spectrum.query.country;
+          spectrum.rows[0].codesTruncated=0;
+          if (!knownCountries().includes("USX")) throw Error("missing secondary code");
+          for (const code of ["USX","CN"]) {
+            analysis.country=code;
+            if (spectrumRows().length || !summaryPanel().includes("样本无法拆分"))
+              throw Error("mixed samples attributed to "+code);
+          }
+          spectrum.rows[0].countries="CN,CNI";
+          if (spectrumRows().length!==1) throw Error("shared country prefix");
+          spectrum.rows[0].codesTruncated=1;
+          if (spectrumRows().length) throw Error("truncated bucket");
+          analysis.country="";
           // Test DOM render & mobile width
           wifiSource = "live";
           page = 5;
@@ -175,6 +222,15 @@ with create(0, port) as server, sync_playwright() as pw:
         page.click('[data-act="wCcDist:byChannel"]')
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "mobile overflow on byChannel"
         page.set_viewport_size({"width": 1366, "height": 900})
+        page.click('[data-act="wSrc:history"]')
+        field = page.locator('[data-analysis="country"]')
+        for code in ("CNI", "NONE", "USX", ""):
+            field.click()
+            page.keyboard.press("Control+a")
+            page.keyboard.press("Backspace")
+            page.keyboard.type(code)
+            assert field.input_value() == code and field.evaluate("e=>e===document.activeElement")
+        page.click('[data-act="wSrc:live"]')
         print(f"PASS country stats & history filter {cc_report}")
         page.evaluate("""async () => {
           channelPlan=Object.fromEntries(Array.from({length:13},(_,i)=>[i+1,5]));

@@ -258,6 +258,17 @@ int main(void)
     ca.event.wifi.country[0] = ca.event.wifi.country[1] = ca.event.wifi.country[2] = 0;
     summary_add(t, &ca);
     assert(t->count == 1 && strcmp(summary_group(t, 0)->country, "CNI") == 0);
+    memcpy(ca.event.wifi.country, "usx", 3);
+    summary_add(t, &ca);
+    summary_add(t, &ca);
+    const summary_group_t *cg = summary_group(t, 0);
+    assert(cg->country_count == 2 && !strcmp(cg->country, "USX"));
+    assert(!strcmp(cg->codes[0], "CNI") && !strcmp(cg->codes[1], "USX"));
+    for (int i = 0; i < 3; i++) {
+        ca.event.wifi.country[0] = 'A' + i;
+        summary_add(t, &ca);
+    }
+    assert(cg->codes_truncated && cg->country_count == SUMMARY_CODES && !strcmp(cg->country, "CSX"));
     // Country filtering: 2-char base match ("CN" matches "CN " and "CNI", skips "US " and "").
     summary_reset(t);
     t->options = (summary_options_t){.capacity = 4, .device = true, .type = true, .country = "CN"};

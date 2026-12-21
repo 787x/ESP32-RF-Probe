@@ -1874,10 +1874,17 @@
       };
       for (const r of liveDevices) add(r.country);
       for (const r of longRows) add(r.country);
-      if (spectrum?.rows) for (const r of spectrum.rows) add(r.country);
+      if (spectrum?.rows) for (const r of spectrum.rows) bucketCodes(r).forEach(add);
       return [...set].sort();
     }
     function summaryPanel() {
+      const filter = normCountryFilter(analysis.country);
+      const ambiguous = spectrum && filter ? spectrum.rows.filter(r =>
+        (spectrum.query.utc || r.boot === analysis.boot) && mixedBucket(r, filter)).length : 0;
+      const previous = spectrum?.query.country;
+      const warning = previous && previous !== filter
+        ? "当前缓存仅含 " + esc(previous) + " 筛选结果，请重新分析。"
+        : ambiguous ? "已排除 " + ambiguous + " 个可能匹配的混合国家码桶，样本无法拆分。请点击「分析 / 重试」按原始记录精确筛选。" : "";
       const input = (key,label,type="text",extra="") => '<label>'+label+'<input data-analysis="'+key+'" type="'+type+'" value="'+esc(analysis[key])+'"'+extra+'></label>';
       const select = (key,label,options) => '<label>'+label+'<select data-analysis="'+key+'">'+options.map(([v,l]) =>
         '<option value="'+esc(String(v))+'" '+(analysis[key]===String(v)?"selected":"")+'>'+esc(l)+'</option>').join("")+'</select></label>';
@@ -1901,6 +1908,7 @@
         '</div><div class="wBar">'+btn("summaryRun","分析 / 重试")+
         (analysisTask?btn("summaryCancel","取消分析"):"")+(spectrum?btn("summarySave","导出 JSON"):"")+
         '</div><p id="summaryNote" role="status">'+esc(analysisNote)+'</p>'+
+        (warning ? '<p role="alert">'+warning+'</p>' : '')+
         '<small>按记录时间归桶。快捷时间仅含已同步记录。空白表示缺测。国家码支持即时过滤已加载数据，点击「分析 / 重试」可由设备端预过滤。设备按启动、配置修订和地址区分，快照不计入信号均值。</small>';
     }
     const refreshAnalysis = () => { if ($("wifiAnalyzer")) $("wifiAnalyzer").innerHTML = wifiAnalyzerView(); };
@@ -1908,7 +1916,13 @@
       const k=e.target.dataset.analysis;
       if (!k) return;
       analysis[k]=e.target.value;
-      if (["range","preset","weight","dfs","width","boot","country"].includes(k)) refreshAnalysis();
+      if (k === "country") {
+        const {selectionStart, selectionEnd} = e.target;
+        refreshAnalysis();
+        const field = document.querySelector('#wifiAnalyzer [data-analysis="country"]');
+        field?.focus({preventScroll:true});
+        field?.setSelectionRange(selectionStart, selectionEnd);
+      } else if (["range","preset","weight","dfs","width","boot"].includes(k)) refreshAnalysis();
     });
     function autoSummaryBucket(q) {
       // Current observations are only a sizing hint. Historical devices, boots
@@ -1999,11 +2013,20 @@
         }
       }
     }
+    function bucketCodes(r) {
+      return [r.country, ...(r.countries || "").split(",")].filter(Boolean);
+    }
+    function mixedBucket(r, filter) {
+      if (!r.countries || filter === "NONE") return false;
+      const codes = bucketCodes(r);
+      return r.codesTruncated || (codes.some(c => matchCountryFilter(c, filter)) &&
+        codes.some(c => !matchCountryFilter(c, filter)));
+    }
     function spectrumRows() {
       const cc = normCountryFilter(analysis.country);
       return spectrum.rows.filter(r =>
         (spectrum.query.utc || r.boot === analysis.boot) &&
-        (!cc || ((r.type === 1 || r.type === 0) && matchCountryFilter(r.country, cc)))
+        (!cc || ((r.type === 1 || r.type === 0) && matchCountryFilter(r.country, cc) && !mixedBucket(r, cc)))
       );
     }
     function summarizedWifi(bandOverride) {
@@ -2022,6 +2045,8 @@
           a.footprints.push({primary:r.primary,center0:r.center0,width:r.width,n:r.signal[0],avgRssi:r.signal[2]});
           const rc = String(r.country || "").trim().toUpperCase();
           if (rc) a.countries.add(rc);
+          if (r.countries) for (const code of r.countries.split(",")) a.countries.add(code);
+          if (r.codesTruncated) a.codesTruncated = true;
           const nextCountry = rc || a.country || "";
           const ssid = hexToUtf8(r.ssid);
           Object.assign(a,{primary:r.primary,band:r.band||(r.primary<=14?24:5),bssid:fmtMac(r.identity),
@@ -2095,17 +2120,28 @@
         table(["最早","最晚","类型","信道 / 地址","记录 / 快照","RSSI 均值","能量均值","有效监听 s","帧/s","P50 / P90 / P95 区间","拒绝 / 丢帧"],
           rows.map(r=>[stamp(r.first),stamp(r.last),names[r.type]||r.type,r.identity||r.channel||"—",r.records+" / "+r.snapshots,r.signal?.[2].toFixed(1)??"—",r.energy?.[2].toFixed(1)??"—",r.listen?(r.listen/1e6).toFixed(2):"—",r.fps?.toFixed(2)??"—",r.listen?[50,90,95].map(p=>rateBand(r,p)).join(" / "):"—",r.windows?r.rejected+" / "+r.dropped:"—"]))+"</details>";
     }
+    // A beacon can appear as both OBS_WIFI and OBS_AP, plus a table snapshot.
+    // Keep the richer snapshot for the same observation, without counting it twice.
+    function wifiObservations(rows) {
+      const seen = new Set();
+      return rows.filter(r => {
+        if (!r.bssid || r.gap || (r.type != null && r.type !== 1 && r.type !== 0)) return false;
+        const stamp = r.mono_us ?? r.us;
+        if (!stamp || stamp === "0") return true;
+        const key = [r.boot ?? r.boot_id, fmtMac(r.bssid), stamp].join("/");
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
     function wifiAnalyze(bandOverride) {
       const targetBand = bandOverride === undefined ? wifiBand : bandOverride;
       if (wifiSource==="history" && spectrum) return summarizedWifi(targetBand);
       let apMap = new Map(), chAgg = new Map();
       const ccFilter = wifiSource === "history" ? normCountryFilter(analysis.country) : "";
       let srcAps = wifiSource === "history"
-        ? longRows.filter((r) => !r.gap && (r.type === 1 || r.type === 0) && r.bssid && matchCountryFilter(r.country, ccFilter))
-        : [
-            ...liveDevices.filter((r) => r.bssid),
-            ...events.filter((e) => (e.type === 1 || e.type === 0) && e.bssid),
-          ];
+        ? wifiObservations(longRows).filter(r => matchCountryFilter(r.country, ccFilter))
+        : wifiObservations([...liveDevices, ...events]);
       let srcChs = wifiSource === "history"
         ? (ccFilter ? [] : longRows.filter((r) => !r.gap && r.type === 8 && r.protocol === 1))
         : Object.values(channelStats).filter((e) => e && e.protocol === 1);
@@ -2522,7 +2558,7 @@
           else envTotal.all++;
         }
         const cset = a.countries instanceof Set ? [...a.countries].sort() : (a.country ? [String(a.country).toUpperCase()] : []);
-        if (cset.length > 1) conflicts.push({ bssid: a.bssid, ssid: a.ssid, primary: a.primary, band, countries: cset });
+        if (cset.length > 1) conflicts.push({ bssid: a.bssid, ssid: a.ssid, primary: a.primary, band, countries: cset, truncated: !!a.codesTruncated });
         const dfs = band === 5 && isDfsCh(a.primary);
         const edge24 = band === 24 && a.primary >= 12 && a.primary <= 14;
         if (dfs) dfsTotal++;
@@ -2566,9 +2602,9 @@
         if (a.sec != null) {
           const s = Number(a.sec);
           if (s & 8) g.secs.WPA3++;
+          else if (s & 16) g.secs.OWE++;
           else if (s & 4) g.secs.WPA2++;
           else if (s & 2) g.secs.WPA++;
-          else if (s & 16) g.secs.OWE++;
           else if (s & 1) g.secs.WEP++;
           else g.secs.OPEN++;
         }
@@ -2787,7 +2823,7 @@
       }
       const conflictBox = stats.conflicts.length
         ? '<details><summary>检测到 ' + stats.conflicts.length + " 个广播多国家码的 BSSID</summary>" +
-          table(["BSSID", "SSID", "信道", "频段", "观测到的国家码"], stats.conflicts.map((c) => [c.bssid, c.ssid || "[隐藏]", c.primary, c.band === 24 ? "2.4 GHz" : "5 GHz", c.countries.join(", ")])) +
+          table(["BSSID", "SSID", "信道", "频段", "观测到的国家码"], stats.conflicts.map((c) => [c.bssid, c.ssid || "[隐藏]", c.primary, c.band === 24 ? "2.4 GHz" : "5 GHz", c.countries.join(", ") + (c.truncated ? " …（部分）" : "")])) +
           "</details>"
         : "";
       return controls + kpis + charts + distBar + detailTable + drill + conflictBox;

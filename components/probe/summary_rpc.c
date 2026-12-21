@@ -180,6 +180,16 @@ static bool emit(cJSON *v, const summary_group_t *g)
             return false;
         if (!STR(v, "country", g->country))
             return false;
+        if (g->country_count > 1) {
+            char list[SUMMARY_CODES * 4] = {0};
+            for (unsigned i = 0; i < g->country_count; i++) {
+                if (i)
+                    strcat(list, ",");
+                strcat(list, g->codes[i]);
+            }
+            if (!STR(v, "countries", list) || !NUM(v, "codesTruncated", g->codes_truncated))
+                return false;
+        }
         if (!NUM(v, "primary", g->primary))
             return false;
         if (!NUM(v, "width", g->width))
