@@ -27,7 +27,7 @@ typedef struct {
     summary_metric_t signal, noise, ed, load, stations;
     char ssid[65], country[4], codes[SUMMARY_CODES][4];
     uint8_t country_count;
-    bool codes_truncated;
+    bool codes_truncated, country_missing;
     uint8_t primary, center, width, sec, gen;
 } summary_group_t;
 typedef struct {

@@ -39,7 +39,9 @@ with create(0, port) as server, sync_playwright() as pw:
             if (!r.events.length) break;
             q={types:3,after:r.after,streamGen:r.streamGen};
           }
-          const rows=[...liveDevices,...events].filter(r=>r.bssid && (r.primary||r.ch));
+          const rows=[...liveDevices,...events].filter(r=>r.bssid && (r.primary||r.ch) &&
+            (r.type===1 || (r.frame===0 && [5,8].includes(r.subtype))) &&
+            !/^(0{12}|f{12})$/i.test(r.bssid) && Number.isFinite(r.rssi));
           const keys=new Set(rows.map(r=>[r.boot,r.bssid,r.us].join("/")));
           wifiSource="live";
           const actual=computeCountryStats(wifiAnalyze(0).apList).totalSamples;
@@ -159,7 +161,9 @@ with create(0, port) as server, sync_playwright() as pw:
           const snap = {...liveDevices[0], us:"1000000", boot:"1", rssi:-50};
           const saved = [liveDevices,events];
           liveDevices=[snap];
-          events=[{...snap,type:0}, {...snap,type:1}, {...snap,type:1,us:"900000",rssi:-70}];
+          events=[{...snap,type:0,frame:0,subtype:8}, {...snap,type:1}, {...snap,type:1,us:"900000",rssi:-70},
+            {...snap,type:0,frame:0,subtype:4,us:"800000"}, {...snap,type:0,frame:2,subtype:8,us:"700000"},
+            {...snap,type:1,bssid:"ffffffffffff"}, {...snap,type:1,bssid:"000000000000"}];
           const unique = wifiObservations([snap, ...events]);
           if (unique.length!==2 || wifiObservations([...unique,{...snap,boot:"2"}]).length!==3)
             throw Error("observation identity");
@@ -168,6 +172,10 @@ with create(0, port) as server, sync_playwright() as pw:
           [liveDevices,events]=saved;
           // Test history filter
           wifiSource = "history"; spectrum = null;
+          longRows=[{...snap,snapshot:1}, {...snap,rssi:null}, {...snap,rssi_valid:0}];
+          if (wifiAnalyze(0).apList.length) throw Error("invalid history signal");
+          longRows.push({...snap,rssi:0,rssi_valid:1});
+          if (wifiAnalyze(0).apList[0]?.avgRssi!==0) throw Error("valid zero signal");
           longRows = [
             {type:1, bssid:"bb0000000001", primary:36, rssi:-50, country:"CN"},
             {type:1, bssid:"bb0000000002", primary:149, rssi:-60, country:"US"},
@@ -197,6 +205,15 @@ with create(0, port) as server, sync_playwright() as pw:
               !mixed.conflicts[0].truncated || !mixed.conflicts[0].countries.includes("USX"))
             throw Error("OWE or within-bucket conflicts");
           delete spectrum.query.country;
+          spectrum.rows[0].mixedMissing=1;
+          delete spectrum.rows[0].countries;
+          for (const code of ["NONE","CN"]) {
+            analysis.country=code;
+            if (spectrumRows().length || !summaryPanel().includes("样本无法拆分"))
+              throw Error("missing IE mixed with valid country");
+          }
+          delete spectrum.rows[0].mixedMissing;
+          spectrum.rows[0].countries="USX,CN";
           spectrum.rows[0].codesTruncated=0;
           if (!knownCountries().includes("USX")) throw Error("missing secondary code");
           for (const code of ["USX","CN"]) {

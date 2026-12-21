@@ -232,6 +232,8 @@ void summary_add(summary_table_t *t, const history_record_t *r)
                     else
                         g->codes_truncated = true;
                 }
+            } else {
+                g->country_missing = true;
             }
         }
     }

@@ -258,6 +258,7 @@ int main(void)
     ca.event.wifi.country[0] = ca.event.wifi.country[1] = ca.event.wifi.country[2] = 0;
     summary_add(t, &ca);
     assert(t->count == 1 && strcmp(summary_group(t, 0)->country, "CNI") == 0);
+    assert(summary_group(t, 0)->country_missing && summary_group(t, 0)->country_count == 1);
     memcpy(ca.event.wifi.country, "usx", 3);
     summary_add(t, &ca);
     summary_add(t, &ca);

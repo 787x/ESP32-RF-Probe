@@ -180,6 +180,8 @@ static bool emit(cJSON *v, const summary_group_t *g)
             return false;
         if (!STR(v, "country", g->country))
             return false;
+        if (g->country_count && g->country_missing && !NUM(v, "mixedMissing", 1))
+            return false;
         if (g->country_count > 1) {
             char list[SUMMARY_CODES * 4] = {0};
             for (unsigned i = 0; i < g->country_count; i++) {

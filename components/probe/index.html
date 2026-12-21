@@ -2017,8 +2017,10 @@
       return [r.country, ...(r.countries || "").split(",")].filter(Boolean);
     }
     function mixedBucket(r, filter) {
-      if (!r.countries || filter === "NONE") return false;
       const codes = bucketCodes(r);
+      if (filter === "NONE") return !!r.mixedMissing;
+      if (r.mixedMissing && codes.some(c => matchCountryFilter(c, filter))) return true;
+      if (!r.countries) return false;
       return r.codesTruncated || (codes.some(c => matchCountryFilter(c, filter)) &&
         codes.some(c => !matchCountryFilter(c, filter)));
     }
@@ -2126,6 +2128,10 @@
       const seen = new Set();
       return rows.filter(r => {
         if (!r.bssid || r.gap || (r.type != null && r.type !== 1 && r.type !== 0)) return false;
+        if (r.type === 0 && (r.frame !== 0 || ![5, 8].includes(r.subtype))) return false;
+        if (/^(?:0{12}|f{12})$/i.test(r.bssid.replace(/[:-]/g, ""))) return false;
+        // Historical snapshots and missing signals must not displace a measured event.
+        if (r.snapshot || r.rssi_valid === 0 || r.rssi_valid === false || !Number.isFinite(r.rssi)) return false;
         const stamp = r.mono_us ?? r.us;
         if (!stamp || stamp === "0") return true;
         const key = [r.boot ?? r.boot_id, fmtMac(r.bssid), stamp].join("/");
