@@ -1,4 +1,5 @@
 """Headless regression. Without a port, exercise scoring and adaptive queries offline."""
+import json
 import sys
 from pathlib import Path
 from threading import Thread
@@ -7,6 +8,16 @@ import serial
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from local_ui import create
+
+def check_country_export(page):
+    with page.expect_download() as download:
+        page.click('[data-act="wCcExport:json"]')
+    data = json.loads(download.value.path().read_text(encoding="utf8"))
+    dominant = data["dominant"]
+    assert dominant and dominant == next(g for g in data["groups"] if g["code"] == dominant["code"])
+    assert isinstance(dominant["ssids"], list) and dominant["channels"] and "chs" not in dominant
+    print("PASS country JSON download", data["totalAps"], flush=True)
+
 
 port = serial.Serial(timeout=3, write_timeout=3)
 port.dtr = port.rts = False
@@ -48,6 +59,9 @@ with create(0, port) as server, sync_playwright() as pw:
           if (actual!==keys.size) throw Error(JSON.stringify([rows.length,keys.size,actual]));
           return {raw:rows.length,events:events.length,unique:actual,duplicates:rows.length-actual};
         }"""),flush=True)
+        page.click('[data-act="wTab:4"]')
+        page.click('[data-act="wCcScope:all"]')
+        check_country_export(page)
         page.click('[data-act="wSrc:history"]')
         page.select_option('[data-analysis="range"]', 'custom')
         page.fill('[data-analysis="from"]', '2026-12-01T12:00')
@@ -169,6 +183,18 @@ with create(0, port) as server, sync_playwright() as pw:
             throw Error("observation identity");
           const ap=wifiAnalyze(0).apList[0];
           if (ap.count!==2 || ap.avgRssi!==-60) throw Error("snapshot and paired events");
+          spectrum=null;
+          const old={...snap,type:1,us:"900000",country:"US",sec:4,bssLoad:51,stations:2,rssi:-70};
+          const latest={...snap,type:1,country:"CN",sec:21,bssLoad:102,stations:8};
+          for (const mode of ["snapshot","events","history"]) {
+            wifiSource=mode==="history"?"history":"live";
+            longRows=[latest,old]; liveDevices=mode==="snapshot"?[latest]:[];
+            events=[old,latest];
+            const a=wifiAnalyze(0).apList[0];
+            if (a.country!=="CN" || a.sec!==21 || a.bssLoad!==102 || a.stations!==8 ||
+                a.countries.size!==2 || a.count!==2 || a.avgRssi!==-60) throw Error(mode);
+          }
+          wifiSource="live";
           [liveDevices,events]=saved;
           // Test history filter
           wifiSource = "history"; spectrum = null;
@@ -239,6 +265,9 @@ with create(0, port) as server, sync_playwright() as pw:
         page.click('[data-act="wCcDist:byChannel"]')
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "mobile overflow on byChannel"
         page.set_viewport_size({"width": 1366, "height": 900})
+        page.click('[data-act="wTab:4"]')
+        page.click('[data-act="wCcScope:all"]')
+        check_country_export(page)
         page.click('[data-act="wSrc:history"]')
         field = page.locator('[data-analysis="country"]')
         for code in ("CNI", "NONE", "USX", ""):

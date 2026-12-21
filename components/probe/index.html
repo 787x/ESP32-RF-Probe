@@ -2151,6 +2151,18 @@
       let srcChs = wifiSource === "history"
         ? (ccFilter ? [] : longRows.filter((r) => !r.gap && r.type === 8 && r.protocol === 1))
         : Object.values(channelStats).filter((e) => e && e.protocol === 1);
+      // History arrives newest first. Boot IDs are opaque and monotonic clocks
+      // restart at boot. Within a boot apply older observations first, even
+      // when the device snapshot preceded the event stream in the input.
+      const bootRank = new Map();
+      const bootOf = r => r.boot ?? r.boot_id;
+      const observed = r => Number(r.mono_us ?? r.us ?? r.utc_us ?? 0);
+      srcAps.reverse();
+      for (const r of srcAps) {
+        if (!bootRank.has(bootOf(r))) bootRank.set(bootOf(r), bootRank.size);
+      }
+      srcAps.sort((a,b) => bootRank.get(bootOf(a)) - bootRank.get(bootOf(b)) ||
+        observed(a) - observed(b));
       for (let r of srcAps) {
         let ch = Number(r.primary || r.ch || r.channel || 0);
         if (!ch) continue;
@@ -2190,14 +2202,19 @@
           };
           apMap.set(bssid, cur);
         } else {
-          if (!cur.ssid && !r.hidden && r.ssid) { cur.ssid = hexToUtf8(r.ssid); cur.hidden = false; }
+          if (!r.hidden && r.ssid) { cur.ssid = hexToUtf8(r.ssid); cur.hidden = false; }
           if (rc) {
             cur.countries.add(rc);
-            if (!cur.country) cur.country = rc;
+            cur.country = rc;
           }
-          if (r.width && r.width > cur.width) cur.width = Number(r.width);
+          if (cur.primary !== ch) {
+            cur.primary = ch;
+            cur.band = band;
+            cur.center0 = ch;
+          }
+          if (r.width) cur.width = Number(r.width);
           if (r.center0) cur.center0 = Number(r.center0);
-          if (r.gen && r.gen > cur.gen) cur.gen = Number(r.gen);
+          if (r.gen) cur.gen = Number(r.gen);
           if (r.sec != null) cur.sec = r.sec;
           if (r.bssLoad != null) cur.bssLoad = r.bssLoad;
           if (r.stations != null) cur.stations = r.stations;
@@ -4429,9 +4446,12 @@
         const ccData = wifiCountryScope === "all" ? wifiAnalyze(0) : wifiAnalyze();
         const stats = computeCountryStats(ccData.apList);
         if (k === "json") {
+          const groups = stats.groups.map(({ssids, chs, ...g}) => ({
+            ...g, ssids: [...ssids], // channels already contains the normalized channel list
+          }));
           const payload = {
-            ...stats,
-            groups: stats.groups.map((g) => ({ ...g, ssids: [...g.ssids], chs: undefined })),
+            ...stats, groups,
+            dominant: groups.find(g => g.code === stats.dominant?.code) ?? null,
           };
           return saveFile("country_stats.json", [JSON.stringify(payload, null, 2)]);
         }
