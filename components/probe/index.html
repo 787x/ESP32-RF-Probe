@@ -3547,7 +3547,7 @@
         country: String(q.country || "CN "),
         note: String(q.note || ""),
         channel: +q.channel,
-        seconds: +q.seconds,
+        seconds: q.seconds,
         enabled: !!q.enabled,
         hidden: !!q.hidden,
         rsn: !!q.rsn
@@ -3596,7 +3596,7 @@
       if (!isValidCc(cc)) return "国家码无效（" + cc + "）";
       if (!" IO".includes(env)) return "环境标记无效";
       if (!LAB_CHANNELS.includes(+p.channel)) return "信道不在允许列表中";
-      if (!Number.isInteger(+p.seconds) || +p.seconds < 0 || +p.seconds > 255) return "时长需为 0–255 秒整数";
+      if (!Number.isInteger(p.seconds) || +p.seconds < 0 || +p.seconds > 255) return "时长需为 0–255 秒整数";
       return "";
     }
     function labListDirty() {
@@ -3607,9 +3607,9 @@
       let val = x => $("lab-" + x).value, checked = x => $("lab-" + x).checked;
       return {
         id: selected, name: val("name"), ssid: val("ssid"), note: val("note"),
-        country: val("cc").toUpperCase() + val("env"),
+        country: val("cc").toUpperCase().padEnd(2, " ") + val("env"),
         enabled: checked("enabled"), hidden: checked("hidden"), rsn: checked("rsn"),
-        channel: +val("channel"), seconds: +val("seconds")
+        channel: +val("channel"), seconds: $("lab-seconds").valueAsNumber
       };
     }
     function labFormDirty() {
@@ -3643,7 +3643,8 @@
       const baseSsid = String(labBatch.ssid || "RF-Lab");
       const env = " IO".includes(labBatch.env) ? labBatch.env : " ";
       const ch = LAB_CHANNELS.includes(+labBatch.channel) ? +labBatch.channel : 1;
-      const sec = Math.max(0, Math.min(255, Math.floor(+labBatch.seconds || 0)));
+      const sec = labBatch.seconds;
+      if (!Number.isInteger(sec) || sec < 0 || sec > 255) errors.push("\u65f6\u957f\u9700\u4e3a 0-255 \u79d2\u6574\u6570");
       const note = utf8Trunc(labBatch.note || "", 32);
       const items = [];
       for (let k = 0; k < actual; k++) {
@@ -3857,7 +3858,7 @@
         btn("review", "审阅系统配置") + '<p>自动模式按首个已启用项的信道，同信道轮发该信道下全部已启用项（单射频不支持跨信道并发）。系统开关与下方列表分别保存。</p>') +
         ccList +
         labBatchSection() +
-        labListSection() +
+        '<div id="labListPanel">' + labListSection() + "</div>" +
         section("单项详情与离线预览 · 槽位 " + selected, '<select style="max-width:100%" id="labSelect">' + Array.from({ length: 32 }, (_, i) => {
           let x = labDraft.find(t => t.id === i);
           return '<option value="' + i + '" ' + (i === selected ? "selected" : "") + '>' + i + ' · ' + (x ? esc(x.name) + " [" + esc(x.country.slice(0, 2)) + "]" + (x.enabled ? " · 启用" : " · 停用") : "空位") + '</option>';
@@ -3879,7 +3880,7 @@
       else if (k === "start") labBatch.startNum = +el.value;
       else if (k === "cc") labBatch.countries = el.value;
       else if (k === "channel") labBatch.channel = +el.value;
-      else if (k === "seconds") labBatch.seconds = +el.value;
+      else if (k === "seconds") labBatch.seconds = el.valueAsNumber;
       else labBatch[k] = el.value;
       const pv = $("labBatchPreview");
       if (pv) pv.innerHTML = labBatchPreviewHtml();
@@ -3896,7 +3897,7 @@
       if (col === "enabled" || col === "hidden" || col === "rsn") {
         p[col] = el.checked;
       } else if (col === "channel" || col === "seconds") {
-        p[col] = +el.value;
+        p[col] = col === "seconds" ? el.valueAsNumber : +el.value;
       } else if (col === "name") {
         p.name = el.value;
       } else if (col === "ssid") {
@@ -3947,6 +3948,28 @@
         labFormLastCc = next;
       }
     }
+    function syncRowFromDetail(el) {
+      if (el.id === "lab-cc") handleLabDetailCcInput();
+      const profile = labCurrentForm();
+      const row = labDraft.find(p => p.id === selected);
+      const cc = profile.country.slice(0, 2);
+      const linked = profile.ssid.startsWith(cc + "_");
+      labCcMeta[selected] = { lastCc: labFormLastCc, linked };
+      if (!row) {
+        labDraft.push(profile);
+        labDraft.sort((a, b) => a.id - b.id);
+        $("labListPanel").innerHTML = labListSection();
+      } else {
+        Object.assign(row, profile);
+        for (const field of document.querySelectorAll('[data-lab-row="' + selected + '"]')) {
+          const source = $("lab-" + field.dataset.labCol);
+          if (field.type === "checkbox") field.checked = source.checked;
+          else field.value = source.value;
+        }
+        document.querySelector('[data-lab-link="' + selected + '"]').style.display = linked ? "" : "none";
+      }
+      refreshLabDirtyUi();
+    }
     document.addEventListener("change", e => {
       if (e.target.dataset && e.target.dataset.act === "wCcSort") {
         wifiCountrySort = e.target.value;
@@ -3970,11 +3993,8 @@
         selected = next;
         labDirty = labIsDirty();
         render();
-      } else if (e.target.id === "lab-cc") {
-        handleLabDetailCcInput();
-        labDirty = labIsDirty();
       } else if (e.target.id && e.target.id.startsWith("lab-")) {
-        labDirty = labIsDirty();
+        syncRowFromDetail(e.target);
       }
     });
     document.addEventListener("input", e => {
@@ -3986,11 +4006,8 @@
         handleLabBatchInput(e.target);
         return;
       }
-      if (e.target.id === "lab-cc") {
-        handleLabDetailCcInput();
-        labDirty = labIsDirty();
-      } else if (e.target.id && e.target.id.startsWith("lab-")) {
-        labDirty = labIsDirty();
+      if (e.target.id && e.target.id.startsWith("lab-")) {
+        syncRowFromDetail(e.target);
       }
     });
     async function saveLabList(profiles, nextSelected) {
@@ -4098,11 +4115,11 @@
         }
         return;
       }
-      let val = x => $("lab-" + x).value, checked = x => $("lab-" + x).checked;
-      let profile = {
-        id: selected, name: val("name"), ssid: val("ssid"), note: val("note"), country: val("cc").toUpperCase() + val("env"),
-        enabled: checked("enabled"), hidden: checked("hidden"), rsn: checked("rsn"), channel: +val("channel"), seconds: +val("seconds")
-      };
+      const profile = labCurrentForm();
+      if (["save", "copy", "preview", "frame"].includes(k)) {
+        const error = validateLabProfile(profile);
+        if (error) throw Error(error);
+      }
       if (k === "export") return saveFile("profiles.json", [JSON.stringify(lab, null, 2)]);
       if (k === "preview" || k === "frame") {
         let r = await rpc("beacon.preview", { profile });
@@ -4118,6 +4135,7 @@
         return;
       }
       else if (k === "start") {
+        if (labListDirty()) throw Error("\u8bf7\u5148\u4fdd\u5b58\u5217\u8868\u4fee\u6539");
         if (JSON.stringify(profile, Object.keys(profile).sort()) !== JSON.stringify(lab.find(q => q.id === selected), Object.keys(profile).sort())) throw Error("请先保存当前项");
         await rpc("beacon.start", { index: selected, rev: labRev });
       } else if (k === "startAll") {
@@ -4126,11 +4144,11 @@
       } else if (k === "read") {
         if (labIsDirty() && !confirm("当前有未保存的修改，重新读取将放弃草稿，是否继续？")) return;
       } else {
-        let profiles = labDraft.filter(q => q.id !== selected);
+        let profiles = lab.filter(q => q.id !== selected);
         if (k === "copy") {
-          profile.id = Array.from({ length: 32 }, (_, i) => i).find(i => !labDraft.some(q => q.id === i));
+          profile.id = Array.from({ length: 32 }, (_, i) => i).find(i => !labDraft.some(q => q.id === i) && !lab.some(q => q.id === i));
           if (profile.id === undefined) throw Error("32 个位置已满");
-          profiles = [...labDraft, profile];
+          profiles = [...lab, profile];
         } else if (k === "import") {
           let file = $("labFile").files[0];
           if (!file || file.size > 32768) throw Error("请选择列表 JSON（最多 32 KiB）");
@@ -4142,6 +4160,22 @@
         let r = await rpc("beacon.replace", { profiles, rev: labRev });
         if (rev === labRev) rev = r.rev;
         selected = profile.id;
+        if (k !== "import") {
+          // Only the affected slot was committed. Keep other edits and pending deletions.
+          lab = normalizeProfiles(profiles);
+          labRev = r.rev;
+          labDraft = labDraft.filter(p => p.id !== selected);
+          delete labCcMeta[selected];
+          if (k !== "delete") {
+            labDraft.push(normLabProfile(profile));
+            labDraft.sort((a, b) => a.id - b.id);
+          }
+          labDirty = labListDirty();
+          labState = await rpc("beacon.status");
+          await refresh();
+          render();
+          return;
+        }
         labDirty = false;
       }
       await readLab(); await refresh(); render();

@@ -175,6 +175,21 @@ esp_err_t network_ap_switch_channel(uint8_t ch) { channel = ch; return ESP_OK; }
 
 int main(void) {
     probe_defaults_into(&config);
+    {
+        cJSON *profile = cJSON_Parse("{\"name\":\"test\",\"ssid\":\"lab\",\"country\":\"DEI\","
+                                     "\"note\":\"\",\"channel\":6,\"seconds\":0}");
+        lab_profile_t parsed = {0};
+        assert(profile && parse(profile, &parsed) == ESP_OK && parsed.seconds == 0);
+        cJSON *seconds = ITEM(profile, "seconds");
+        cJSON_SetNumberValue(seconds, 255);
+        assert(parse(profile, &parsed) == ESP_OK && parsed.seconds == 255);
+        const double invalid[] = {-1, 1.5, 256, 65535};
+        for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+            cJSON_SetNumberValue(seconds, invalid[i]);
+            assert(parse(profile, &parsed) == ESP_ERR_INVALID_ARG);
+        }
+        cJSON_Delete(profile);
+    }
     config.beacon_test.count = 1;
     strcpy(config.beacon_test.profiles[0].ssid, "lab");
     strcpy(config.beacon_test.profiles[0].country_ie, "DEI");
