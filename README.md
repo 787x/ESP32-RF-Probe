@@ -1,8 +1,8 @@
-# ESP32-C5 RF Probe · 0.5.0-rc3
+# ESP32-C5 RF Probe · 0.5.0
 
 ESP32-C5 无线监测、离线记录与射频实验平台。面向 16 MiB Flash、8 MiB PSRAM 的 C5 模组，使用 ESP-IDF v5.5.4。开机默认 `NETWORK_STANDBY`（待命不自动扫描），同时在正式构建中默认启用 **开箱即用热点（`CONFIG_PROBE_QUICKSTART_AP=y`）** 并保留本地 USB 管理。
 
-**PR1–PR14 已合并至 `main`（当前配置 Schema v11，固件基线 `0.5.0-rc3`）。** 除双频 Wi-Fi 监听、BLE 和 802.15.4 分时采集、历史记录、同步、Web 管理、应用 OTA 与 32 槽位 Country IE Beacon 实验外，PR6–PR14 增量特性包括：
+**PR1–PR14 已合并至 `main`（当前配置 Schema v11，固件基线 `0.5.0`）。** 除双频 Wi-Fi 监听、BLE 和 802.15.4 分时采集、历史记录、同步、Web 管理、应用 OTA 与 32 槽位 Country IE Beacon 实验外，PR6–PR14 增量特性包括：
 - **一键 USB 固件安装与设置向导（PR14）**：新增桌面图形化安装工具 `tools/flasher.py`（配套免 Python 的 `dist/RF-Probe-Flasher.exe` 构建脚本 `tools/build_flasher_exe.py` 与双击启动脚本 `tools/start_flasher.bat`），支持单文件合并固件（`package_release.py` 同步产出 `rf-probe-c5-<version>-merged.bin`）、发布包 `.zip` 及 `rf_probe.bin` 的自动识别、分区表/引导/OTA 初始数据完整性校验与 ESP32-C5 16 MB 芯片强校验；合并镜像按区间写入并自动跳过 NVS，支持 5 选项卡自定义初始化（基础/无线/网络与隐私脱敏/存储与压缩/高级与 `settings.json` 配置包、TLS 证书）、模板保存/加载、设备回读、自动校时与 USB 串口重枚举跟踪。详情见 [PR14 交付与验证](docs/PR14_walkthrough.md)。
 - **Beacon 实验批量添加、32 槽位列表视图与独立国家码联动（PR13）**：在「Beacon 实验」页新增 **批量添加 SSID** 面板（支持基础名称/SSID、个数 1–32、起始序号、多国家码循环分配及快捷预设、环境/信道/时长/备注、追加空位或覆盖全部模式，以及可独立或同时勾选的「追加数字序号」与「SSID 自动加国家码前缀」，并提供实时预览与 UTF-8 字节安全截断）和 **32 槽位可视化列表**（支持行内直接编辑每条 SSID 的独立国家码、环境、信道、时长与开关，修改国家码时自动同步更新带前缀的 SSID 名称，并保留下方单项详情与离线帧预览区双向联动）；同时扩展 `tests/air_rx` 抓包固件以支持多 SSID 派生 BSSID 并完成 ESP32-C5 → ESP32-S3 独立多国家码同信道空口验证。
 - **Wi-Fi 国家码统计与长期历史国家码筛选（PR12）**：在频谱分析中新增第 5 个标签页 **「国家码统计」**，支持当前频段 / 全频段（2.4+5 GHz）切换，提供 KPI 概览（Country IE 携带率、主导国家码、本机监管区域一致/异区对照、室内外标识、DFS/12–14 信道与多国家码冲突 BSSID 检测）、双 SVG 图表（AP 构成堆叠图与 RSSI 箱线图）、**国家码 ↔ 信道双向分布视图**、点击联合钻取 AP 列表及 CSV/JSON 导出；同时在长期历史与 `history.summary` RPC 中新增 `country` 筛选（支持前端即时过滤与端侧预过滤），并修复历史聚合中无 Country IE 后续帧清空已识别国家码的问题。
