@@ -26,7 +26,10 @@ static void receive(void *ptr, wifi_promiscuous_pkt_type_t type)
     mgmt_seen++;
     if (pkt->rx_ctrl.rx_state) { drop_state++; return; }
     if (n < 40 || n > sizeof(((sample_t *)0)->bytes)) { drop_len++; return; }
-    if (b[0] != 0x80 || memcmp(b+10,addr,6) || memcmp(b+16,addr,6)) return;
+    bool exact = !memcmp(b + 10, addr, 6) && !memcmp(b + 16, addr, 6);
+    bool derived = (b[10] == ((addr[0] | 0x02u) & 0xFEu)) &&
+                   !memcmp(b + 11, addr + 1, 4) && !memcmp(b + 10, b + 16, 6);
+    if (b[0] != 0x80 || (!exact && !derived)) return;
     bssid_seen++;
     sample_t s = {.len=n,.rssi=pkt->rx_ctrl.rssi,.channel=pkt->rx_ctrl.channel,
                   .stamp=pkt->rx_ctrl.timestamp};
@@ -40,7 +43,7 @@ void app_main(void)
     if (sscanf(LAB_BSSID,"%2x:%2x:%2x:%2x:%2x:%2x",bytes,bytes+1,bytes+2,bytes+3,bytes+4,bytes+5)!=6)
         return;
     for (int i=0;i<6;i++) addr[i]=bytes[i];
-    samples=xQueueCreate(12,sizeof(sample_t));
+    samples=xQueueCreate(32,sizeof(sample_t));
     if (!samples) return;
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());

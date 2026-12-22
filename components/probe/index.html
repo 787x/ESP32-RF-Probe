@@ -506,6 +506,132 @@
       border-color: #0d7a68;
       color: #fff;
     }
+    .labBar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin: 10px 0;
+    }
+    .labDirtyBar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      background: #fff4df;
+      border: 1px solid #f0cf8c;
+      color: #7c4d0f;
+      border-radius: 9px;
+      padding: 8px 12px;
+      margin: 10px 0;
+      font-size: 13px;
+    }
+    .labTbl {
+      font-size: 13px;
+    }
+    .labTbl th,
+    .labTbl td {
+      padding: 6px 8px;
+      vertical-align: middle;
+    }
+    .labTbl tr.sel td {
+      background: #eef8f5;
+    }
+    .labTbl input[type="text"],
+    .labTbl input[type="number"],
+    .labTbl select {
+      padding: 4px 6px;
+      font-size: 12px;
+      border: 1px solid #cbd8de;
+      border-radius: 6px;
+      background: #fff;
+    }
+    .labTbl input.labInName {
+      min-width: 96px;
+      width: 112px;
+    }
+    .labTbl input.labInSsid {
+      min-width: 132px;
+      width: 168px;
+    }
+    .labTbl input.labInCc {
+      min-width: 48px;
+      width: 54px;
+      text-transform: uppercase;
+      font-family: Consolas, monospace;
+      font-weight: 650;
+      text-align: center;
+    }
+    .labTbl select.labInEnv {
+      min-width: 68px;
+      width: 74px;
+    }
+    .labTbl select.labInCh {
+      min-width: 102px;
+      width: 108px;
+    }
+    .labTbl input.labInSec {
+      min-width: 58px;
+      width: 66px;
+    }
+    .labSsidWrap {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .ccLinked {
+      font-size: 11px;
+      color: #087365;
+      background: #e4f4ef;
+      border-radius: 4px;
+      padding: 1px 4px;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .labBatchPreview {
+      background: #f5f9fb;
+      border: 1px solid #dde7ea;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      margin: 10px 0;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+    .labPresetRow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-top: 4px;
+    }
+    .labFlags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin: 8px 0;
+    }
+    .labFlags label {
+      display: inline-flex;
+      flex-direction: row;
+      align-items: center;
+      gap: 5px;
+      font-size: 13px;
+    }
+    .labTbl .labRowFlags {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      font-size: 12px;
+    }
+    .labTbl .labRowFlags label {
+      display: inline-flex;
+      flex-direction: row;
+      align-items: center;
+      gap: 3px;
+    }
     progress {
       width: 100%;
       height: 10px;
@@ -3372,7 +3498,110 @@
       "reporting.push",
       "target.url",
     ];
-    let lab = [], labRev, labState, selected = 0, labDirty = false, labLoadError = "";
+    let lab = [], labDraft = [], labCcMeta = {}, labFormLastCc = "", labRev, labState, selected = 0, labDirty = false, labLoadError = "";
+    const LAB_CHANNELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 36, 40, 44, 48];
+    const LAB_COMMON_CC = ["CN", "US", "JP", "GB", "DE", "FR", "AU", "CA", "KR", "SG", "TW", "HK"];
+    const LAB_UTF8 = new TextEncoder();
+    let labBatch = {
+      name: "Lab", ssid: "RF-Lab", count: 8, startNum: 1,
+      countries: "CN,US,JP,GB,DE,AU,CA,KR", env: " ",
+      channel: 1, seconds: 10, note: "",
+      addNum: true, addCc: true, enabled: true, hidden: false, rsn: false, mode: "append"
+    };
+    function utf8Len(s) { return LAB_UTF8.encode(String(s || "")).length; }
+    function utf8Trunc(s, max) {
+      let out = "", n = 0;
+      for (const ch of String(s || "")) {
+        const b = LAB_UTF8.encode(ch).length;
+        if (n + b > max) break;
+        out += ch;
+        n += b;
+      }
+      return out;
+    }
+    function validCcSet() {
+      const f = schema.find(x => x.key === "region.country");
+      if (!f || !f.choices) return null;
+      return new Set(f.choices.split("|").filter(c => c && c !== "00"));
+    }
+    function isValidCc(cc) {
+      const u = String(cc || "").toUpperCase();
+      if (!/^[A-Z]{2}$/.test(u) || u === "00") return false;
+      const s = validCcSet();
+      return !s || s.has(u);
+    }
+    function parseBatchCountries(text) {
+      const raw = String(text || "").split(/[\s,;，、|]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
+      const codes = [], invalid = [];
+      for (const c of raw) {
+        if (isValidCc(c)) codes.push(c);
+        else invalid.push(c);
+      }
+      return { codes, invalid };
+    }
+    function normLabProfile(q) {
+      return {
+        id: +q.id,
+        name: String(q.name || ""),
+        ssid: String(q.ssid || ""),
+        country: String(q.country || "CN "),
+        note: String(q.note || ""),
+        channel: +q.channel,
+        seconds: +q.seconds,
+        enabled: !!q.enabled,
+        hidden: !!q.hidden,
+        rsn: !!q.rsn
+      };
+    }
+    function normalizeProfiles(list) {
+      return (list || []).map(normLabProfile).sort((a, b) => a.id - b.id);
+    }
+    function defaultLabSlot(id) {
+      return { id, name: "Lab-" + id, ssid: "RF-Lab", country: "CN ", channel: 1, seconds: 10, note: "", enabled: false, hidden: false, rsn: false };
+    }
+    function initLabDraftFromSaved() {
+      labDraft = normalizeProfiles(lab);
+      labCcMeta = {};
+      for (const p of labDraft) {
+        const cc = (p.country || "CN ").slice(0, 2).toUpperCase();
+        labCcMeta[p.id] = { lastCc: /^[A-Z]{2}$/.test(cc) ? cc : "CN", linked: p.ssid.startsWith(cc + "_") };
+      }
+      const cur = labDraft.find(q => q.id === selected) || defaultLabSlot(selected);
+      labFormLastCc = cur.country.slice(0, 2).toUpperCase();
+    }
+    function buildBatchSsid(baseSsid, cc, numStr, addCc, addNum) {
+      const prefix = addCc ? cc + "_" : "";
+      const suffix = addNum ? numStr : "";
+      const budget = Math.max(0, 32 - utf8Len(prefix) - utf8Len(suffix));
+      return prefix + utf8Trunc(baseSsid, budget) + suffix;
+    }
+    function buildBatchName(baseName, numStr, addNum) {
+      const suffix = addNum ? numStr : "";
+      const budget = Math.max(0, 16 - utf8Len(suffix));
+      return utf8Trunc(baseName, budget) + suffix;
+    }
+    function syncSsidPrefix(ssid, prevCc, nextCc) {
+      if (!/^[A-Z]{2}$/.test(nextCc) || !/^[A-Z]{2}$/.test(prevCc) || prevCc === nextCc) return ssid;
+      if (ssid.startsWith(prevCc + "_")) {
+        return nextCc + "_" + utf8Trunc(ssid.slice(3), 32 - 3);
+      }
+      return ssid;
+    }
+    function validateLabProfile(p) {
+      if (!p.name || utf8Len(p.name) > 16) return "名称需为 1–16 UTF-8 字节";
+      if (!p.ssid || utf8Len(p.ssid) > 32) return "SSID 需为 1–32 UTF-8 字节";
+      if (utf8Len(p.note) > 32) return "备注最多 32 UTF-8 字节";
+      const cc = String(p.country || "").slice(0, 2).toUpperCase();
+      const env = String(p.country || "   ")[2] || " ";
+      if (!isValidCc(cc)) return "国家码无效（" + cc + "）";
+      if (!" IO".includes(env)) return "环境标记无效";
+      if (!LAB_CHANNELS.includes(+p.channel)) return "信道不在允许列表中";
+      if (!Number.isInteger(+p.seconds) || +p.seconds < 0 || +p.seconds > 255) return "时长需为 0–255 秒整数";
+      return "";
+    }
+    function labListDirty() {
+      return JSON.stringify(normalizeProfiles(labDraft)) !== JSON.stringify(normalizeProfiles(lab));
+    }
     function labCurrentForm() {
       if (!$("lab-name")) return null;
       let val = x => $("lab-" + x).value, checked = x => $("lab-" + x).checked;
@@ -3383,15 +3612,98 @@
         channel: +val("channel"), seconds: +val("seconds")
       };
     }
-    function labIsDirty() {
+    function labFormDirty() {
       let cur = labCurrentForm();
       if (!cur) return false;
-      let saved = lab.find(q => q.id === selected) || {
-        id: selected, name: "Lab-" + selected, ssid: "RF-Lab", country: "CN ",
-        channel: 1, seconds: 10, note: "", enabled: false, hidden: false, rsn: false
-      };
+      let saved = labDraft.find(q => q.id === selected) || defaultLabSlot(selected);
       let keys = Object.keys(cur).sort();
-      return JSON.stringify(cur, keys) !== JSON.stringify(saved, keys);
+      return JSON.stringify(cur, keys) !== JSON.stringify(normLabProfile(saved), keys);
+    }
+    function labIsDirty() {
+      return labListDirty() || labFormDirty();
+    }
+    function labBatchPlan() {
+      const { codes, invalid } = parseBatchCountries(labBatch.countries);
+      const errors = [], warnings = [];
+      if (invalid.length) errors.push("无效国家码：" + invalid.join(", "));
+      const useCodes = codes.length ? codes : ["CN"];
+      if (!codes.length) warnings.push("未填写有效国家码，默认使用 CN");
+      const mode = labBatch.mode === "replace" ? "replace" : "append";
+      const used = new Set(labDraft.map(x => x.id));
+      const avail = [];
+      for (let i = 0; i < 32; i++) {
+        if (mode === "replace" || !used.has(i)) avail.push(i);
+      }
+      const reqCount = Math.max(1, Math.min(32, Math.floor(+labBatch.count || 1)));
+      const startNum = Math.floor(+labBatch.startNum || 0);
+      const actual = Math.min(reqCount, avail.length);
+      if (actual < reqCount) warnings.push("可用空位仅 " + avail.length + " 个，将生成 " + actual + " 项");
+      if (avail.length === 0) errors.push("32 个槽位已满，可删除旧项或切换到「覆盖全部」模式");
+      const baseName = String(labBatch.name || "Lab");
+      const baseSsid = String(labBatch.ssid || "RF-Lab");
+      const env = " IO".includes(labBatch.env) ? labBatch.env : " ";
+      const ch = LAB_CHANNELS.includes(+labBatch.channel) ? +labBatch.channel : 1;
+      const sec = Math.max(0, Math.min(255, Math.floor(+labBatch.seconds || 0)));
+      const note = utf8Trunc(labBatch.note || "", 32);
+      const items = [];
+      for (let k = 0; k < actual; k++) {
+        const id = avail[k];
+        const cc = useCodes[k % useCodes.length];
+        const numStr = String(startNum + k);
+        const name = buildBatchName(baseName, numStr, !!labBatch.addNum) || ("Lab" + id);
+        const ssid = buildBatchSsid(baseSsid, cc, numStr, !!labBatch.addCc, !!labBatch.addNum) || ("SSID-" + id);
+        items.push({
+          id, name, ssid, country: cc + env, note, channel: ch, seconds: sec,
+          enabled: !!labBatch.enabled, hidden: !!labBatch.hidden, rsn: !!labBatch.rsn,
+          _linked: !!labBatch.addCc
+        });
+      }
+      return { items, errors, warnings, freeSlots: avail.length, useCodes };
+    }
+    function labBatchPreviewHtml() {
+      const p = labBatchPlan();
+      let html = "<div><b>预览</b>：将写入 <b>" + p.items.length + "</b> 项";
+      if (p.items.length) {
+        html += "（槽位 #" + p.items[0].id + (p.items.length > 1 ? " – #" + p.items[p.items.length - 1].id : "") + "，国家码循环：" + esc(p.useCodes.join(", ")) + "）";
+      }
+      html += "</div>";
+      if (p.items.length) {
+        const sample = p.items.slice(0, 6).map(x =>
+          "<code>#" + x.id + " " + esc(x.ssid) + " [" + esc(x.country.slice(0, 2)) + "]</code>"
+        ).join(" · ");
+        html += "<div>" + sample + (p.items.length > 6 ? " · …（共 " + p.items.length + " 项）" : "") + "</div>";
+      }
+      if (p.warnings.length) html += '<div style="color:#8c5114">提示：' + esc(p.warnings.join("；")) + "</div>";
+      if (p.errors.length) html += '<div style="color:#b42318">错误：' + esc(p.errors.join("；")) + "</div>";
+      return html;
+    }
+    function labListMetaText() {
+      const enabledCount = labDraft.filter(x => x.enabled).length;
+      const ccs = [...new Set(labDraft.map(x => String(x.country || "").slice(0, 2).toUpperCase()).filter(Boolean))];
+      return "已配置 " + labDraft.length + " / 32 · 已启用 " + enabledCount +
+        " · 独立国家码 (" + ccs.length + " 种)：" + (ccs.length ? ccs.join(", ") : "无");
+    }
+    function refreshLabDirtyUi() {
+      const dirty = labListDirty();
+      labDirty = labIsDirty();
+      const m = $("labListMeta");
+      if (m) m.textContent = labListMetaText();
+      const b = $("labDirtyBar");
+      if (b) b.style.display = dirty ? "flex" : "none";
+    }
+    function syncDetailFromRow(p) {
+      if (!p || p.id !== selected || !$("lab-ssid")) return;
+      $("lab-name").value = p.name;
+      $("lab-ssid").value = p.ssid;
+      $("lab-cc").value = String(p.country || "").slice(0, 2).toUpperCase();
+      $("lab-env").value = String(p.country || "   ")[2] || " ";
+      $("lab-channel").value = String(p.channel);
+      $("lab-seconds").value = String(p.seconds);
+      $("lab-note").value = p.note || "";
+      $("lab-enabled").checked = !!p.enabled;
+      $("lab-hidden").checked = !!p.hidden;
+      $("lab-rsn").checked = !!p.rsn;
+      labFormLastCc = String(p.country || "").slice(0, 2).toUpperCase();
     }
     async function readLab() {
       labLoadError = "";
@@ -3405,6 +3717,7 @@
         labRev = labState.rev;
         labLoadError = e.message || String(e);
       }
+      initLabDraftFromSaved();
       labDirty = false;
     }
     function labSummary() {
@@ -3445,30 +3758,194 @@
         (s.admissionError ? '<p class="warn">上次启动未通过 · ' + esc(s.admissionError) + '，请检查配置、区域、任务和资源。</p>' : "") +
         (s.instance ? "<p>上次实例 · " + (s.runCount > 1 ? ("同信道轮发 " + esc(s.runCount) + " 项（首槽 " + esc(s.index) + "）") : ("槽 " + esc(s.index))) + " · 信道 " + esc(s.runChannel) + " · 首项帧内 " + esc(s.runCountry) + "</p>" : "");
     }
+    function labBatchSection() {
+      const b = labBatch;
+      const ccPresets = [
+        ["常用 8 国", "CN,US,JP,GB,DE,AU,CA,KR"],
+        ["多区 12 国", "CN,US,JP,GB,DE,FR,AU,CA,KR,SG,TW,HK"],
+        ["仅 US", "US"],
+        ["仅 CN", "CN"]
+      ].map(([lbl, val]) => '<button type="button" class="ccChip" data-act="lab:ccPreset:' + val + '">' + lbl + '</button>').join("");
+      return section("批量添加 SSID",
+        '<div class="grid">' +
+        '<label>基础名称 · 最多 16 字节<input id="labB-name" value="' + esc(b.name) + '"></label>' +
+        '<label>基础 SSID · 最多 32 字节<input id="labB-ssid" value="' + esc(b.ssid) + '"></label>' +
+        '<label>添加个数 (1–32)<input id="labB-count" type="number" min="1" max="32" value="' + esc(b.count) + '"></label>' +
+        '<label>起始序号<input id="labB-start" type="number" min="0" max="999" value="' + esc(b.startNum) + '"></label>' +
+        '<label>国家码列表（逗号/空格分隔，循环分配不同国家码）<input id="labB-cc" value="' + esc(b.countries) + '" placeholder="如 US,JP,DE,CN">' +
+        '<div class="labPresetRow">' + ccPresets + '</div></label>' +
+        '<label>环境<select id="labB-env">' + [" ", "I", "O"].map((v, i) => '<option value="' + v + '" ' + (b.env === v ? "selected" : "") + '>' + ["不限", "室内", "室外"][i] + '</option>').join("") + '</select></label>' +
+        '<label>频段与信道<select id="labB-channel">' + LAB_CHANNELS.map(ch => '<option value="' + ch + '" ' + (+b.channel === ch ? "selected" : "") + '>' + (ch > 14 ? "5" : "2.4") + ' GHz · ' + ch + '</option>').join("") + '</select></label>' +
+        '<label>时长 · 秒（0 = 持续，0–255）<input id="labB-seconds" type="number" min="0" max="255" value="' + esc(b.seconds) + '"></label>' +
+        '<label>备注 · 最多 32 字节<input id="labB-note" value="' + esc(b.note) + '"></label>' +
+        '<label>写入模式<select id="labB-mode">' +
+        '<option value="append" ' + (b.mode === "append" ? "selected" : "") + '>追加到空位（保留已有）</option>' +
+        '<option value="replace" ' + (b.mode === "replace" ? "selected" : "") + '>覆盖全部（从槽位 0 重建）</option>' +
+        '</select></label>' +
+        '</div>' +
+        '<div class="labFlags">' +
+        '<label><input type="checkbox" id="labB-addNum" ' + (b.addNum ? "checked" : "") + '> 名称/SSID 追加数字序号（如 名称1、名称2）</label>' +
+        '<label><input type="checkbox" id="labB-addCc" ' + (b.addCc ? "checked" : "") + '> SSID 自动加国家码前缀（如 US_名称，改该项国家码时同步更新）</label>' +
+        '</div>' +
+        '<div class="labFlags">' +
+        '<label><input type="checkbox" id="labB-enabled" ' + (b.enabled ? "checked" : "") + '> 默认启用</label>' +
+        '<label><input type="checkbox" id="labB-hidden" ' + (b.hidden ? "checked" : "") + '> 隐藏 SSID</label>' +
+        '<label><input type="checkbox" id="labB-rsn" ' + (b.rsn ? "checked" : "") + '> 声明 WPA2-PSK</label>' +
+        '</div>' +
+        '<div id="labBatchPreview" class="labBatchPreview">' + labBatchPreviewHtml() + '</div>' +
+        '<div class="labBar">' +
+        btn("lab:batchAdd", "批量添加到列表") +
+        btn("lab:batchSave", "批量生成并保存", "primary") +
+        '</div>');
+    }
+    function labListSection() {
+      const dirty = labListDirty();
+      const rowsHtml = labDraft.length ? labDraft.map(p => {
+        const cc = String(p.country || "CN ").slice(0, 2).toUpperCase();
+        const env = String(p.country || "   ")[2] || " ";
+        const linked = !!(labCcMeta[p.id]?.linked || p.ssid.startsWith(cc + "_"));
+        return '<tr data-lab-id="' + p.id + '" class="' + (p.id === selected ? "sel" : "") + '">' +
+          '<td><b>#' + p.id + '</b></td>' +
+          '<td><input type="checkbox" data-lab-row="' + p.id + '" data-lab-col="enabled" ' + (p.enabled ? "checked" : "") + '></td>' +
+          '<td><input type="text" class="labInName" data-lab-row="' + p.id + '" data-lab-col="name" value="' + esc(p.name) + '"></td>' +
+          '<td><div class="labSsidWrap"><input type="text" class="labInSsid" data-lab-row="' + p.id + '" data-lab-col="ssid" value="' + esc(p.ssid) + '">' +
+          '<span class="ccLinked" data-lab-link="' + p.id + '" title="SSID 前缀与该项国家码自动联动" style="' + (linked ? "" : "display:none") + '">联动</span></div></td>' +
+          '<td><input type="text" class="labInCc" maxlength="2" list="labCodes" data-lab-row="' + p.id + '" data-lab-col="cc" value="' + esc(cc) + '"></td>' +
+          '<td><select class="labInEnv" data-lab-row="' + p.id + '" data-lab-col="env">' +
+          [" ", "I", "O"].map((v, i) => '<option value="' + v + '" ' + (env === v ? "selected" : "") + '>' + ["不限", "室内", "室外"][i] + '</option>').join("") +
+          '</select></td>' +
+          '<td><select class="labInCh" data-lab-row="' + p.id + '" data-lab-col="channel">' +
+          LAB_CHANNELS.map(ch => '<option value="' + ch + '" ' + (+p.channel === ch ? "selected" : "") + '>' + (ch > 14 ? "5G" : "2.4G") + " · " + ch + '</option>').join("") +
+          '</select></td>' +
+          '<td><input type="number" class="labInSec" min="0" max="255" data-lab-row="' + p.id + '" data-lab-col="seconds" value="' + esc(p.seconds) + '"></td>' +
+          '<td><div class="labRowFlags">' +
+          '<label><input type="checkbox" data-lab-row="' + p.id + '" data-lab-col="hidden" ' + (p.hidden ? "checked" : "") + '>隐</label>' +
+          '<label><input type="checkbox" data-lab-row="' + p.id + '" data-lab-col="rsn" ' + (p.rsn ? "checked" : "") + '>WPA2</label>' +
+          '</div></td>' +
+          '<td>' + btn("lab:pick:" + p.id, "详情") + btn("lab:removeRow:" + p.id, "删除", "danger") + '</td>' +
+          '</tr>';
+      }).join("") : '<tr><td colspan="10" style="text-align:center;color:#5e7584;padding:18px">列表为空。可在上方使用「批量添加」，或点击「新增一项」。</td></tr>';
+      return section("测试配置列表",
+        '<p id="labListMeta">' + esc(labListMetaText()) + "</p>" +
+        '<div id="labDirtyBar" class="labDirtyBar" style="display:' + (dirty ? "flex" : "none") + '">' +
+        '<span>有未保存的列表修改（保存后一次性写入设备）</span>' +
+        '<span>' + btn("lab:saveAll", "保存全部修改", "primary") + btn("lab:discardAll", "放弃修改") + '</span></div>' +
+        '<div class="labBar">' +
+        btn("lab:addOne", "新增一项") +
+        btn("lab:enableAll", "全部启用") +
+        btn("lab:disableAll", "全部停用") +
+        btn("lab:saveAll", "保存列表到设备", "primary") +
+        btn("lab:startAll", "轮发当前信道全部启用项") +
+        btn("lab:clearAll", "清空列表", "danger") +
+        '</div>' +
+        '<div class="scroll"><table class="labTbl"><thead><tr>' +
+        '<th>槽位</th><th>启用</th><th>名称</th><th>SSID</th><th>国家码(独立)</th><th>环境</th><th>信道</th><th>时长(秒)</th><th>属性</th><th>操作</th>' +
+        '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
+        '<p>每条 SSID 可独立设置国家码（Country IE 只影响对应帧内容，不改变设备真实监管区域）。修改带「联动」标记行的国家码时，SSID 前缀会自动同步更新。</p>');
+    }
     function labPage() {
-      if (!caps.beacon) return section("Beacon","固件未提供此服务");
-      let q = lab.find(x=>x.id===selected) || {id:selected, name:"Lab-"+selected,ssid:"RF-Lab",country:"CN ",channel:1,seconds:10,note:""};
-      let input=(k,t,attr="")=>'<label>'+t+'<input id="lab-'+k+'" value="'+esc(q[k])+'" '+attr+'></label>';
-      let flag=(k,t)=>'<label><input type="checkbox" id="lab-'+k+'" '+(q[k]?"checked":"")+'> '+t+'</label>';
-      return section("屏蔽实验 · 2.4 / 5 GHz",'<div id="labStatus">'+labSummary()+'</div>'+
-        '<p>仅限合规屏蔽环境。先停止监测，关闭 BLE 和 Wi-Fi 管理，重启后用 USB 操作。选择真实设备区域。只列出候选信道，实际可用范围受设备区域和驱动限制。</p>'+
-        btn("lab:read","重新读取")+btn("lab:confirm","确认本次开机 RF Gate")+btn("lab:stop","停止实验","danger")+
-        fields(schema.filter(f=>["region.country","beacon_test.enabled","beacon_test.rf_gate","beacon_test.auto_start","system.mode"].includes(f.key)))+
-        btn("review","审阅系统配置")+'<p>自动模式按首个已启用项的信道，同信道轮发该信道下全部已启用项（单射频不支持跨信道并发）。系统开关与下方列表分别保存。</p>')+
-        section("测试配置 · "+lab.length+" / 32",'<select style="max-width:100%" id="labSelect">'+Array.from({length:32},(_,i)=>{
-          let x=lab.find(t=>t.id===i);
-          return '<option value="'+i+'" '+(i===selected?"selected":"")+'>'+i+' · '+(x?esc(x.name)+(x.enabled?" · 启用":" · 停用"):"空位")+'</option>';
-        }).join("")+'</select><div class="grid">'+input("name","名称 · 16 字节")+input("ssid","SSID · 32 字节")+
-        '<label>帧内国家码<input id="lab-cc" maxlength="2" list="labCodes" value="'+esc(q.country.slice(0,2))+'"><datalist id="labCodes">'+
-        ["CN","US","JP","GB","DE","AU","CA","KR"].map(c=>'<option>'+c+'</option>').join("")+'</datalist></label>'+
-        '<label>环境<select id="lab-env">'+[" ","I","O"].map((v,i)=>'<option value="'+v+'" '+(q.country[2]===v?"selected":"")+'>'+["不限","室内","室外"][i]+'</option>').join("")+'</select></label>'+
-        '<label>频段与信道<select id="lab-channel">'+[1,2,3,4,5,6,7,8,9,10,11,36,40,44,48].map(ch=>
-          '<option value="'+ch+'" '+(q.channel===ch?"selected":"")+'>'+(ch>14?"5":"2.4")+" GHz · "+ch+"</option>").join("")+"</select></label>"+input("seconds","时长 · 秒（0 = 持续发射）",'type="number" min="0" max="65535"')+
-        input("note","备注 · 32 字节")+flag("enabled","启用此项")+flag("hidden","隐藏 SSID")+flag("rsn","声明 WPA2-PSK")+
-        '</div><p>Country IE 只影响帧内容。安全声明不提供接入。切换前请保存当前项。</p>'+
-        btn("lab:preview","校验并预览")+btn("lab:frame","导出离线帧")+btn("lab:save","保存当前项","primary")+btn("lab:copy","复制到空位")+btn("lab:delete","删除")+
-        btn("lab:start","启动当前已保存项")+btn("lab:startAll","轮发当前信道全部启用项")+'<pre style="white-space:pre-wrap;overflow-wrap:anywhere" id="labHex"></pre>')+
-        section("列表备份",'<input type="file" id="labFile" accept=".json">'+btn("lab:import","导入并替换列表")+btn("lab:export","导出已保存列表"));
+      if (!caps.beacon) return section("Beacon", "固件未提供此服务");
+      let q = labDraft.find(x => x.id === selected) || defaultLabSlot(selected);
+      labFormLastCc = q.country.slice(0, 2).toUpperCase();
+      let input = (k, t, attr = "") => '<label>' + t + '<input id="lab-' + k + '" value="' + esc(q[k]) + '" ' + attr + '></label>';
+      let flag = (k, t) => '<label><input type="checkbox" id="lab-' + k + '" ' + (q[k] ? "checked" : "") + '> ' + t + '</label>';
+      let ccList = '<datalist id="labCodes">' + LAB_COMMON_CC.map(c => '<option>' + c + '</option>').join("") + '</datalist>';
+      return section("屏蔽实验 · 2.4 / 5 GHz", '<div id="labStatus">' + labSummary() + '</div>' +
+        '<p>仅限合规屏蔽环境。先停止监测，关闭 BLE 和 Wi-Fi 管理，重启后用 USB 操作。选择真实设备区域。只列出候选信道，实际可用范围受设备区域和驱动限制。</p>' +
+        btn("lab:read", "重新读取") + btn("lab:confirm", "确认本次开机 RF Gate") + btn("lab:stop", "停止实验", "danger") +
+        fields(schema.filter(f => ["region.country", "beacon_test.enabled", "beacon_test.rf_gate", "beacon_test.auto_start", "system.mode"].includes(f.key))) +
+        btn("review", "审阅系统配置") + '<p>自动模式按首个已启用项的信道，同信道轮发该信道下全部已启用项（单射频不支持跨信道并发）。系统开关与下方列表分别保存。</p>') +
+        ccList +
+        labBatchSection() +
+        labListSection() +
+        section("单项详情与离线预览 · 槽位 " + selected, '<select style="max-width:100%" id="labSelect">' + Array.from({ length: 32 }, (_, i) => {
+          let x = labDraft.find(t => t.id === i);
+          return '<option value="' + i + '" ' + (i === selected ? "selected" : "") + '>' + i + ' · ' + (x ? esc(x.name) + " [" + esc(x.country.slice(0, 2)) + "]" + (x.enabled ? " · 启用" : " · 停用") : "空位") + '</option>';
+        }).join("") + '</select><div class="grid">' + input("name", "名称 · 16 字节") + input("ssid", "SSID · 32 字节") +
+        '<label>帧内国家码<input id="lab-cc" maxlength="2" list="labCodes" value="' + esc(q.country.slice(0, 2)) + '"></label>' +
+        '<label>环境<select id="lab-env">' + [" ", "I", "O"].map((v, i) => '<option value="' + v + '" ' + (q.country[2] === v ? "selected" : "") + '>' + ["不限", "室内", "室外"][i] + '</option>').join("") + '</select></label>' +
+        '<label>频段与信道<select id="lab-channel">' + LAB_CHANNELS.map(ch =>
+          '<option value="' + ch + '" ' + (q.channel === ch ? "selected" : "") + '>' + (ch > 14 ? "5" : "2.4") + " GHz · " + ch + "</option>").join("") + "</select></label>" + input("seconds", "时长 · 秒（0 = 持续发射）", 'type="number" min="0" max="255"') +
+        input("note", "备注 · 32 字节") + flag("enabled", "启用此项") + flag("hidden", "隐藏 SSID") + flag("rsn", "声明 WPA2-PSK") +
+        '</div><p>Country IE 只影响帧内容。安全声明不提供接入。切换前请保存当前项。</p>' +
+        btn("lab:preview", "校验并预览") + btn("lab:frame", "导出离线帧") + btn("lab:save", "保存当前项", "primary") + btn("lab:copy", "复制到空位") + btn("lab:delete", "删除") +
+        btn("lab:start", "启动当前已保存项") + btn("lab:startAll", "轮发当前信道全部启用项") + '<pre style="white-space:pre-wrap;overflow-wrap:anywhere" id="labHex"></pre>') +
+        section("列表备份", '<input type="file" id="labFile" accept=".json">' + btn("lab:import", "导入并替换列表") + btn("lab:export", "导出已保存列表"));
+    }
+    function handleLabBatchInput(el) {
+      const k = el.id.slice(5);
+      if (el.type === "checkbox") labBatch[k] = el.checked;
+      else if (k === "count") labBatch.count = +el.value;
+      else if (k === "start") labBatch.startNum = +el.value;
+      else if (k === "cc") labBatch.countries = el.value;
+      else if (k === "channel") labBatch.channel = +el.value;
+      else if (k === "seconds") labBatch.seconds = +el.value;
+      else labBatch[k] = el.value;
+      const pv = $("labBatchPreview");
+      if (pv) pv.innerHTML = labBatchPreviewHtml();
+    }
+    function handleLabRowEdit(el) {
+      const id = +el.dataset.labRow;
+      const col = el.dataset.labCol;
+      const p = labDraft.find(x => x.id === id);
+      if (!p) return;
+      if (!labCcMeta[id]) {
+        const curCc = String(p.country || "CN ").slice(0, 2).toUpperCase();
+        labCcMeta[id] = { lastCc: curCc, linked: p.ssid.startsWith(curCc + "_") };
+      }
+      if (col === "enabled" || col === "hidden" || col === "rsn") {
+        p[col] = el.checked;
+      } else if (col === "channel" || col === "seconds") {
+        p[col] = +el.value;
+      } else if (col === "name") {
+        p.name = el.value;
+      } else if (col === "ssid") {
+        p.ssid = el.value;
+        const cc = String(p.country || "").slice(0, 2).toUpperCase();
+        const linked = /^[A-Z]{2}$/.test(cc) && p.ssid.startsWith(cc + "_");
+        labCcMeta[id].linked = linked;
+        const badge = document.querySelector('[data-lab-link="' + id + '"]');
+        if (badge) badge.style.display = linked ? "" : "none";
+      } else if (col === "env") {
+        const cc = String(p.country || "CN ").slice(0, 2).toUpperCase();
+        p.country = cc.padEnd(2, " ") + (el.value || " ");
+      } else if (col === "cc") {
+        const next = String(el.value || "").toUpperCase();
+        if (el.value !== next) el.value = next;
+        const env = String(p.country || "   ")[2] || " ";
+        const prev = labCcMeta[id].lastCc;
+        p.country = next.padEnd(2, " ") + env;
+        if (/^[A-Z]{2}$/.test(next)) {
+          if (prev && prev !== next) {
+            const updatedSsid = syncSsidPrefix(p.ssid, prev, next);
+            if (updatedSsid !== p.ssid) {
+              p.ssid = updatedSsid;
+              const sEl = document.querySelector('[data-lab-row="' + id + '"][data-lab-col="ssid"]');
+              if (sEl) sEl.value = updatedSsid;
+            }
+          }
+          labCcMeta[id].lastCc = next;
+          const linked = p.ssid.startsWith(next + "_");
+          labCcMeta[id].linked = linked;
+          const badge = document.querySelector('[data-lab-link="' + id + '"]');
+          if (badge) badge.style.display = linked ? "" : "none";
+        }
+      }
+      if (id === selected) syncDetailFromRow(p);
+      refreshLabDirtyUi();
+    }
+    function handleLabDetailCcInput() {
+      if (!$("lab-cc") || !$("lab-ssid")) return;
+      const next = $("lab-cc").value.toUpperCase();
+      if ($("lab-cc").value !== next) $("lab-cc").value = next;
+      if (/^[A-Z]{2}$/.test(next)) {
+        if (labFormLastCc && labFormLastCc !== next) {
+          const curSsid = $("lab-ssid").value;
+          const updated = syncSsidPrefix(curSsid, labFormLastCc, next);
+          if (updated !== curSsid) $("lab-ssid").value = updated;
+        }
+        labFormLastCc = next;
+      }
     }
     document.addEventListener("change", e => {
       if (e.target.dataset && e.target.dataset.act === "wCcSort") {
@@ -3476,68 +3953,198 @@
         refreshAnalysis();
         return;
       }
+      if (e.target.dataset && e.target.dataset.labRow) {
+        handleLabRowEdit(e.target);
+        return;
+      }
+      if (e.target.id && e.target.id.startsWith("labB-")) {
+        handleLabBatchInput(e.target);
+        return;
+      }
       if (e.target.id === "labSelect") {
         let next = +e.target.value;
-        if (labIsDirty() && !confirm("当前槽位有未保存的修改，切换将放弃草稿，是否继续？")) {
+        if (labFormDirty() && !confirm("当前槽位有未保存的修改，切换将放弃草稿，是否继续？")) {
           e.target.value = String(selected);
           return;
         }
         selected = next;
-        labDirty = false;
+        labDirty = labIsDirty();
         render();
+      } else if (e.target.id === "lab-cc") {
+        handleLabDetailCcInput();
+        labDirty = labIsDirty();
       } else if (e.target.id && e.target.id.startsWith("lab-")) {
         labDirty = labIsDirty();
       }
     });
     document.addEventListener("input", e => {
-      if (e.target.id && e.target.id.startsWith("lab-")) labDirty = labIsDirty();
+      if (e.target.dataset && e.target.dataset.labRow) {
+        handleLabRowEdit(e.target);
+        return;
+      }
+      if (e.target.id && e.target.id.startsWith("labB-")) {
+        handleLabBatchInput(e.target);
+        return;
+      }
+      if (e.target.id === "lab-cc") {
+        handleLabDetailCcInput();
+        labDirty = labIsDirty();
+      } else if (e.target.id && e.target.id.startsWith("lab-")) {
+        labDirty = labIsDirty();
+      }
     });
-    async function labAction(k){
-      let val=x=>$("lab-"+x).value, checked=x=>$("lab-"+x).checked;
-      let profile={id:selected,name:val("name"),ssid:val("ssid"),note:val("note"),country:val("cc").toUpperCase()+val("env"),
-        enabled:checked("enabled"),hidden:checked("hidden"),rsn:checked("rsn"),channel:+val("channel"),seconds:+val("seconds")};
-      if(k==="export") return saveFile("profiles.json",[JSON.stringify(lab,null,2)]);
-      if(k==="preview"||k==="frame"){
-        let r=await rpc("beacon.preview",{profile});
-        if(k==="frame")saveFile("preview-"+selected+".bin",[Uint8Array.from(r.frame.match(/../g),h=>parseInt(h,16))]);
-        $("labHex").textContent="离线样本 · 无 FCS\n"+r.frame;
+    async function saveLabList(profiles, nextSelected) {
+      const normalized = normalizeProfiles(profiles);
+      for (const p of normalized) {
+        const msg = validateLabProfile(p);
+        if (msg) throw Error("槽位 #" + p.id + " 校验失败：" + msg);
+      }
+      let r = await rpc("beacon.replace", { profiles: normalized, rev: labRev });
+      if (rev === labRev) rev = r.rev;
+      if (nextSelected !== undefined) selected = nextSelected;
+      await readLab();
+      await refresh();
+      render();
+    }
+    async function labAction(k, arg) {
+      if (k === "ccPreset") {
+        labBatch.countries = arg || "";
+        if ($("labB-cc")) $("labB-cc").value = labBatch.countries;
+        const pv = $("labBatchPreview");
+        if (pv) pv.innerHTML = labBatchPreviewHtml();
         return;
       }
-      if(k==="stop"||k==="confirm"){
-        await rpc("beacon."+k,k==="stop"?(labState?{instance:labState.instance}:{}):{});
-        labState=await rpc("beacon.status");
+      if (k === "pick") {
+        const id = +arg;
+        if (labFormDirty() && !confirm("当前槽位详情有未保存的修改，切换将放弃该项详情草稿，是否继续？")) return;
+        selected = id;
+        render();
+        const el = $("labSelect");
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      if (k === "removeRow") {
+        const id = +arg;
+        labDraft = labDraft.filter(x => x.id !== id);
+        delete labCcMeta[id];
+        if (selected === id) selected = labDraft.length ? labDraft[0].id : 0;
+        labDirty = labIsDirty();
+        render();
+        return;
+      }
+      if (k === "addOne") {
+        const id = Array.from({ length: 32 }, (_, i) => i).find(i => !labDraft.some(q => q.id === i));
+        if (id === undefined) throw Error("32 个位置已满");
+        const p = { id, name: "Lab-" + id, ssid: "RF-Lab-" + id, country: "CN ", channel: 1, seconds: 10, note: "", enabled: true, hidden: false, rsn: false };
+        labDraft.push(p);
+        labDraft.sort((a, b) => a.id - b.id);
+        labCcMeta[id] = { lastCc: "CN", linked: false };
+        selected = id;
+        labDirty = labIsDirty();
+        render();
+        return;
+      }
+      if (k === "enableAll" || k === "disableAll") {
+        const en = k === "enableAll";
+        for (const p of labDraft) p.enabled = en;
+        labDirty = labIsDirty();
+        render();
+        return;
+      }
+      if (k === "clearAll") {
+        if (!labDraft.length) return;
+        if (!confirm("清空当前列表草稿中的全部 " + labDraft.length + " 项？（点击「保存列表到设备」后才写入设备）")) return;
+        labDraft = [];
+        labCcMeta = {};
+        selected = 0;
+        labDirty = labIsDirty();
+        render();
+        return;
+      }
+      if (k === "discardAll") {
+        initLabDraftFromSaved();
+        labDirty = false;
+        render();
+        return;
+      }
+      if (k === "saveAll") {
+        await saveLabList(labDraft);
+        toast("已保存 " + lab.length + " 条 Beacon 配置");
+        return;
+      }
+      if (k === "batchAdd" || k === "batchSave") {
+        const plan = labBatchPlan();
+        if (plan.errors.length) throw Error(plan.errors.join("；"));
+        if (!plan.items.length) throw Error("没有可生成的配置项");
+        let next = labBatch.mode === "replace" ? [] : [...labDraft];
+        let nextMeta = labBatch.mode === "replace" ? {} : { ...labCcMeta };
+        for (const item of plan.items) {
+          const { _linked, ...clean } = item;
+          next = next.filter(x => x.id !== clean.id);
+          next.push(clean);
+          nextMeta[clean.id] = { lastCc: clean.country.slice(0, 2).toUpperCase(), linked: _linked };
+        }
+        next.sort((a, b) => a.id - b.id);
+        if (k === "batchSave") {
+          await saveLabList(next, plan.items[0].id);
+          toast("已批量生成并保存 " + plan.items.length + " 条配置");
+        } else {
+          labDraft = next;
+          labCcMeta = nextMeta;
+          selected = plan.items[0].id;
+          labDirty = labIsDirty();
+          render();
+          toast("已添加 " + plan.items.length + " 条到列表（请检查后点击保存）");
+        }
+        return;
+      }
+      let val = x => $("lab-" + x).value, checked = x => $("lab-" + x).checked;
+      let profile = {
+        id: selected, name: val("name"), ssid: val("ssid"), note: val("note"), country: val("cc").toUpperCase() + val("env"),
+        enabled: checked("enabled"), hidden: checked("hidden"), rsn: checked("rsn"), channel: +val("channel"), seconds: +val("seconds")
+      };
+      if (k === "export") return saveFile("profiles.json", [JSON.stringify(lab, null, 2)]);
+      if (k === "preview" || k === "frame") {
+        let r = await rpc("beacon.preview", { profile });
+        if (k === "frame") saveFile("preview-" + selected + ".bin", [Uint8Array.from(r.frame.match(/../g), h => parseInt(h, 16))]);
+        $("labHex").textContent = "离线样本 · 无 FCS\n" + r.frame;
+        return;
+      }
+      if (k === "stop" || k === "confirm") {
+        await rpc("beacon." + k, k === "stop" ? (labState ? { instance: labState.instance } : {}) : {});
+        labState = await rpc("beacon.status");
         await refresh();
-        $("labStatus").innerHTML=labSummary();
+        $("labStatus").innerHTML = labSummary();
         return;
       }
-      else if(k==="start"){
-        if(JSON.stringify(profile,Object.keys(profile).sort())!==JSON.stringify(lab.find(q=>q.id===selected),Object.keys(profile).sort()))throw Error("请先保存当前项");
-        await rpc("beacon.start",{index:selected,rev:labRev});
-      } else if(k==="startAll"){
-        if(labIsDirty())throw Error("当前槽位有未保存修改，请先保存后再启动轮发");
-        await rpc("beacon.start",{all:true,channel:profile.channel,rev:labRev});
-      } else if(k==="read"){
-        if(labIsDirty() && !confirm("当前槽位有未保存的修改，重新读取将放弃草稿，是否继续？"))return;
+      else if (k === "start") {
+        if (JSON.stringify(profile, Object.keys(profile).sort()) !== JSON.stringify(lab.find(q => q.id === selected), Object.keys(profile).sort())) throw Error("请先保存当前项");
+        await rpc("beacon.start", { index: selected, rev: labRev });
+      } else if (k === "startAll") {
+        if (labIsDirty()) throw Error("列表或当前槽位有未保存修改，请先保存后再启动轮发");
+        await rpc("beacon.start", { all: true, channel: profile.channel, rev: labRev });
+      } else if (k === "read") {
+        if (labIsDirty() && !confirm("当前有未保存的修改，重新读取将放弃草稿，是否继续？")) return;
       } else {
-        let profiles=lab.filter(q=>q.id!==selected);
-        if(k==="copy"){
-          profile.id=Array.from({length:32},(_,i)=>i).find(i=>!lab.some(q=>q.id===i));
-          if(profile.id===undefined)throw Error("32 个位置已满");
-          profiles=[...lab,profile];
-        } else if(k==="import"){
-          let file=$("labFile").files[0];
-          if(!file||file.size>32768)throw Error("请选择列表 JSON（最多 32 KiB）");
-          profiles=JSON.parse(await file.text());
-          if(!confirm("替换设备上完整的实验列表？"))return;
-        } else if(k==="delete"){
-          if(!confirm("删除当前项？"))return;
+        let profiles = labDraft.filter(q => q.id !== selected);
+        if (k === "copy") {
+          profile.id = Array.from({ length: 32 }, (_, i) => i).find(i => !labDraft.some(q => q.id === i));
+          if (profile.id === undefined) throw Error("32 个位置已满");
+          profiles = [...labDraft, profile];
+        } else if (k === "import") {
+          let file = $("labFile").files[0];
+          if (!file || file.size > 32768) throw Error("请选择列表 JSON（最多 32 KiB）");
+          profiles = JSON.parse(await file.text());
+          if (!confirm("替换设备上完整的实验列表？")) return;
+        } else if (k === "delete") {
+          if (!confirm("删除当前项？")) return;
         } else profiles.push(profile);
         let r = await rpc("beacon.replace", { profiles, rev: labRev });
         if (rev === labRev) rev = r.rev;
         selected = profile.id;
         labDirty = false;
       }
-      await readLab();await refresh();render();
+      await readLab(); await refresh(); render();
     }
     function content() {
       if (!state.firmware) return welcome();
@@ -3976,6 +4583,9 @@
           missing = 0;
           query = download = pending = null;
           lab = [];
+          labDraft = [];
+          labCcMeta = {};
+          labFormLastCc = "";
           labRev = undefined;
           labState = null;
           selected = 0;
@@ -4146,7 +4756,7 @@
       }
       if (a === "bonds.clear" && !confirm("清除已绑定的 BLE 设备？")) return;
       if (a === "connect") return $("connect").click();
-      if(a==="lab")return labAction(k);
+      if(a==="lab")return labAction(k, x);
       if(a==="editJob"||a==="editTarget"){
         const job=a==="editJob", item=(job?jobList:targetList).find(x=>x.id===+k);
         const map=job?{jId:"id",jName:"name",jTrig:"trigger",jAct:"action",jPer:"periodS",
