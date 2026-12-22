@@ -227,7 +227,7 @@ static esp_err_t parse(cJSON *o, lab_profile_t *q) {
         !field(o, "ssid", q->ssid, sizeof q->ssid) ||
         !field(o, "country", q->country, sizeof q->country) ||
         !field(o, "note", q->note, sizeof q->note) || !opt_u32(o, "channel", 0, 1, 48, &ch) ||
-        !opt_u32(o, "seconds", 0, 0, 65535, &t) || !opt_bool(o, "enabled", false, &enabled) ||
+        !opt_u32(o, "seconds", 0, 0, UINT8_MAX, &t) || !opt_bool(o, "enabled", false, &enabled) ||
         !opt_bool(o, "hidden", false, &hidden) || !opt_bool(o, "rsn", false, &rsn))
         return ESP_ERR_INVALID_ARG;
     q->channel = ch;
