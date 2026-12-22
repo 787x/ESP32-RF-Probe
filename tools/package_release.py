@@ -13,6 +13,20 @@ images = {"0x2000":"bootloader/bootloader.bin", "0x8000":"partition_table/partit
           "0x1d000":"ota_data_initial.bin", "0x20000":"rf_probe.bin"}
 
 
+def build_merged_bin(build: Path, dest: Path) -> Path:
+    cmd = [
+        sys.executable, "-m", "esptool", "--chip", "esp32c5", "merge-bin",
+        "-o", str(dest),
+        "--flash-mode", "dio",
+        "--flash-freq", "80m",
+        "--flash-size", "16MB",
+    ]
+    for addr, rel in images.items():
+        cmd.extend([addr, str(build / rel)])
+    subprocess.run(cmd, check=True)
+    return dest
+
+
 def package(build):
     info = json.loads((build/"project_description.json").read_text("utf8"))
     if (info["project_name"],info["target"],info["git_revision"]) != ("rf_probe","esp32c5","v5.5.4"):
@@ -53,6 +67,10 @@ def package(build):
     for name,data in files.items():
         print(name,len(data),hashlib.sha256(data).hexdigest())
     print(dest.name,dest.stat().st_size,hashlib.sha256(dest.read_bytes()).hexdigest())
+    merged = build/f"rf-probe-c5-{version}-merged.bin"
+    build_merged_bin(build, merged)
+    merged_bytes = merged.read_bytes()
+    print(merged.name,len(merged_bytes),hashlib.sha256(merged_bytes).hexdigest())
 
 
 if __name__ == "__main__":

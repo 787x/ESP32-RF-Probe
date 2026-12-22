@@ -4,4 +4,6 @@
 *.log
 *.obj
 *.exe
+/dist/
+*.spec
 __pycache__/
