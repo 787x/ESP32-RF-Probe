@@ -3,15 +3,8 @@ from pathlib import Path
 import struct
 import sys
 
-# type, subtype, start, length
-EXPECTED = {
-    "nvs": (1, 2, 0x9000, 0x14000),
-    "otadata": (1, 0, 0x1D000, 0x2000),
-    "phy_init": (1, 1, 0x1F000, 0x1000),
-    "ota_0": (0, 16, 0x20000, 0x400000),
-    "ota_1": (0, 17, 0x420000, 0x400000),
-    "history": (1, 64, 0x820000, 0x7E0000),
-}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from flash_layout import EXPECTED
 
 
 def check(build):

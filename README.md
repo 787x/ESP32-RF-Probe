@@ -26,11 +26,14 @@ ESP32-C5 无线监测、离线记录与射频实验平台。面向 16 MiB Flash�
 
 ### 快速开始
 
-1. **烧录后直接用（推荐）**：
+1. **图形化一键 USB 安装与设置向导（推荐给新板装机）**：
+   连接 ESP32-C5 USB 后，运行打包好的 `dist/RF-Probe-Flasher.exe`（免 Python），或双击 [tools/start_flasher.bat](tools/start_flasher.bat)（源码方式：`python tools/flasher.py`）。选择单文件合并固件（`rf-probe-c5-*-merged.bin`）、发布包（`rf-probe-c5-*.zip`）或编译产物 `rf_probe.bin`，即可在 5 选项卡向导中自定义基础/无线/网络/存储/高级参数，一键完成芯片校验、烧录、校时与初始化设置，并支持保存/加载批量装机模板。如需自行重新构建 `.exe`，运行 `python tools/build_flasher_exe.py`。
+
+2. **烧录后直接用（推荐）**：
    全新烧录正式固件（或旧板恢复默认配置并重启）后，插电即自动发出 Wi-Fi 热点 **`RF-Probe`**（密码 **`rfprobe123`**）。手机或电脑连上热点，浏览器访问 **`http://192.168.4.1`** 即可免输 32 位密钥直接进入管理台，无需安装 Python。
    *(若从旧固件升级且 NVS 保留了旧的离线配置，可通过 USB 或网页恢复默认配置并重启以启用默认热点。)*
 
-2. **从源码构建与 USB 调试**：
+3. **从源码构建与 USB 调试**：
    在已激活的 ESP-IDF v5.5.4 环境中构建。端口按实际硬件替换：
 
 ```powershell
@@ -40,6 +43,8 @@ python tools/package_release.py build-p5release
 python tools/probe.py COM6 status
 python tools/local_ui.py --usb COM6
 ```
+
+`package_release.py` 会同时生成发布包 `rf-probe-c5-<version>.zip` 与单文件全新合并固件 `rf-probe-c5-<version>-merged.bin`。
 
 本机桥接运行时独占串口（访问 `http://127.0.0.1:8765` 并选择桥接）；也可直接用 Chrome/Edge 打开 [index.html](components/probe/index.html) 选择 Web Serial 直连串口。接入外部路由器前建议修改默认热点密码并复制保存管理密钥。PSRAM 缓存断电丢失；读取历史不会自动删除或确认归档。
 

@@ -234,7 +234,7 @@ async def backup(client, path):
     return dict(error=0, rev=rev, profiles=len(data["profiles"]), secrets=False)
 
 
-async def restore(client, path):
+async def restore(client, path, *, before_commit=None):
     wanted = json.loads(path.read_text("utf8"))
     rev, current = await snapshot(client)
     plan = list(changes(current, wanted))
@@ -243,6 +243,8 @@ async def restore(client, path):
     committed = []
     for idx, (cmd, params) in enumerate(plan):
         try:
+            if before_commit:
+                before_commit()
             rev = (await checked(client, cmd, rev=rev, **params))["rev"]
             committed.append(cmd)
         except Exception as exc:
