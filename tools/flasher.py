@@ -192,6 +192,7 @@ class FlasherApp:
             (self.block_bytes_var, "storage.block_bytes"),
         ):
             var.trace_add("write", lambda *_, k=key: self.preset_baseline.pop(k, None))
+        self.net_mode_var.trace_add("write", lambda *_: self.network_snapshot.pop("net.mode", None))
         self.port_var.trace_add("write", self._clear_result)
         self.refresh_ports()
 
@@ -733,7 +734,6 @@ class FlasherApp:
         self.ieee_rx_var.set(_label_for(TRISTATE_CHOICES, p.ieee_rx))
         self.ieee_ed_var.set(_label_for(TRISTATE_CHOICES, p.ieee_energy))
 
-        self.network_snapshot = dict(p.network_snapshot)
         self.net_mode_var.set(_label_for(NET_MODE_CHOICES, p.net_mode))
         self.ap_ssid_var.set(p.ap_ssid)
         self.ap_pwd_var.set(p.ap_password)
@@ -762,6 +762,7 @@ class FlasherApp:
         if p.extra_kv_text:
             self.extra_kv_widget.insert("1.0", p.extra_kv_text)
 
+        self.network_snapshot = dict(p.network_snapshot)
         self.preset_baseline = dict(p.preset_baseline)
 
     # --- UI Events ---
@@ -952,6 +953,7 @@ class FlasherApp:
                     cancel_event=self.cancel_event,
                 )
 
+                self.root.after(0, lambda: self._select_active_port(active_port))
                 if profile.enabled:
                     result = provision_device(
                         active_port, profile,
@@ -959,7 +961,7 @@ class FlasherApp:
                         progress_cb=lambda pct, lbl: self._set_progress(72.0 + pct * 0.28, lbl),
                         cancel_event=self.cancel_event,
                     )
-                    self._show_result(result, profile)
+                    self._show_result(result, profile, active_port)
                 else:
                     self._set_progress(100.0, "固件烧录完成")
                     self.root.after(0, lambda: self.result_var.set(f"固件 {fw.version} 烧录完成（未执行初始化配置）。"))
@@ -1013,8 +1015,14 @@ class FlasherApp:
         self.worker_thread = threading.Thread(target=_work, daemon=True)
         self.worker_thread.start()
 
-    def _show_result(self, result: ProvisionResult, profile: SetupProfile) -> None:
-        self.last_key = result.key
+    def _select_active_port(self, port: str) -> None:
+        if port and port != self._selected_port():
+            self.ports = list_usb_ports()
+            self.port_combo["values"] = [p.label() for p in self.ports]
+            self.port_var.set(next((p.label() for p in self.ports if p.device == port), ""))
+            self.chip_status_var.set("")
+
+    def _show_result(self, result: ProvisionResult, profile: SetupProfile, port: str = "") -> None:
         ver = result.status.get("firmware", "?")
         st = result.status
         scheme = "https" if st.get("httpsRunning") else "http"
@@ -1030,8 +1038,10 @@ class FlasherApp:
         )
 
         def _do() -> None:
+            self._select_active_port(result.active_port or port)
+            self.last_key = result.key if self._selected_port() else ""
             self.result_var.set(summary)
-            self.btn_copy_key.configure(state="normal" if result.key else "disabled")
+            self.btn_copy_key.configure(state="normal" if self.last_key else "disabled")
             messagebox.showinfo("安装与设置完成", summary)
 
         self.root.after(0, _do)

@@ -19,6 +19,13 @@ import flasher_core as fc  # noqa: E402
 import package_release as pr  # noqa: E402
 
 
+def _table():
+    from flash_layout import EXPECTED
+    entries = b"".join(struct.pack("<HBBII16sI", 0x50aa, *v, k.encode(), 0) for k,v in EXPECTED.items())
+    digest = hashlib.md5(entries, usedforsecurity=False).digest()
+    return (entries + b"\xeb\xeb" + b"\xff" * 14 + digest).ljust(3072, b"\xff")
+
+
 def _make_app_image(project: str = "rf_probe", version: str = "0.5.0-rc3", size: int = 512) -> bytes:
     buf = bytearray(size)
     buf[0] = 0xE9
@@ -41,7 +48,8 @@ def _make_merged_image(project: str = "rf_probe", version: str = "0.5.0-rc3") ->
     app = _make_app_image(project, version, 512)
     buf = bytearray(0x20000 + len(app))
     buf[0x2000:0x8000] = _make_app_image().ljust(0x6000, b"\xff")
-    buf[0x8000:0x8002] = b"\xaa\x50"
+    buf[0x8000:0x9000] = _table().ljust(4096, b"\xff")
+    buf[0x1d000:0x1f000] = b"\xff" * 8192
     buf[0x20000 : 0x20000 + len(app)] = app
     return bytes(buf)
 
@@ -102,6 +110,65 @@ class FakeClient:
 
 
 class FlasherCoreTests(unittest.TestCase):
+    def test_push_destination_roundtrip(self):
+        cfg = {"reporting.push": "1", "target.url": "mqtts://collector.example",
+               "target.port": "8883", "target.topic": "probe/new"}
+        state = dict(calls=[], bootstrap=0, rev=1, cfg=cfg)
+        _, profile = fc.read_device_into_profile("mock", lambda _: FakeClient(state))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "profile.json"
+            fc.save_template(profile, path)
+            loaded = fc.load_template(path)
+        self.assertFalse(fc.validate_profile(loaded))
+        self.assertEqual({k: fc.build_patch_map(loaded)[k] for k in cfg}, cfg)
+        for missing in fc.PUSH_TARGET:
+            legacy = fc.SetupProfile(network_snapshot={k: v for k, v in cfg.items() if k != missing})
+            self.assertTrue(fc.validate_profile(legacy))
+            with self.assertRaises(ValueError):
+                fc.build_patch_map(legacy)
+        loaded.work_mode = "silent_usb"
+        values = fc.build_patch_map(loaded)
+        self.assertEqual(values["reporting.push"], "0")
+        self.assertNotIn("target.url", values)
+
+    def test_retry_after_failed_setup_uses_new_port(self):
+        import flasher as ui
+        try:
+            root = ui.tk.Tk()
+        except ui.tk.TclError as exc:
+            self.skipTest(str(exc))
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        ports = [fc.PortInfo("COM6", "A")]
+        with patch.object(ui, "list_usb_ports", side_effect=lambda: list(ports)), \
+                patch.object(ui.messagebox, "showerror"), \
+                patch.object(ui.threading.Thread, "start", lambda t: t.run()), \
+                patch.object(ui, "flash_firmware", return_value="COM9"), \
+                patch.object(ui, "provision_device", side_effect=RuntimeError("failed")) as setup:
+            app = ui.FlasherApp(root)
+            app.firmware = fc.FirmwareInfo(Path("test.bin"), "merged_bin", "1", "rf_probe", 1, "", True)
+            ports[:] = [fc.PortInfo("COM9", "A")]
+            app.on_start_all()
+            root.update()
+            app.on_apply_only()
+            root.update()
+            self.assertEqual([call.args[0] for call in setup.call_args_list], ["COM9", "COM9"])
+
+    def test_metadata_before_erase(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(fc, "_run_subprocess") as runner:
+            path = Path(tmp) / "merged.bin"
+            path.write_bytes(_make_merged_image())
+            fw = fc.inspect_firmware(path)
+            for offset in (0x8066, 0x80d0, 0x1d006):
+                data = bytearray(_make_merged_image())
+                data[offset] ^= 1
+                path.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    fc.inspect_firmware(path)
+                with self.assertRaises(ValueError):
+                    fc._write_image("mock", fw, erase_nvs=True)
+            runner.assert_not_called()
+
     def test_damage_rejected_before_erase(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(fc, "_run_subprocess") as runner:
             path = Path(tmp) / "merged.bin"
@@ -148,6 +215,17 @@ class FlasherCoreTests(unittest.TestCase):
         ports = [fc.PortInfo("COM6", "A"), fc.PortInfo("COM7", "B")]
         with patch.object(ui, "list_usb_ports", return_value=ports):
             app = ui.FlasherApp(root)
+            app._apply_profile_to_ui(fc.SetupProfile(net_mode="0", network_snapshot={"net.mode":"0"}))
+            app.work_mode_var.set(ui.WORK_MODE_CHOICES[1][0])
+            app.net_mode_var.set(ui.NET_MODE_CHOICES[1][0])
+            values = fc.build_patch_map(app._collect_profile())
+            self.assertEqual((values["net.mode"], values["transport.wifi"]), ("0", "0"))
+            ports.append(fc.PortInfo("COM9", "A"))
+            with patch.object(ui.messagebox, "showinfo"):
+                app._show_result(fc.ProvisionResult({}, "test", False, [], active_port="COM9"), fc.SetupProfile())
+                root.update()
+                self.assertEqual(app._selected_port(), "COM9")
+                self.assertEqual(app.last_key, "test")
             app.last_key = "test-only"
             app.btn_copy_key.configure(state="normal")
             app.port_combo.current(1)
@@ -162,6 +240,7 @@ class FlasherCoreTests(unittest.TestCase):
     def test_privacy_and_network_roundtrip(self):
         for policy in ("4", "2"):
             cfg = {"net.mode": "2", "net.policy": policy, "transport.wifi": "1",
+                   "transport.ble": "0", "reporting.summary": "0", "reporting.push": "0",
                    "net.offline_s": "720", "net.window_s": "120",
                    "privacy.name": "0", "privacy.ssid": "1", "system.mode": "1"}
             state = dict(calls=[], bootstrap=0, rev=1, cfg=cfg)
@@ -313,8 +392,8 @@ class FlasherCoreTests(unittest.TestCase):
             (base / "bootloader").mkdir()
             (base / "partition_table").mkdir()
             (base / "bootloader" / "bootloader.bin").write_bytes(_make_app_image())
-            (base / "partition_table" / "partition-table.bin").write_bytes(b"\xaa\x50" + b"\0" * 64)
-            (base / "ota_data_initial.bin").write_bytes(b"\xff" * 64)
+            (base / "partition_table" / "partition-table.bin").write_bytes(_table())
+            (base / "ota_data_initial.bin").write_bytes(b"\xff" * 8192)
             fw_full = fc.inspect_firmware(app)
             self.assertEqual(fw_full.kind, "app_bin")
             self.assertTrue(fw_full.can_full_install)
@@ -325,8 +404,8 @@ class FlasherCoreTests(unittest.TestCase):
             zpath = Path(tmp) / "release.zip"
             files = {
                 "bootloader/bootloader.bin": _make_app_image(),
-                "partition_table/partition-table.bin": b"\xaa\x50" + b"\0" * 64,
-                "ota_data_initial.bin": b"\xff" * 64,
+                "partition_table/partition-table.bin": _table(),
+                "ota_data_initial.bin": b"\xff" * 8192,
                 "rf_probe.bin": _make_app_image("rf_probe", "0.5.0-rc3"),
                 "flash_args": b"--flash_mode dio --flash_freq 80m --flash_size 16MB\n"
                               b"0x2000 bootloader/bootloader.bin\n"
@@ -480,8 +559,8 @@ class FlasherCoreTests(unittest.TestCase):
             (b / "bootloader").mkdir()
             (b / "partition_table").mkdir()
             (b / "bootloader" / "bootloader.bin").write_bytes(_make_app_image())
-            (b / "partition_table" / "partition-table.bin").write_bytes(b"\xaa\x50" + b"\x00" * 126)
-            (b / "ota_data_initial.bin").write_bytes(b"\xff" * 128)
+            (b / "partition_table" / "partition-table.bin").write_bytes(_table())
+            (b / "ota_data_initial.bin").write_bytes(b"\xff" * 8192)
             (b / "rf_probe.bin").write_bytes(_make_app_image("rf_probe", "0.5.0-rc3", 512))
             dest = b / "out-merged.bin"
             pr.build_merged_bin(b, dest)

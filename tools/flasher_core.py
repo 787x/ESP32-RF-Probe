@@ -21,6 +21,8 @@ import time
 from typing import Any, Callable
 from zipfile import BadZipFile, ZipFile
 
+from flash_layout import verify_metadata
+
 ROOT = Path(__file__).resolve().parents[1]
 ESP_APP_DESC_MAGIC = 0xABCD5432
 ESP_IMAGE_MAGIC = 0xE9
@@ -161,6 +163,7 @@ class ProvisionResult:
     tls_installed: bool = False
     history_formatted: bool = False
     bootstrap_mode: int | None = None
+    active_port: str = ""
 
 
 def esptool_cmd(*args: str) -> list[str]:
@@ -358,6 +361,7 @@ def inspect_firmware(path: str | Path) -> FirmwareInfo:
                 expected_pairs = sorted((k.lower(), v) for k, v in REQUIRED_IMAGES.items())
                 if sorted(pairs) != expected_pairs:
                     raise ValueError("发布包 flash_args 分区映射与 ESP32-C5 16MB 规范不符。")
+                verify_metadata(zf.read("partition_table/partition-table.bin"), zf.read("ota_data_initial.bin"))
                 _verify_image(zf.read("bootloader/bootloader.bin"))
                 app_data = zf.read("rf_probe.bin")
         except BadZipFile as exc:
@@ -383,6 +387,7 @@ def inspect_firmware(path: str | Path) -> FirmwareInfo:
 
     data = p.read_bytes()
     if len(data) > 0x20080 and data[0x2000] == ESP_IMAGE_MAGIC and data[0x8000:0x8002] == PARTITION_MAGIC and data[0x20000] == ESP_IMAGE_MAGIC:
+        verify_metadata(data[0x8000:0x9000], data[0x1d000:0x1f000], merged=True)
         _verify_image(data[0x2000:0x8000], padded=True)
         _verify_image(data[0x20000:])
         project, version = _parse_app_desc(data, 0x20000)
@@ -411,6 +416,7 @@ def inspect_firmware(path: str | Path) -> FirmwareInfo:
         sibling_pt = parent / "partition_table" / "partition-table.bin"
         sibling_ota = parent / "ota_data_initial.bin"
         if sibling_bl.is_file() and sibling_pt.is_file() and sibling_ota.is_file():
+            verify_metadata(sibling_pt.read_bytes(), sibling_ota.read_bytes())
             _verify_image(sibling_bl.read_bytes())
             return FirmwareInfo(
                 path=p,
@@ -769,13 +775,34 @@ def parse_config_kv(text: str) -> dict[str, str]:
     return out
 
 
+PUSH_TARGET = ("target.url", "target.port", "target.topic")
+
+
+def _check_push_target(values: dict[str, str]) -> None:
+    if values.get("reporting.push", "0") not in ("0", "1"):
+        raise ValueError("reporting.push 必须为 0 或 1。")
+    if values.get("reporting.push") != "1":
+        return
+    url = values.get("target.url", "")
+    port = values.get("target.port", "")
+    if (not re.fullmatch(r"(?:udp|https?|mqtts?)://[^\s@?#/]+(?:/[^\s@?#]*)?", url)
+            or len(url.encode()) > 160 or not re.fullmatch(r"[0-9]{1,5}", port)
+            or not 1 <= int(port) <= 65535):
+        raise ValueError("启用主动上报须同时指定有效的 target.url 和 target.port，请重新回读设备或补全附加配置。")
+    if url.startswith(("mqtt://", "mqtts://")) and not values.get("target.topic", "").strip():
+        raise ValueError("MQTT 主动上报须同时指定 target.topic。")
+
+
 def validate_profile(profile: SetupProfile) -> list[str]:
     """Validate SetupProfile locally and return a list of Chinese error messages."""
     errors: list[str] = []
-    allowed = {"net.mode": ("0", "1", "2", "3"), "net.policy": ("0", "1", "2", "3", "4"),
+    allowed = {"transport.ble": ("0", "1"), "reporting.summary": ("0", "1"), "reporting.push": ("0", "1"),
+               "net.mode": ("0", "1", "2", "3"), "net.policy": ("0", "1", "2", "3", "4"),
                "transport.wifi": ("0", "1")}
     if not isinstance(profile.network_snapshot, dict) or any(
-        v not in allowed.get(k, ()) for k, v in profile.network_snapshot.items()
+        (not isinstance(v, str) or "\n" in v or "\r" in v or "\0" in v
+         or (k not in PUSH_TARGET and v not in allowed.get(k, ())))
+        for k, v in profile.network_snapshot.items()
     ):
         errors.append("模板网络参数无效")
     if profile.device_name:
@@ -810,9 +837,15 @@ def validate_profile(profile: SetupProfile) -> list[str]:
                 errors.append("HR4 块大小须为 0（HR3）或 512–16384 字节。")
         except ValueError:
             errors.append("HR4 块大小必须是整数。")
-    if profile.extra_kv_text.strip():
+    if errors:
         try:
             parse_config_kv(profile.extra_kv_text)
+        except ValueError as exc:
+            errors.append(str(exc))
+    else:
+        try:
+            # Check the effective destination before flashing or restoring settings.
+            build_patch_map(profile)
         except ValueError as exc:
             errors.append(str(exc))
     if profile.settings_bundle_path:
@@ -934,6 +967,11 @@ def build_patch_map(
             patch[key] = tv
 
     # 5. Tab 3 network & privacy overrides
+    for key in ("transport.ble", "reporting.summary", "reporting.push"):
+        if key in profile.network_snapshot:
+            patch.setdefault(key, profile.network_snapshot[key])
+    if patch.get("reporting.push") == "1":
+        patch.update({k: profile.network_snapshot[k] for k in PUSH_TARGET if k in profile.network_snapshot})
     if profile.work_mode == "keep":
         saved = profile.network_snapshot
         for key in ("net.policy", "transport.wifi"):
@@ -993,6 +1031,7 @@ def build_patch_map(
     if profile.extra_kv_text.strip():
         patch.update(parse_config_kv(profile.extra_kv_text))
 
+    _check_push_target(patch)
     return patch
 
 
@@ -1312,6 +1351,7 @@ def provision_device(
         raise RuntimeError("设备未确认时间可信，请重新校时")
     _prog(100.0, "初始化设置完成")
     return ProvisionResult(
+        active_port=resolve_port(port, identity),
         status=status,
         key=key_val,
         rebooted=need_reboot,
@@ -1369,7 +1409,8 @@ def read_device_into_profile(
         ieee_enabled=_tri("ieee802154.enabled"),
         ieee_rx=_tri("ieee802154.receive_enabled"),
         ieee_energy=_tri("ieee802154.energy"),
-        network_snapshot={k: kv[k] for k in ("net.mode", "net.policy", "transport.wifi") if k in kv},
+        network_snapshot={k: kv[k] for k in ("net.mode", "net.policy", "transport.wifi",
+                                                       "transport.ble", "reporting.summary", "reporting.push") if k in kv},
         offline_s=int(kv.get("net.offline_s", "300")),
         window_s=int(kv.get("net.window_s", "60")),
         net_mode=kv.get("net.mode", "keep"),
@@ -1386,6 +1427,8 @@ def read_device_into_profile(
         storage_compression=kv.get("storage.compression", "keep"),
         storage_block_bytes=kv.get("storage.block_bytes", "keep"),
     )
+    if kv.get("reporting.push") == "1":
+        profile.network_snapshot.update({k: kv[k] for k in PUSH_TARGET if k in kv})
     profile.preset_baseline = {
         k: v for k, v in build_patch_map(profile).items()
         if k == "system.mode" or k.startswith(("wifi_monitor.", "ble_monitor.", "ieee802154.", "storage."))
