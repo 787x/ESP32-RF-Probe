@@ -4024,11 +4024,36 @@
       let r = await rpc("beacon.replace", { profiles: normalized, rev: labRev });
       if (rev === labRev) rev = r.rev;
       if (nextSelected !== undefined) selected = nextSelected;
-      await readLab();
-      await refresh();
+      return reloadWrittenLab();
+    }
+    async function reloadWrittenLab() {
+      try {
+        await readLab();
+      } catch (e) {
+        labRev = undefined;
+        labLoadError = e.message || String(e);
+      }
       render();
+      if (labLoadError) {
+        toast("写入成功，但列表回读失败，请重新读取");
+        return false;
+      }
+      await refresh();
+      return true;
     }
     async function labAction(k, arg) {
+      if (!["save", "copy", "delete", "import", "saveAll", "batchSave", "read", "start", "startAll"].includes(k))
+        return runLabAction(k, arg);
+      const fields = document.querySelectorAll(
+        '[data-lab-row]:enabled, [id^="lab-"]:enabled, [id^="labB-"]:enabled, #labSelect:enabled, #labFile:enabled');
+      for (const field of fields) field.disabled = true;
+      try {
+        return await runLabAction(k, arg);
+      } finally {
+        for (const field of fields) field.disabled = false;
+      }
+    }
+    async function runLabAction(k, arg) {
       if (labRev === undefined && ["save", "copy", "delete", "saveAll", "batchSave", "export", "start", "startAll"].includes(k))
         throw Error("请先成功读取设备列表，或导入完整列表进行恢复");
       if (k === "ccPreset") {
@@ -4092,7 +4117,7 @@
         return;
       }
       if (k === "saveAll") {
-        await saveLabList(labDraft);
+        if (!await saveLabList(labDraft)) return;
         toast("已保存 " + lab.length + " 条 Beacon 配置");
         return;
       }
@@ -4110,7 +4135,7 @@
         }
         next.sort((a, b) => a.id - b.id);
         if (k === "batchSave") {
-          await saveLabList(next, plan.items[0].id);
+          if (!await saveLabList(next, plan.items[0].id)) return;
           toast("已批量生成并保存 " + plan.items.length + " 条配置");
         } else {
           labDraft = next;
@@ -4164,8 +4189,9 @@
         } else if (k === "delete") {
           if (!confirm("删除当前项？")) return;
         } else profiles.push(profile);
-        let r = await rpc("beacon.replace", { profiles, rev: k === "import" ? labRev ?? labState.rev : labRev });
-        if (rev === labRev) rev = r.rev;
+        const baseRev = labRev ?? labState.rev;
+        let r = await rpc("beacon.replace", { profiles, rev: baseRev });
+        if (rev === baseRev) rev = r.rev;
         selected = profile.id;
         if (k !== "import") {
           // Only the affected slot was committed. Keep other edits and pending deletions.
@@ -4183,7 +4209,7 @@
           render();
           return;
         }
-        labDirty = false;
+        return reloadWrittenLab();
       }
       await readLab(); await refresh(); render();
     }

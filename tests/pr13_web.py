@@ -74,6 +74,32 @@ def main():
             action(key, blocked=True)
         js("rpc=originalRpc;readLab().then(render)")
         assert js("!labLoadError && db.length===2")
+        js("rev=version")
+        backup = js("JSON.stringify(lab)").encode()
+        js("""() => {
+            window.messages = [];
+            toast = m => messages.push(m);
+            rpc = async (k,a) => {
+                if (k === 'beacon.replace') await new Promise(r => window.resumeSave = r);
+                if (k === 'beacon.list') throw Error('timeout');
+                return originalRpc(k,a);
+            };
+        }""")
+        action("addOne")
+        js("() => { window.saving = labAction('saveAll'); }")
+        page.wait_for_function("!!window.resumeSave")
+        assert all(page.is_disabled(s) for s in
+                   ("#lab-note", "#labSelect", "#labB-count", ".labInSsid >> nth=0"))
+        js("resumeSave(); saving")
+        assert js("messages.length===1 && messages[0].includes('回读失败') && labRev===undefined")
+        assert page.is_enabled("#lab-note")
+        js("() => { rpc=originalRpc; }")
+        assert js("async()=> (await rpc('beacon.list')).profiles.length===lab.length+1")
+        page.set_input_files("#labFile", dict(name="backup.json", mimeType="application/json", buffer=backup))
+        action("import")
+        assert js("rev===labRev && !labLoadError")
+        assert js("JSON.stringify(lab)").encode() == backup
+        page.select_option("#labSelect", "0")
         for field, low, high in [("count", 1, 32), ("start", 0, 999)]:
             selector = "#labB-" + field
             for value in ("", str(low-1), "1.5", str(high+1)):
