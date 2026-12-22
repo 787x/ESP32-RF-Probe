@@ -1,6 +1,7 @@
 """Unit tests for tools/flasher_core.py and merged-bin packaging helper."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from pathlib import Path
 import struct
@@ -57,7 +58,7 @@ class FakeClient:
     async def call(self, cmd: str, **params):
         self.state["calls"].append((cmd, params))
         if cmd == "status":
-            return {"error": 0, "firmware": "0.5.0-rc3", "apBootstrap": self.state["bootstrap"]}
+            return {"error": 0, "trusted": self.state.get("trusted", 0), "firmware": "0.5.0-rc3", "apBootstrap": self.state["bootstrap"]}
         if cmd == "cap":
             return {"commands": "status config patch validate time"}
         if cmd == "config":
@@ -69,6 +70,7 @@ class FakeClient:
                 "text": "wifi_monitor.enabled=1\nble_monitor.enabled=1\nieee802154.enabled=1\nstorage.compression=3",
             }
         if cmd == "time":
+            self.state["trusted"] = 1
             return {"error": 0}
         if cmd == "validate":
             return {"error": 0}
@@ -85,6 +87,7 @@ class FakeClient:
         if cmd == "format":
             return {"error": 0}
         if cmd == "reboot":
+            self.state["trusted"] = 0
             return {"error": 0}
         if cmd == "key":
             return {"error": 0, "key": self.state["key"]}
@@ -92,6 +95,53 @@ class FakeClient:
 
 
 class FlasherCoreTests(unittest.TestCase):
+    def test_privacy_and_network_roundtrip(self):
+        for policy in ("4", "2"):
+            cfg = {"net.mode": "2", "net.policy": policy, "transport.wifi": "1",
+                   "net.offline_s": "720", "net.window_s": "120",
+                   "privacy.name": "0", "privacy.ssid": "1", "system.mode": "1"}
+            state = dict(calls=[], bootstrap=0, rev=1, cfg=cfg)
+            _, profile = fc.read_device_into_profile("mock", lambda _: FakeClient(state))
+            self.assertEqual((profile.privacy_name, profile.privacy_ssid), ("on", "off"))
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "template.json"
+                fc.save_template(profile, path)
+                self.assertEqual(fc.build_patch_map(fc.load_template(path)), cfg)
+            profile.privacy_ssid, profile.privacy_name = "on", "off"
+            result = fc.build_patch_map(profile)
+            self.assertEqual((result["privacy.ssid"], result["privacy.name"]), ("0", "1"))
+
+    def test_disable_wifi(self):
+        for mode in ("keep", "interactive", "silent_window"):
+            result = fc.build_patch_map(fc.SetupProfile(work_mode=mode, net_mode="0"))
+            self.assertEqual((result["net.mode"], result["transport.wifi"]), ("0", "0"))
+
+    def test_untrusted_clock(self):
+        state = dict(calls=[], bootstrap=0, rev=1, cfg={}, key="")
+        class Untrusted(FakeClient):
+            async def call(self, cmd, **params):
+                return dict(await super().call(cmd, **params), trusted=0)
+        with self.assertRaisesRegex(RuntimeError, "时间可信"):
+            fc.provision_device("mock", fc.SetupProfile(), client_factory=lambda _: Untrusted(state))
+
+    def test_cancel_between_restore_commits(self):
+        import probe_settings as ps
+        event = threading.Event()
+        calls = []
+        class Client:
+            async def call(self, cmd, **params):
+                calls.append(cmd)
+                if cmd == "import":
+                    event.set()
+                return {"error": 0, "rev": 2}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ps, "snapshot", return_value=(1, {})), \
+                patch.object(ps, "changes", return_value=[("import", {}), ("jobs.set", {})]):
+            path = Path(tmp) / "settings.json"
+            path.write_text('{"text":""}', encoding="utf8")
+            with self.assertRaisesRegex(RuntimeError, "中止"):
+                asyncio.run(ps.restore(Client(), path, before_commit=lambda: fc.check_cancel(event)))
+            self.assertEqual(calls, ["validateImport", "import"])
+
     def test_merged_write_ranges_and_mutation(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "merged.bin"
@@ -314,7 +364,8 @@ class FlasherCoreTests(unittest.TestCase):
             self.assertEqual(loaded.ap_password, "")
             self.assertEqual(loaded.sta_password, "")
 
-    def test_provision_device_mock_and_redaction(self):
+    @patch.object(fc.time, "sleep")
+    def test_provision_device_mock_and_redaction(self, sleep):
         state = {
             "calls": [],
             "rev": 10,
@@ -335,7 +386,7 @@ class FlasherCoreTests(unittest.TestCase):
             prof,
             log_cb=logs.append,
             client_factory=lambda _p: FakeClient(state),
-            wait_after_reboot=False,
+            wait_after_reboot=True,
         )
         self.assertTrue(res.time_synced)
         self.assertTrue(res.rebooted)
@@ -347,6 +398,8 @@ class FlasherCoreTests(unittest.TestCase):
         self.assertIn("patch", cmds)
         self.assertIn("ap.bootstrap", cmds)
         self.assertIn("reboot", cmds)
+        self.assertIn("time", cmds[cmds.index("reboot") + 1:])
+        self.assertEqual(res.status["trusted"], 1)
 
         joined = "\n".join(logs)
         self.assertNotIn("my_secret_ap_password", joined)

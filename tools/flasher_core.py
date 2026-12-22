@@ -120,6 +120,7 @@ class SetupProfile:
     ieee_energy: str = "keep"
 
     # Tab 3: 网络、Wi-Fi 与安全
+    network_snapshot: dict[str, str] = field(default_factory=dict)
     net_mode: str = "keep"  # "keep" or "0".."3"
     ap_ssid: str = ""
     ap_password: str = ""
@@ -746,6 +747,12 @@ def parse_config_kv(text: str) -> dict[str, str]:
 def validate_profile(profile: SetupProfile) -> list[str]:
     """Validate SetupProfile locally and return a list of Chinese error messages."""
     errors: list[str] = []
+    allowed = {"net.mode": ("0", "1", "2", "3"), "net.policy": ("0", "1", "2", "3", "4"),
+               "transport.wifi": ("0", "1")}
+    if not isinstance(profile.network_snapshot, dict) or any(
+        v not in allowed.get(k, ()) for k, v in profile.network_snapshot.items()
+    ):
+        errors.append("模板网络参数无效")
     if profile.device_name:
         nb = len(profile.device_name.encode("utf8"))
         if not 1 <= nb <= 32:
@@ -901,8 +908,23 @@ def build_patch_map(
             patch[key] = tv
 
     # 5. Tab 3 network & privacy overrides
-    if profile.net_mode != "keep":
+    if profile.work_mode == "keep":
+        saved = profile.network_snapshot
+        for key in ("net.policy", "transport.wifi"):
+            if key in saved:
+                patch[key] = saved[key]
+        if saved:
+            patch["net.offline_s"] = str(profile.offline_s)
+            patch["net.window_s"] = str(profile.window_s)
+    if profile.net_mode != "keep" and not (
+        profile.work_mode in ("interactive", "silent_window")
+        and profile.net_mode == profile.network_snapshot.get("net.mode")
+    ):
         patch["net.mode"] = profile.net_mode
+        if profile.net_mode == "0":
+            patch["transport.wifi"] = "0"
+        elif profile.net_mode != profile.network_snapshot.get("net.mode"):
+            patch["transport.wifi"] = "1"
     if profile.ap_ssid:
         patch["net.ap"] = profile.ap_ssid
     if profile.ap_password:
@@ -922,7 +944,8 @@ def build_patch_map(
     for attr, key in (("privacy_ssid", "privacy.ssid"), ("privacy_name", "privacy.name")):
         tv = _tristate_val(getattr(profile, attr))
         if tv is not None:
-            patch[key] = tv
+            # Firmware flags mean retain, wizard switches mean redact.
+            patch[key] = "0" if tv == "1" else "1"
 
     # 6. Tab 4 storage overrides
     tv = _tristate_val(profile.storage_enabled)
@@ -971,7 +994,10 @@ def load_template(path: str | Path) -> SetupProfile:
         raise ValueError("模板文件格式无效。")
     valid_keys = set(SetupProfile.__dataclass_fields__.keys())
     filtered = {k: v for k, v in fields.items() if k in valid_keys}
-    return SetupProfile(**filtered)
+    profile = SetupProfile(**filtered)
+    if not isinstance(profile.network_snapshot, dict):
+        raise ValueError("模板网络参数无效")
+    return profile
 
 
 def _needs_reboot(applied_keys: list[str], bundle_restored: bool, tls_installed: bool) -> bool:
@@ -1089,7 +1115,7 @@ def provision_device(
                 _prog(25.0, "导入配置包")
                 _log("正在导入 settings.json 配置包...")
                 check_cancel(cancel_event)
-                res = await probe_settings.restore(c, Path(profile.settings_bundle_path))
+                res = await probe_settings.restore(c, Path(profile.settings_bundle_path), before_commit=lambda: check_cancel(cancel_event))
                 if res.get("error"):
                     raise RuntimeError(f"导入配置包失败：{res.get('message', res)}")
                 bundle_restored = True
@@ -1219,6 +1245,18 @@ def provision_device(
             client_factory=factory, identity=identity,
         )
 
+        # The device loses its trusted time anchor on every restart.
+        if profile.sync_time:
+            async def _resync():
+                async with factory(resolve_port(port, identity)) as c:
+                    check_cancel(cancel_event)
+                    result = await c.call("time", utc=str(int(time.time())))
+                    if result.get("error"):
+                        raise RuntimeError("重启后校时失败")
+                    return await c.call("status")
+
+            status = asyncio.run(_resync())
+
         async def _read_key() -> str:
             async with factory(resolve_port(port, identity)) as c:
                 kres = await c.call("key")
@@ -1230,6 +1268,10 @@ def provision_device(
             key_val = ""
 
     check_cancel(cancel_event)
+    if need_reboot and not wait_after_reboot:
+        time_synced = False
+    elif profile.sync_time and (status.get("error") or status.get("trusted") != 1):
+        raise RuntimeError("设备未确认时间可信，请重新校时")
     _prog(100.0, "初始化设置完成")
     return ProvisionResult(
         status=status,
@@ -1269,7 +1311,10 @@ def read_device_into_profile(
     def _tri(key: str) -> str:
         if key not in kv:
             return "keep"
-        return "on" if kv[key] == "1" else "off"
+        enabled = kv[key] == "1"
+        if key in ("privacy.ssid", "privacy.name"):
+            enabled = not enabled
+        return "on" if enabled else "off"
 
     profile = SetupProfile(
         device_name=kv.get("system.name", ""),
@@ -1286,6 +1331,9 @@ def read_device_into_profile(
         ieee_enabled=_tri("ieee802154.enabled"),
         ieee_rx=_tri("ieee802154.receive_enabled"),
         ieee_energy=_tri("ieee802154.energy"),
+        network_snapshot={k: kv[k] for k in ("net.mode", "net.policy", "transport.wifi") if k in kv},
+        offline_s=int(kv.get("net.offline_s", "300")),
+        window_s=int(kv.get("net.window_s", "60")),
         net_mode=kv.get("net.mode", "keep"),
         ap_ssid=kv.get("net.ap", ""),
         ap_channel=kv.get("net.channel", "keep"),

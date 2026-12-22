@@ -223,6 +223,7 @@ class FlasherApp:
         self.ieee_ed_var = tk.StringVar(value=TRISTATE_CHOICES[0][0])
 
         # Tab 3: 网络、Wi-Fi 与安全
+        self.network_snapshot = {}
         self.net_mode_var = tk.StringVar(value=NET_MODE_CHOICES[0][0])
         self.ap_ssid_var = tk.StringVar(value="")
         self.ap_pwd_var = tk.StringVar(value="")
@@ -661,6 +662,7 @@ class FlasherApp:
             ieee_enabled=_value_for(TRISTATE_CHOICES, self.ieee_en_var.get()),
             ieee_rx=_value_for(TRISTATE_CHOICES, self.ieee_rx_var.get()),
             ieee_energy=_value_for(TRISTATE_CHOICES, self.ieee_ed_var.get()),
+            network_snapshot=dict(self.network_snapshot),
             net_mode=_value_for(NET_MODE_CHOICES, self.net_mode_var.get()),
             ap_ssid=self.ap_ssid_var.get().strip(),
             ap_password=self.ap_pwd_var.get(),
@@ -709,6 +711,7 @@ class FlasherApp:
         self.ieee_rx_var.set(_label_for(TRISTATE_CHOICES, p.ieee_rx))
         self.ieee_ed_var.set(_label_for(TRISTATE_CHOICES, p.ieee_energy))
 
+        self.network_snapshot = dict(p.network_snapshot)
         self.net_mode_var.set(_label_for(NET_MODE_CHOICES, p.net_mode))
         self.ap_ssid_var.set(p.ap_ssid)
         self.ap_pwd_var.set(p.ap_password)

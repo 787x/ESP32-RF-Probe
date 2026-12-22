@@ -17,14 +17,14 @@
 ## 打包产物（Windows 免 Python `.exe`）
 
 - **路径**：`d:\Projects\ESP32-C5-RF-Probe\dist\RF-Probe-Flasher.exe`
-- **大小**：38,997,914 字节
-- **SHA-256**：`418b86ebc36e126c3986dd749493971adb9a7212b2acc72f6df29c59258f9610`
+- **大小**：38,999,356 字节
+- **SHA-256**：`404eef209a2ec01326d8fb885a884aa2d13af4889c6b363df1772af4ee928d61`
 
 ## 实际执行的验证与结果
 
 | 验证项 | 结果 |
 |---|---|
-| `python tests/check_flasher.py` | **通过**（16/16 测试通过，含真实 `esptool v5.7.0 merge-bin` 生成与回读校验） |
+| `python tests/check_flasher.py` | **通过**（20/20 测试通过，含真实 `esptool v5.7.0 merge-bin` 生成与回读校验） |
 | `tools/flasher.py` GUI 实例化冒烟测试 | **通过**（`GUI OK, default sync_time: True`） |
 | `python tools/build_flasher_exe.py` | **通过**（成功产出 `dist/RF-Probe-Flasher.exe`） |
 | `dist\RF-Probe-Flasher.exe --esptool-worker version` | **通过**（返回码 0，输出 `esptool v5.7.0`，无 stderr 报错） |
@@ -39,3 +39,10 @@
 - 正式引导程序下，ZIP 经 USB OTA 从 ota_0 切换到 ota_1，verified=1、otaPhase=4。校时和管理密钥回读成功。实测 ota_1 上固定地址直刷被拒绝。
 - 最终使用 Python 核心调用新 EXE 的 esptool worker 再次实刷合并镜像，四段写入校验通过。配置导出文本和管理密钥与本次刷写前一致。最终 ota_0、verified=1、phase=3，历史高水位从测试开始的 75569 增至 77059，未逐条比较历史内容。
 - 主机回归覆盖默认模板附加密码、取消后阻止格式化、文件变化、摘要缺失、端口变化、重启错误和存储模式等。未在实机清除 NVS、格式化历史或强制回滚。GUI 完成实例化测试，未逐按钮测试。
+
+## 第二轮修复与验证
+
+- 向导开启 SSID 或设备名脱敏时写入 0，回读时反向映射。旧模板的开关沿用界面含义。旧版本从设备回读的模板可能记录了相反的开关，批量部署前请重新回读。
+- 从设备生成的模板保留网络策略、Wi-Fi 管理开关和开窗时长。旧模板缺失的网络参数需要重新回读。选择关闭 Wi-Fi 时同步关闭 Wi-Fi 管理。
+- 勾选校时后，重启重连时再次校时并检查 trusted。恢复配置包时每次提交前检查取消请求，已提交的对象保留。
+- 本轮通过 20 项主机测试、Tk 模板加载与重置检查、Windows 单文件构建和 worker 版本检查。上节的实机结果属于前一版，本轮未重新烧录硬件。
