@@ -5,7 +5,8 @@
 ## 安装与连接
 
 1. **核对硬件**：目标为 16 MiB Flash、8 MiB PSRAM 的 ESP32-C5。实测 USB 接口为芯片原生 USB Serial/JTAG，Windows 可用 `python -m serial.tools.list_ports -v` 核对端口，示例中的 `COM6` 需按实际替换。
-2. **开箱即用热点直连（推荐）**：正式固件默认开启 `CONFIG_PROBE_QUICKSTART_AP=y`。全新烧录（或恢复默认配置重启）后，插电即自动发出 SoftAP 热点 **`RF-Probe`**（WPA2 密码 **`rfprobe123`**，默认区域 `US`、时区 `CST-8`）。手机或电脑连上热点后，浏览器打开 **`http://192.168.4.1`** 自动通过 `/bootstrap` 完成直连，无需安装 Python 或手输 32 位密钥。
+2. **图形化一键 USB 安装与设置向导（PR14，推荐新板装机）**：连接 USB 后运行 `dist/RF-Probe-Flasher.exe`（免 Python，可经 `python tools/build_flasher_exe.py` 构建）或双击 [tools/start_flasher.bat](../tools/start_flasher.bat)（源码：`python tools/flasher.py`）。支持单文件合并固件（`rf-probe-c5-*-merged.bin`）、发布包（`rf-probe-c5-*.zip`）或 `rf_probe.bin`，自动校验芯片型号（ESP32-C5 16 MB）、分区表/引导程序与镜像摘要；合并镜像按区间写入并默认跳过 NVS 保留既有配置。向导提供 5 个自定义选项卡（基础与启动、工作模式与无线采集、网络/Wi-Fi 与隐私脱敏、离线存储与压缩、高级与批量部署），支持保存/加载本地装机模板、从设备回读配置、自动校时、一键复制 32 位管理密钥与串口重枚举自动跟踪。详见 [PR14 交付与验证](PR14_walkthrough.md)。
+3. **开箱即用热点直连（推荐）**：正式固件默认开启 `CONFIG_PROBE_QUICKSTART_AP=y`。全新烧录（或恢复默认配置重启）后，插电即自动发出 SoftAP 热点 **`RF-Probe`**（WPA2 密码 **`rfprobe123`**，默认区域 `US`、时区 `CST-8`）。手机或电脑连上热点后，浏览器打开 **`http://192.168.4.1`** 自动通过 `/bootstrap` 完成直连，无需安装 Python 或手输 32 位密钥。
 3. **三档免密直连策略与密钥管理**：在「首次设置 → 网页免密直连与密钥管理」可随时切换并持久化生效（无需重启）：
    - `0 · 关闭`：禁用免密引导，所有 Wi-Fi 访问均须 32 位管理密钥；
    - `1 · 仅热点免密（默认）`：仅纯 SoftAP（`192.168.4.x`）自动免密直连，切到 STA 路由器后自动恢复 32 位密钥校验；
