@@ -7,6 +7,8 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+import threading
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,7 +57,9 @@ class FakeClient:
     async def call(self, cmd: str, **params):
         self.state["calls"].append((cmd, params))
         if cmd == "status":
-            return {"error": 0, "version": "0.5.0-rc3", "apBootstrap": self.state["bootstrap"]}
+            return {"error": 0, "firmware": "0.5.0-rc3", "apBootstrap": self.state["bootstrap"]}
+        if cmd == "cap":
+            return {"commands": "status config patch validate time"}
         if cmd == "config":
             text = "\n".join(f"{k}={v}" for k, v in self.state["cfg"].items())
             return {"error": 0, "rev": self.state["rev"], "text": text}
@@ -88,6 +92,90 @@ class FakeClient:
 
 
 class FlasherCoreTests(unittest.TestCase):
+    def test_merged_write_ranges_and_mutation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "merged.bin"
+            path.write_bytes(_make_merged_image())
+            fw = fc.inspect_firmware(path)
+
+            def capture(cmd, **kwargs):
+                pairs = cmd[cmd.index("16MB") + 1:]
+                for addr, file in zip(pairs[::2], pairs[1::2]):
+                    start = int(addr, 16)
+                    end = start + Path(file).stat().st_size
+                    self.assertTrue(end <= 0x9000 or start >= 0x1d000)
+                return 0, ""
+
+            with patch.object(fc, "_run_subprocess", side_effect=capture) as runner:
+                fc._write_image("fake", fw)
+                path.write_bytes(_make_merged_image() + b"x")
+                with self.assertRaises(ValueError):
+                    fc._write_image("fake", fw, erase_nvs=True)
+                self.assertEqual(runner.call_count, 1)
+
+    def test_patch_secrets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.json"
+            profile = fc.SetupProfile(extra_kv_text="net.key =secret1\nnet.key2=secret2\nnet.apkey=secret3\nnet.mode=2")
+            fc.save_template(profile, path)
+            self.assertNotIn("secret", path.read_text("utf8"))
+            self.assertEqual(fc.load_template(path).extra_kv_text, "net.mode=2")
+
+    def test_cancel_before_format(self):
+        event = threading.Event()
+        state = dict(calls=[], bootstrap=0, rev=1, cfg={})
+
+        class CancelClient(FakeClient):
+            async def call(self, cmd, **kw):
+                if cmd == "time":
+                    event.set()
+                return await super().call(cmd, **kw)
+
+        with self.assertRaisesRegex(RuntimeError, "中止"):
+            fc.provision_device("fake", fc.SetupProfile(format_history=True),
+                                cancel_event=event, client_factory=lambda _: CancelClient(state))
+        self.assertNotIn("format", [cmd for cmd, _ in state["calls"]])
+
+    def test_ota_confirmation_and_slot(self):
+        states = iter([dict(slot="ota_0"), dict(slot="ota_1", otaPhase=3),
+                       dict(slot="ota_1", verified=1, otaPhase=4)])
+
+        class BootClient(FakeClient):
+            async def call(self, cmd, **kw):
+                return next(states)
+        with patch.object(fc.time, "sleep"):
+            st = fc.wait_for_device("fake", client_factory=BootClient, expected_slot="ota_1",
+                                    require_verified=True)
+        self.assertEqual(st["otaPhase"], 4)
+
+    def test_port_reenumeration(self):
+        ports = [fc.PortInfo("COM6", "", "SER=other"), fc.PortInfo("COM9", "", "SER=original")]
+        with patch.object(fc, "list_usb_ports", return_value=ports):
+            self.assertEqual(fc.resolve_port("COM6", "SER=original"), "COM9")
+            with self.assertRaises(RuntimeError):
+                fc.resolve_port("COM6", "SER=absent")
+
+    def test_reboot_error(self):
+        state = dict(calls=[], bootstrap=0, rev=1, cfg={})
+
+        class RejectClient(FakeClient):
+            async def call(self, cmd, **kw):
+                if cmd == "reboot":
+                    return {"error": 1}
+                return await super().call(cmd, **kw)
+
+        with self.assertRaisesRegex(RuntimeError, "拒绝重启"):
+            fc.provision_device("fake", fc.SetupProfile(device_name="test"),
+                                client_factory=lambda _: RejectClient(state))
+
+    def test_storage_values(self):
+        from flasher import STORAGE_MODE_CHOICES
+        for label, value in STORAGE_MODE_CHOICES[2:]:
+            self.assertEqual(value, "1" if "RAM" in label else "2")
+        for size in (256, 511, 512, 16384, 16385):
+            errors = fc.validate_profile(fc.SetupProfile(storage_block_bytes=str(size)))
+            self.assertEqual(bool(errors), not 512 <= size <= 16384)
+
     def test_inspect_merged_bin(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "rf-probe-merged.bin"
@@ -143,6 +231,12 @@ class FlasherCoreTests(unittest.TestCase):
             self.assertEqual(fw.version, "0.5.0-rc3")
 
             bad = Path(tmp) / "bad.zip"
+            for manifest in (b"", sums.splitlines()[0]):
+                with ZipFile(bad, "w") as zf:
+                    for name, content in files.items():
+                        zf.writestr(name, manifest if name == "SHA256SUMS" else content)
+                with self.assertRaises(ValueError):
+                    fc.inspect_firmware(bad)
             files["rf_probe.bin"] = _make_app_image("rf_probe", "0.9.9-bad")
             with ZipFile(bad, "w") as zf:
                 for k, v in files.items():
@@ -259,7 +353,7 @@ class FlasherCoreTests(unittest.TestCase):
         self.assertNotIn(state["key"], joined)
 
         st, read_prof = fc.read_device_into_profile("COM99", client_factory=lambda _p: FakeClient(state))
-        self.assertEqual(st["version"], "0.5.0-rc3")
+        self.assertEqual(st["firmware"], "0.5.0-rc3")
         self.assertEqual(read_prof.device_name, "probe-new")
         self.assertEqual(read_prof.ap_bootstrap, "0")
 

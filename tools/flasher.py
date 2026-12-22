@@ -45,7 +45,7 @@ from flasher_core import (
     resolve_offline_ui,
     save_template,
     validate_profile,
-    wait_for_device,
+    SECRET_CONFIG_KEYS,
 )
 
 # Display-label <-> internal-value mappings for dropdowns.
@@ -123,8 +123,8 @@ STORAGE_PRESET_CHOICES = [
 STORAGE_MODE_CHOICES = [
     ("保持默认", "keep"),
     ("0 · 混合模式（RAM 缓存 + Flash 落盘）", "0"),
-    ("1 · 仅 Flash", "1"),
-    ("2 · 仅 RAM（断电丢失）", "2"),
+    ("1 · 仅 RAM（断电丢失）", "1"),
+    ("2 · 仅 Flash", "2"),
 ]
 COMPRESSION_CHOICES = [
     ("保持默认", "keep"),
@@ -792,8 +792,8 @@ class FlasherApp:
             return
 
         def _work() -> None:
-            self._set_busy(True)
             self.cancel_event.clear()
+            self._set_busy(True)
             self._set_progress(15.0, "正在检测芯片...")
             try:
                 info = probe_chip(port, log_cb=self._append_log, cancel_event=self.cancel_event)
@@ -825,7 +825,7 @@ class FlasherApp:
             try:
                 st, profile = read_device_into_profile(port)
                 self.root.after(0, lambda: self._apply_profile_to_ui(profile))
-                self._append_log(f"已从 {port} 读取配置（固件 {st.get('version', '?')}）。")
+                self._append_log(f"已从 {port} 读取配置（固件 {st.get('firmware', '?')}）。")
                 self._set_progress(100.0, "读取完成")
             except Exception as exc:
                 self._append_log(f"读取失败：{exc}")
@@ -854,6 +854,8 @@ class FlasherApp:
             return
         profile = self._collect_profile()
         has_secret = bool(profile.ap_password or profile.sta_password or profile.backup_password)
+        has_secret |= any(line.partition("=")[0].strip() in SECRET_CONFIG_KEYS
+                          for line in profile.extra_kv_text.splitlines())
         include_secrets = False
         if has_secret:
             include_secrets = messagebox.askyesno(
@@ -903,17 +905,10 @@ class FlasherApp:
         fw = self.firmware
 
         def _work() -> None:
-            self._set_busy(True)
             self.cancel_event.clear()
+            self._set_busy(True)
             try:
-                if mode in ("full", "app_flash"):
-                    self._set_progress(5.0, "检测芯片")
-                    chip = probe_chip(port, log_cb=self._append_log, cancel_event=self.cancel_event)
-                    msg = f"{chip.chip} / {chip.flash_size}" + (f" / {chip.mac}" if chip.mac else "")
-                    self.root.after(0, lambda: self.chip_status_var.set(msg))
-
-                self._set_progress(10.0, "烧录固件")
-                flash_firmware(
+                active_port = flash_firmware(
                     port, fw, mode=mode, erase_nvs=erase_nvs,
                     progress_cb=lambda pct, lbl: self._set_progress(10.0 + pct * 0.55, lbl),
                     log_cb=self._append_log,
@@ -921,11 +916,8 @@ class FlasherApp:
                 )
 
                 if profile.enabled:
-                    self._set_progress(68.0, "等待设备重启")
-                    time.sleep(2.5)
-                    wait_for_device(port, timeout_s=22.0, log_cb=self._append_log, cancel_event=self.cancel_event)
                     result = provision_device(
-                        port, profile,
+                        active_port, profile,
                         log_cb=self._append_log,
                         progress_cb=lambda pct, lbl: self._set_progress(72.0 + pct * 0.28, lbl),
                         cancel_event=self.cancel_event,
@@ -962,8 +954,8 @@ class FlasherApp:
                 return
 
         def _work() -> None:
-            self._set_busy(True)
             self.cancel_event.clear()
+            self._set_busy(True)
             try:
                 result = provision_device(
                     port, profile,
@@ -984,12 +976,17 @@ class FlasherApp:
 
     def _show_result(self, result: ProvisionResult, profile: SetupProfile) -> None:
         self.last_key = result.key
-        ver = result.status.get("version", "?")
-        ap_name = profile.ap_ssid or "RF-Probe"
+        ver = result.status.get("firmware", "?")
+        st = result.status
+        scheme = "https" if st.get("httpsRunning") else "http"
+        addresses = [st[k] for k in ("apIP", "ip") if st.get(k) and st[k] != "0.0.0.0"]
+        connection = "USB 已连接"
+        if st.get("web") and addresses:
+            connection += "  |  Web IP " + ", ".join(addresses) + f" ({scheme.upper()})"
         summary = (
             f"已完成！固件：{ver}  |  已写入配置：{len(result.applied_keys)} 项  |  "
             f"已校时：{'是' if result.time_synced else '否'}  |  已重启：{'是' if result.rebooted else '否'}\n"
-            f"默认热点：{ap_name}（打开 http://192.168.4.1 管理）"
+            f"{connection}"
             + ("  |  32 位管理密钥已就绪（点击右侧按钮复制）" if result.key else "")
         )
 

@@ -78,6 +78,7 @@ class FirmwareInfo:
     flash_pairs: list[tuple[str, str]] = field(default_factory=list)
     app_only_pairs: list[tuple[str, str]] = field(default_factory=list)
     note: str = ""
+    sibling_hashes: tuple[str, ...] = ()
     zip_member_app: str = "rf_probe.bin"
 
     def kind_label(self) -> str:
@@ -289,6 +290,8 @@ def _parse_sha256sums(text: str) -> dict[str, str]:
         digest, name = parts[0].lower(), parts[1].strip().lstrip("*")
         if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
             raise ValueError(f"SHA256SUMS 摘要无效：{digest!r}")
+        if name in out:
+            raise ValueError("重复校验项")
         out[name] = digest
     return out
 
@@ -323,6 +326,8 @@ def inspect_firmware(path: str | Path) -> FirmwareInfo:
                 if missing:
                     raise ValueError(f"发布包缺少必要文件：{', '.join(missing)}")
                 sums = _parse_sha256sums(zf.read("SHA256SUMS").decode("utf8"))
+                if len(names) != len(zf.namelist()) or not (names - {"SHA256SUMS"}) <= sums.keys():
+                    raise ValueError("发布包存在重复文件或 SHA256SUMS 不完整")
                 for name, expected in sums.items():
                     if name not in names:
                         raise ValueError(f"发布包缺少 SHA256SUMS 声明的文件：{name}")
@@ -389,6 +394,7 @@ def inspect_firmware(path: str | Path) -> FirmwareInfo:
                 size=size,
                 sha256=sha256_bytes(data),
                 can_full_install=True,
+                sibling_hashes=tuple(map(sha256_file, (sibling_bl, sibling_pt, sibling_ota))),
                 flash_pairs=[
                     ("0x2000", str(sibling_bl)),
                     ("0x8000", str(sibling_pt)),
@@ -436,7 +442,7 @@ def parse_esptool_progress(line: str) -> float | None:
     """Parse percentage progress (0..100) from a line of esptool output."""
     m = re.search(r"\((\d{1,3})\s*%\)", line)
     if not m:
-        m = re.search(r"\b(\d{1,3})\s*%", line)
+        m = re.search(r"\b(\d{1,3})(?:\.\d+)?\s*%", line)
     if not m:
         return None
     val = int(m.group(1))
@@ -506,7 +512,66 @@ def probe_chip(
     return parse_flash_id_output(out)
 
 
-def flash_firmware(
+def check_cancel(event):
+    if event and event.is_set():
+        raise RuntimeError("用户已中止操作。")
+
+
+def usb_identity(port):
+    return next((p.hwid for p in list_usb_ports() if p.device == port and "SER=" in p.hwid), "")
+
+
+def resolve_port(port, identity):
+    if not identity:
+        return port
+    matches = [p.device for p in list_usb_ports() if p.hwid == identity]
+    if len(matches) != 1:
+        raise RuntimeError("等待原 USB 设备重新枚举")
+    return matches[0]
+
+
+def flash_firmware(port: str, fw: FirmwareInfo, mode: str = "full", erase_nvs: bool = False,
+                   progress_cb: ProgressFn | None = None, log_cb: LogFn | None = None,
+                   cancel_event: threading.Event | None = None) -> str:
+    """Return the current USB port only after the expected image has booted."""
+    check_cancel(cancel_event)
+    identity = usb_identity(port)
+    slot = "ota_0"
+    if mode in ("app_flash", "app_ota"):
+        current = wait_for_device(port, cancel_event=cancel_event, identity=identity)
+        if current.get("slot") not in ("ota_0", "ota_1"):
+            raise RuntimeError("无法确定当前 OTA 槽位")
+        if mode == "app_flash" and current["slot"] != "ota_0":
+            raise RuntimeError("当前运行 ota_1，请使用 USB OTA 更新")
+        if mode == "app_ota":
+            slot = "ota_1" if current["slot"] == "ota_0" else "ota_0"
+            if current.get("phase"):
+                raise RuntimeError("请先停止采集再执行 USB OTA")
+    if mode != "app_ota":
+        probe_chip(port, log_cb, cancel_event)
+        time.sleep(1)
+    deadline = time.monotonic() + 20
+    while True:
+        check_cancel(cancel_event)
+        try:
+            port = resolve_port(port, identity)
+            break
+        except RuntimeError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.3)
+    _write_image(port, fw, mode, erase_nvs,
+                 progress_cb, log_cb, cancel_event)
+    if log_cb:
+        log_cb("等待重启，核对固件版本、启动槽位及自检结果")
+    time.sleep(3)
+    wait_for_device(port, timeout_s=75 if mode == "app_ota" else 20,
+                    identity=identity, expected_slot=slot, expected_version=fw.version,
+                    require_verified=mode == "app_ota", cancel_event=cancel_event)
+    return resolve_port(port, identity)
+
+
+def _write_image(
     port: str,
     fw: FirmwareInfo,
     mode: str = "full",
@@ -523,6 +588,9 @@ def flash_firmware(
     if mode in ("app_flash", "app_ota") and fw.kind == "merged_bin":
         raise ValueError("单文件合并固件请使用「全新安装」模式。")
 
+    check_cancel(cancel_event)
+    if inspect_firmware(fw.path) != fw:
+        raise ValueError("固件文件已变化，请重新选择")
     if mode == "app_ota":
         if fw.kind == "release_zip":
             with ZipFile(fw.path, "r") as zf:
@@ -536,11 +604,28 @@ def flash_firmware(
         tmp_dir = Path(tmp)
         if fw.kind == "release_zip":
             with ZipFile(fw.path, "r") as zf:
-                zf.extractall(tmp_dir)
+                for name in REQUIRED_IMAGES.values():
+                    zf.extract(name, tmp_dir)
             base_pairs = fw.flash_pairs if mode == "full" else fw.app_only_pairs
             resolved_pairs = [(addr, str(tmp_dir / rel)) for addr, rel in base_pairs]
         else:
             resolved_pairs = fw.flash_pairs if mode == "full" else fw.app_only_pairs
+
+        if fw.kind == "merged_bin":
+            # Never pass NVS padding to write-flash, which erases every covered sector.
+            image = fw.path.read_bytes()
+            resolved_pairs = []
+            for start, end in ((0x2000, 0x8000), (0x8000, 0x9000), (0x1d000, 0x1f000), (0x20000, len(image))):
+                part = tmp_dir / f"{start:x}.bin"
+                part.write_bytes(image[start:end])
+                resolved_pairs.append((hex(start), str(part)))
+
+        check_cancel(cancel_event)
+        limits = {0x2000: 0x8000, 0x8000: 0x9000, 0x1d000: 0x1f000, 0x20000: 0x420000}
+        for address, filename in resolved_pairs:
+            start = int(address, 16)
+            if not 0 < Path(filename).stat().st_size <= limits[start] - start:
+                raise ValueError(f"镜像超出分区范围：{address}")
 
         if mode == "full" and erase_nvs:
             if log_cb:
@@ -554,6 +639,7 @@ def flash_firmware(
             if code != 0:
                 raise RuntimeError(f"清除 NVS 失败（esptool 退出码 {code}）。")
 
+        check_cancel(cancel_event)
         flat_pairs: list[str] = []
         for addr, fpath in resolved_pairs:
             flat_pairs.extend([addr, fpath])
@@ -598,6 +684,7 @@ def ota_update_usb(
         if log_cb:
             log_cb(f"正在通过 USB OTA 上传应用镜像（{total} 字节）...")
         async with factory(port) as c:
+            check_cancel(cancel_event)
             res = await c.call("ota.begin", size=total, sha256=digest, confirm="INSTALL")
             if res.get("error"):
                 raise RuntimeError(f"ota.begin 失败：{res.get('message', res)}")
@@ -621,12 +708,17 @@ def ota_update_usb(
                 if progress_cb:
                     pct = min(100.0, (pos + len(chunk)) * 100.0 / total)
                     progress_cb(pct, f"USB OTA 上传 {int(pct)}%")
+            if cancel_event and cancel_event.is_set():
+                await c.call("ota.cancel", otaSession=sess)
+                check_cancel(cancel_event)
             res = await c.call("ota.end", otaSession=sess)
             if res.get("error"):
                 raise RuntimeError(f"ota.end 失败：{res.get('message', res)}")
             if log_cb:
                 log_cb("OTA 校验完成，正在重启设备切换槽位...")
-            await c.call("reboot")
+            reboot = await c.call("reboot")
+            if reboot.get("error"):
+                raise RuntimeError("设备拒绝重启")
 
     asyncio.run(_run())
 
@@ -682,8 +774,8 @@ def validate_profile(profile: SetupProfile) -> list[str]:
     if profile.storage_block_bytes != "keep":
         try:
             blk = int(profile.storage_block_bytes)
-            if blk != 0 and not 256 <= blk <= 65536:
-                errors.append("HR4 块大小须为 0（HR3）或 256–65536 字节。")
+            if blk != 0 and not 512 <= blk <= 16384:
+                errors.append("HR4 块大小须为 0（HR3）或 512–16384 字节。")
         except ValueError:
             errors.append("HR4 块大小必须是整数。")
     if profile.extra_kv_text.strip():
@@ -856,6 +948,10 @@ def save_template(profile: SetupProfile, path: str | Path, include_secrets: bool
     if not include_secrets:
         for secret_field in SECRET_PROFILE_FIELDS:
             data[secret_field] = ""
+        data["extra_kv_text"] = "\n".join(
+            line for line in profile.extra_kv_text.splitlines()
+            if line.partition("=")[0].strip() not in SECRET_CONFIG_KEYS
+        )
     payload = {
         "format": "rf-probe-flasher-template-1",
         "includesSecrets": bool(include_secrets),
@@ -893,6 +989,10 @@ def wait_for_device(
     log_cb: LogFn | None = None,
     cancel_event: threading.Event | None = None,
     client_factory: Callable[[str], Any] | None = None,
+    identity: str = "",
+    expected_slot: str = "",
+    expected_version: str = "",
+    require_verified: bool = False,
 ) -> dict[str, Any]:
     """Poll USB port until RP1 status responds after reboot."""
     from probe import Client
@@ -904,7 +1004,7 @@ def wait_for_device(
         log_cb(f"等待设备重启并恢复 USB 连接（{port}，最长 {int(timeout_s)} 秒）...")
 
     async def _probe_once() -> dict[str, Any]:
-        async with factory(port) as c:
+        async with factory(resolve_port(port, identity)) as c:
             res = await c.call("status")
             if res.get("error"):
                 raise RuntimeError(res.get("message", "status error"))
@@ -914,7 +1014,18 @@ def wait_for_device(
         if cancel_event and cancel_event.is_set():
             raise RuntimeError("用户已中止操作。")
         try:
-            return asyncio.run(_probe_once())
+            st = asyncio.run(_probe_once())
+            if expected_slot and st.get("slot") != expected_slot:
+                raise RuntimeError("启动槽位不符，可能已回滚")
+            if expected_version and st.get("firmware") != expected_version:
+                raise RuntimeError("运行固件版本不符")
+            if require_verified and st.get("otaState") == 0xffffffff:
+                raise ValueError("OTA 状态未定义，无法确认自检。请检查引导程序是否支持回滚。")
+            if st.get("otaPhase") in (2, 3) or (require_verified and not st.get("verified")):
+                raise RuntimeError("等待 OTA 自检确认")
+            return st
+        except ValueError:
+            raise
         except Exception as exc:
             last_err = exc
             time.sleep(0.8)
@@ -940,6 +1051,8 @@ def provision_device(
 
     factory = client_factory or (lambda p: Client(p))
 
+    identity = usb_identity(port) if not client_factory else ""
+
     def _log(msg: str) -> None:
         if log_cb:
             log_cb(redact_message(msg))
@@ -947,6 +1060,8 @@ def provision_device(
     def _prog(pct: float, label: str) -> None:
         if progress_cb:
             progress_cb(pct, label)
+
+    check_cancel(cancel_event)
 
     async def _apply() -> tuple[dict[str, Any], str, bool, list[str], bool, bool, bool, bool, int | None]:
         time_synced = False
@@ -961,15 +1076,19 @@ def provision_device(
             status = await c.call("status")
             if status.get("error"):
                 raise RuntimeError(f"读取设备状态失败：{status.get('message', status)}")
+            cap = await c.call("cap")
+            if cap.get("error") or "config" not in cap.get("commands", "").split():
+                raise RuntimeError("无法确认设备配置能力")
             cfg = await c.call("config")
             if cfg.get("error"):
                 raise RuntimeError(f"读取设备配置失败：{cfg.get('message', cfg)}")
             rev = cfg["rev"]
-            _log(f"已连接设备：固件 {status.get('version', '?')}，当前修订号 rev={rev}")
+            _log(f"已连接设备：固件 {status.get('firmware', '?')}，当前修订号 rev={rev}")
 
             if profile.settings_bundle_path:
                 _prog(25.0, "导入配置包")
                 _log("正在导入 settings.json 配置包...")
+                check_cancel(cancel_event)
                 res = await probe_settings.restore(c, Path(profile.settings_bundle_path))
                 if res.get("error"):
                     raise RuntimeError(f"导入配置包失败：{res.get('message', res)}")
@@ -980,6 +1099,7 @@ def provision_device(
             if profile.sync_time:
                 _prog(35.0, "同步时间")
                 utc_s = str(int(time.time()))
+                check_cancel(cancel_event)
                 res = await c.call("time", utc=utc_s)
                 if res.get("error"):
                     raise RuntimeError(f"同步时间失败：{res.get('message', res)}")
@@ -1009,6 +1129,7 @@ def provision_device(
                 vres = await c.call("validate", rev=rev, text=patch_text)
                 if vres.get("error"):
                     raise RuntimeError(f"配置校验未通过：{vres.get('message', vres)}")
+                check_cancel(cancel_event)
                 pres = await c.call("patch", rev=rev, text=patch_text)
                 if pres.get("error"):
                     raise RuntimeError(f"配置保存失败：{pres.get('message', pres)}")
@@ -1019,6 +1140,7 @@ def provision_device(
             if profile.ap_bootstrap != "keep":
                 _prog(65.0, "设置免密策略")
                 mode_val = int(profile.ap_bootstrap)
+                check_cancel(cancel_event)
                 bres = await c.call("ap.bootstrap", mode=mode_val)
                 if bres.get("error"):
                     raise RuntimeError(f"设置免密直连策略失败：{bres.get('message', bres)}")
@@ -1029,6 +1151,7 @@ def provision_device(
                 _prog(75.0, "安装 TLS 证书")
                 cert_pem = Path(profile.tls_cert_path).read_text(encoding="utf8")
                 key_pem = Path(profile.tls_key_path).read_text(encoding="utf8")
+                check_cancel(cancel_event)
                 tres = await c.call("tls.install", cert=cert_pem, key=key_pem, confirm="REPLACE TLS")
                 if tres.get("error"):
                     raise RuntimeError(f"安装 TLS 证书失败：{tres.get('message', tres)}")
@@ -1038,6 +1161,7 @@ def provision_device(
             if profile.format_history:
                 _prog(82.0, "格式化历史分区")
                 _log("正在格式化历史分区...")
+                check_cancel(cancel_event)
                 fres = await c.call("format", confirm="ERASE HISTORY")
                 if fres.get("error"):
                     raise RuntimeError(f"格式化历史分区失败：{fres.get('message', fres)}")
@@ -1049,12 +1173,17 @@ def provision_device(
             if need_reboot:
                 _prog(88.0, "重启设备使设置生效")
                 _log("已修改系统或网络参数，正在重启设备使设置生效...")
-                await c.call("reboot")
+                check_cancel(cancel_event)
+                reboot = await c.call("reboot")
+                if reboot.get("error"):
+                    raise RuntimeError("设备拒绝重启")
             else:
                 kres = await c.call("key")
                 if not kres.get("error"):
                     key_val = str(kres.get("key", ""))
                 status = await c.call("status")
+                if status.get("error"):
+                    raise RuntimeError("无法确认设备最终状态")
 
             return (
                 status,
@@ -1087,11 +1216,11 @@ def provision_device(
             timeout_s=20.0,
             log_cb=_log,
             cancel_event=cancel_event,
-            client_factory=factory,
+            client_factory=factory, identity=identity,
         )
 
         async def _read_key() -> str:
-            async with factory(port) as c:
+            async with factory(resolve_port(port, identity)) as c:
                 kres = await c.call("key")
                 return "" if kres.get("error") else str(kres.get("key", ""))
 
@@ -1100,6 +1229,7 @@ def provision_device(
         except Exception:
             key_val = ""
 
+    check_cancel(cancel_event)
     _prog(100.0, "初始化设置完成")
     return ProvisionResult(
         status=status,
