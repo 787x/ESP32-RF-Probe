@@ -4204,9 +4204,16 @@
             labDraft.sort((a, b) => a.id - b.id);
           }
           labDirty = labListDirty();
-          labState = await rpc("beacon.status");
-          await refresh();
+          // Commit the selection and form together before any fallible status request.
+          labState = null;
           render();
+          try {
+            labState = await rpc("beacon.status");
+            $("labStatus").innerHTML = labSummary();
+            await refresh();
+          } catch (e) {
+            toast("写入成功，但状态刷新失败：" + e.message);
+          }
           return;
         }
         return reloadWrittenLab();

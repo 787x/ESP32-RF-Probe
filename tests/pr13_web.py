@@ -100,6 +100,23 @@ def main():
         assert js("rev===labRev && !labLoadError")
         assert js("JSON.stringify(lab)").encode() == backup
         page.select_option("#labSelect", "0")
+        js("""() => {
+            rpc = async (k,a) => {
+                if (k === 'beacon.status') throw Error('timeout');
+                return originalRpc(k,a);
+            };
+        }""")
+        action("copy")
+        assert page.input_value("#labSelect") == "2"
+        assert "状态刷新失败" in js("messages.at(-1)")
+        page.fill("#lab-note", "copy only")
+        action("save")
+        assert js("db[2].note==='copy only' && db[0].note!=='copy only'")
+        action("delete")
+        assert page.input_value("#lab-note") == ""
+        assert page.locator('[data-lab-row="2"]').count() == 0
+        js("() => { rpc=originalRpc; }")
+        page.select_option("#labSelect", "0")
         for field, low, high in [("count", 1, 32), ("start", 0, 999)]:
             selector = "#labB-" + field
             for value in ("", str(low-1), "1.5", str(high+1)):
