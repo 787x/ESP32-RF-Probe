@@ -120,6 +120,7 @@ class SetupProfile:
     ieee_energy: str = "keep"
 
     # Tab 3: 网络、Wi-Fi 与安全
+    preset_baseline: dict[str, str] = field(default_factory=dict)
     network_snapshot: dict[str, str] = field(default_factory=dict)
     net_mode: str = "keep"  # "keep" or "0".."3"
     ap_ssid: str = ""
@@ -309,6 +310,24 @@ def _parse_flash_args(text: str) -> list[tuple[str, str]]:
     return pairs
 
 
+def _verify_image(data: bytes, *, padded=False) -> None:
+    from esptool.bin_image import LoadFirmwareImage
+
+    try:
+        image = LoadFirmwareImage("esp32c5", data)
+        valid = (image.chip_id == 23 and image.append_digest and image.segments
+                 and image.checksum == image.calculate_checksum()
+                 and image.stored_digest == image.calc_digest)
+        if valid:
+            payload_end = 24 + sum(8 + len(seg.data) for seg in image.segments)
+            end = (payload_end // 16 + 1) * 16 + 32
+            if end == len(data) or (padded and not data[end:].strip(b"\xff")):
+                return
+    except Exception as exc:
+        raise ValueError("ESP32-C5 镜像无效或截断") from exc
+    raise ValueError("ESP32-C5 镜像校验和、摘要或长度不匹配")
+
+
 def inspect_firmware(path: str | Path) -> FirmwareInfo:
     """Identify and validate a merged .bin, release .zip, or app .bin file."""
     p = Path(path).resolve()
@@ -339,11 +358,13 @@ def inspect_firmware(path: str | Path) -> FirmwareInfo:
                 expected_pairs = sorted((k.lower(), v) for k, v in REQUIRED_IMAGES.items())
                 if sorted(pairs) != expected_pairs:
                     raise ValueError("发布包 flash_args 分区映射与 ESP32-C5 16MB 规范不符。")
+                _verify_image(zf.read("bootloader/bootloader.bin"))
                 app_data = zf.read("rf_probe.bin")
         except BadZipFile as exc:
             raise ValueError("无效或已损坏的 ZIP 发布包。") from exc
         if not app_data or app_data[0] != ESP_IMAGE_MAGIC:
             raise ValueError("发布包内 rf_probe.bin 镜像头无效。")
+        _verify_image(app_data)
         project, version = _parse_app_desc(app_data, 0)
         if project != "rf_probe":
             raise ValueError(f"发布包项目名不匹配：预期 rf_probe，实际 {project!r}")
@@ -362,6 +383,8 @@ def inspect_firmware(path: str | Path) -> FirmwareInfo:
 
     data = p.read_bytes()
     if len(data) > 0x20080 and data[0x2000] == ESP_IMAGE_MAGIC and data[0x8000:0x8002] == PARTITION_MAGIC and data[0x20000] == ESP_IMAGE_MAGIC:
+        _verify_image(data[0x2000:0x8000], padded=True)
+        _verify_image(data[0x20000:])
         project, version = _parse_app_desc(data, 0x20000)
         if project != "rf_probe":
             raise ValueError(f"合并固件项目名不匹配：预期 rf_probe，实际 {project!r}")
@@ -379,6 +402,7 @@ def inspect_firmware(path: str | Path) -> FirmwareInfo:
         )
 
     if data[0] == ESP_IMAGE_MAGIC:
+        _verify_image(data)
         project, version = _parse_app_desc(data, 0)
         if project != "rf_probe":
             raise ValueError(f"应用固件项目名不匹配：预期 rf_probe，实际 {project!r}")
@@ -387,6 +411,7 @@ def inspect_firmware(path: str | Path) -> FirmwareInfo:
         sibling_pt = parent / "partition_table" / "partition-table.bin"
         sibling_ota = parent / "ota_data_initial.bin"
         if sibling_bl.is_file() and sibling_pt.is_file() and sibling_ota.is_file():
+            _verify_image(sibling_bl.read_bytes())
             return FirmwareInfo(
                 path=p,
                 kind="app_bin",
@@ -857,7 +882,7 @@ def build_patch_map(
             "reporting.push": "0",
         })
         if profile.work_mode == "silent_usb":
-            patch["net.policy"] = "4"
+            patch.update({"net.policy": "4", "transport.ble": "0", "reporting.summary": "0"})
         else:
             patch.update({
                 "transport.wifi": "1",
@@ -879,6 +904,7 @@ def build_patch_map(
             if pk.startswith("storage."):
                 patch[pk] = pv
 
+    preset_values = patch.copy()
     # 3. Tab 1 overrides
     if profile.device_name:
         patch["system.name"] = profile.device_name
@@ -958,6 +984,11 @@ def build_patch_map(
     if profile.storage_block_bytes != "keep":
         patch["storage.block_bytes"] = str(int(profile.storage_block_bytes))
 
+    # Unedited device values are defaults, not explicit overrides of a new preset.
+    for key, value in preset_values.items():
+        if key in profile.preset_baseline and patch.get(key) == profile.preset_baseline[key]:
+            patch[key] = value
+
     # 7. Tab 5 custom key=value overrides
     if profile.extra_kv_text.strip():
         patch.update(parse_config_kv(profile.extra_kv_text))
@@ -995,8 +1026,11 @@ def load_template(path: str | Path) -> SetupProfile:
     valid_keys = set(SetupProfile.__dataclass_fields__.keys())
     filtered = {k: v for k, v in fields.items() if k in valid_keys}
     profile = SetupProfile(**filtered)
-    if not isinstance(profile.network_snapshot, dict):
+    if not isinstance(profile.preset_baseline, dict) or not isinstance(profile.network_snapshot, dict):
         raise ValueError("模板网络参数无效")
+    if any(not k.startswith(("wifi_monitor.", "ble_monitor.", "ieee802154.", "storage.", "system.mode"))
+           or not isinstance(v, str) or not v.isdecimal() for k, v in profile.preset_baseline.items()):
+        raise ValueError("模板预设参数无效")
     return profile
 
 
@@ -1147,6 +1181,7 @@ def provision_device(
                     raise RuntimeError(f"读取预设 {pid} 失败：{pr.get('message', pr)}")
                 preset_cache[pid] = pr["text"]
 
+            restart_required = False
             patch = build_patch_map(profile, preset_fetcher=preset_cache.get)
             if patch:
                 _prog(50.0, "校验并写入配置")
@@ -1159,6 +1194,7 @@ def provision_device(
                 pres = await c.call("patch", rev=rev, text=patch_text)
                 if pres.get("error"):
                     raise RuntimeError(f"配置保存失败：{pres.get('message', pres)}")
+                restart_required = bool(pres.get("restart"))
                 rev = pres.get("rev", rev)
                 applied_keys = sorted(patch.keys())
                 _log("自定义配置已校验并保存至 NVS。")
@@ -1194,7 +1230,7 @@ def provision_device(
                 history_formatted = True
                 _log("历史分区已格式化。")
 
-            need_reboot = _needs_reboot(applied_keys, bundle_restored, tls_installed)
+            need_reboot = restart_required or _needs_reboot(applied_keys, bundle_restored, tls_installed)
             key_val = ""
             if need_reboot:
                 _prog(88.0, "重启设备使设置生效")
@@ -1268,6 +1304,8 @@ def provision_device(
             key_val = ""
 
     check_cancel(cancel_event)
+    if status.get("pendingRestart") and (not need_reboot or wait_after_reboot):
+        raise RuntimeError("设备仍报告需重启，配置未完全生效（pendingRestart）")
     if need_reboot and not wait_after_reboot:
         time_synced = False
     elif profile.sync_time and (status.get("error") or status.get("trusted") != 1):
@@ -1348,4 +1386,8 @@ def read_device_into_profile(
         storage_compression=kv.get("storage.compression", "keep"),
         storage_block_bytes=kv.get("storage.block_bytes", "keep"),
     )
+    profile.preset_baseline = {
+        k: v for k, v in build_patch_map(profile).items()
+        if k == "system.mode" or k.startswith(("wifi_monitor.", "ble_monitor.", "ieee802154.", "storage."))
+    }
     return st, profile

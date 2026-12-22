@@ -79,7 +79,7 @@ LOG_LEVEL_CHOICES = [
 WORK_MODE_CHOICES = [
     ("保持默认 / 仅用下方单项设置", "keep"),
     ("热点交互模式（待命 + SoftAP 热点）", "interactive"),
-    ("插电静默采集 · USB 取数（零射频发射 + 自动落盘）", "silent_usb"),
+    ("插电静默采集 · USB 取数（关闭 Wi-Fi 联网和 BLE 管理广播，自动落盘）", "silent_usb"),
     ("插电静默采集 · 定时开窗网页取数（自动落盘）", "silent_window"),
 ]
 RF_PRESET_CHOICES = [
@@ -174,6 +174,25 @@ class FlasherApp:
         self._configure_style()
         self._build_vars()
         self._build_ui()
+        # A deliberate edit wins even if the user selects the original value again.
+        for var, key in (
+            (self.sys_mode_var, "system.mode"),
+            (self.wifi_en_var, "wifi_monitor.enabled"),
+            (self.wifi_b24_var, "wifi_monitor.band24"),
+            (self.wifi_b5_var, "wifi_monitor.band5"),
+            (self.wifi_dfs_var, "wifi_monitor.dfs"),
+            (self.wifi_csi_var, "wifi_monitor.csi"),
+            (self.ble_en_var, "ble_monitor.enabled"),
+            (self.ieee_en_var, "ieee802154.enabled"),
+            (self.ieee_rx_var, "ieee802154.receive_enabled"),
+            (self.ieee_ed_var, "ieee802154.energy"),
+            (self.storage_en_var, "storage.enabled"),
+            (self.storage_mode_var, "storage.mode"),
+            (self.compression_var, "storage.compression"),
+            (self.block_bytes_var, "storage.block_bytes"),
+        ):
+            var.trace_add("write", lambda *_, k=key: self.preset_baseline.pop(k, None))
+        self.port_var.trace_add("write", self._clear_result)
         self.refresh_ports()
 
     def _configure_style(self) -> None:
@@ -223,6 +242,7 @@ class FlasherApp:
         self.ieee_ed_var = tk.StringVar(value=TRISTATE_CHOICES[0][0])
 
         # Tab 3: 网络、Wi-Fi 与安全
+        self.preset_baseline = {}
         self.network_snapshot = {}
         self.net_mode_var = tk.StringVar(value=NET_MODE_CHOICES[0][0])
         self.ap_ssid_var = tk.StringVar(value="")
@@ -609,6 +629,7 @@ class FlasherApp:
         self.busy = busy
 
         def _do() -> None:
+            self.port_combo.configure(state="disabled" if busy else "readonly")
             if busy:
                 self.btn_start.configure(text="中止当前操作", state="normal")
                 self.btn_apply_only.configure(state="disabled")
@@ -662,6 +683,7 @@ class FlasherApp:
             ieee_enabled=_value_for(TRISTATE_CHOICES, self.ieee_en_var.get()),
             ieee_rx=_value_for(TRISTATE_CHOICES, self.ieee_rx_var.get()),
             ieee_energy=_value_for(TRISTATE_CHOICES, self.ieee_ed_var.get()),
+            preset_baseline=dict(self.preset_baseline),
             network_snapshot=dict(self.network_snapshot),
             net_mode=_value_for(NET_MODE_CHOICES, self.net_mode_var.get()),
             ap_ssid=self.ap_ssid_var.get().strip(),
@@ -740,9 +762,19 @@ class FlasherApp:
         if p.extra_kv_text:
             self.extra_kv_widget.insert("1.0", p.extra_kv_text)
 
+        self.preset_baseline = dict(p.preset_baseline)
+
     # --- UI Events ---
 
+    def _clear_result(self, *_args):
+        self.last_key = ""
+        self.btn_copy_key.configure(state="disabled")
+        self.result_var.set("")
+
     def refresh_ports(self) -> None:
+        if self.busy:
+            return
+        self._clear_result()
         self.ports = list_usb_ports()
         labels = [p.label() for p in self.ports]
         self.port_combo["values"] = labels
@@ -811,6 +843,7 @@ class FlasherApp:
             finally:
                 self._set_busy(False)
 
+        self._clear_result()
         self.worker_thread = threading.Thread(target=_work, daemon=True)
         self.worker_thread.start()
 
@@ -837,6 +870,7 @@ class FlasherApp:
             finally:
                 self._set_busy(False)
 
+        self._clear_result()
         self.worker_thread = threading.Thread(target=_work, daemon=True)
         self.worker_thread.start()
 
@@ -937,6 +971,7 @@ class FlasherApp:
             finally:
                 self._set_busy(False)
 
+        self._clear_result()
         self.worker_thread = threading.Thread(target=_work, daemon=True)
         self.worker_thread.start()
 
@@ -974,6 +1009,7 @@ class FlasherApp:
             finally:
                 self._set_busy(False)
 
+        self._clear_result()
         self.worker_thread = threading.Thread(target=_work, daemon=True)
         self.worker_thread.start()
 

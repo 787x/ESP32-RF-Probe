@@ -17,14 +17,14 @@
 ## 打包产物（Windows 免 Python `.exe`）
 
 - **路径**：`d:\Projects\ESP32-C5-RF-Probe\dist\RF-Probe-Flasher.exe`
-- **大小**：38,999,356 字节
-- **SHA-256**：`404eef209a2ec01326d8fb885a884aa2d13af4889c6b363df1772af4ee928d61`
+- **大小**：39,002,744 字节
+- **SHA-256**：`0a07eb8202a09583734c4a20e98ce870edac863ad8b5f51dce8c0a62b2709c7a`
 
 ## 实际执行的验证与结果
 
 | 验证项 | 结果 |
 |---|---|
-| `python tests/check_flasher.py` | **通过**（20/20 测试通过，含真实 `esptool v5.7.0 merge-bin` 生成与回读校验） |
+| `python tests/check_flasher.py` | **通过**（24/24 测试通过，含真实 `esptool v5.7.0 merge-bin` 生成与回读校验） |
 | `tools/flasher.py` GUI 实例化冒烟测试 | **通过**（`GUI OK, default sync_time: True`） |
 | `python tools/build_flasher_exe.py` | **通过**（成功产出 `dist/RF-Probe-Flasher.exe`） |
 | `dist\RF-Probe-Flasher.exe --esptool-worker version` | **通过**（返回码 0，输出 `esptool v5.7.0`，无 stderr 报错） |
@@ -46,3 +46,10 @@
 - 从设备生成的模板保留网络策略、Wi-Fi 管理开关和开窗时长。旧模板缺失的网络参数需要重新回读。选择关闭 Wi-Fi 时同步关闭 Wi-Fi 管理。
 - 勾选校时后，重启重连时再次校时并检查 trusted。恢复配置包时每次提交前检查取消请求，已提交的对象保留。
 - 本轮通过 20 项主机测试、Tk 模板加载与重置检查、Windows 单文件构建和 worker 版本检查。上节的实机结果属于前一版，本轮未重新烧录硬件。
+
+## 第三轮修复与验证
+
+- 读取 ESP32-C5 应用和引导镜像时检查分段、校验和、附加 SHA-256 和长度。仅支持带摘要的本项目构建格式。摘要用于检测损坏，不能认证发布者。
+- 设备回读生成的模板会记录预设相关字段的原值。切换预设时保留手动修改，旧模板缺少原值信息，建议重新回读。USB 静默模式关闭 Wi-Fi 联网、BLE 管理广播和 BLE 摘要。高级补丁仍有最高优先级。
+- 串口切换、刷新或开始新操作时清除上一台设备的密钥和结果。遵循 patch 的 restart 标志并检查最终 pendingRestart。
+- 通过 24 项主机测试、现有 build-p5release 三种正式产物识别、Windows 单文件构建和 worker 版本检查。未重新烧录硬件或测量空口发射。
