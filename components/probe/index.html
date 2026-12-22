@@ -3634,8 +3634,12 @@
       for (let i = 0; i < 32; i++) {
         if (mode === "replace" || !used.has(i)) avail.push(i);
       }
-      const reqCount = Math.max(1, Math.min(32, Math.floor(+labBatch.count || 1)));
-      const startNum = Math.floor(+labBatch.startNum || 0);
+      const reqCount = labBatch.count, startNum = labBatch.startNum;
+      if (!Number.isInteger(reqCount) || reqCount < 1 || reqCount > 32)
+        errors.push("添加个数需为 1–32 的整数");
+      if (!Number.isInteger(startNum) || startNum < 0 || startNum > 999)
+        errors.push("起始序号需为 0–999 的整数");
+      if (errors.length) return { items: [], errors, warnings, freeSlots: avail.length, useCodes };
       const actual = Math.min(reqCount, avail.length);
       if (actual < reqCount) warnings.push("可用空位仅 " + avail.length + " 个，将生成 " + actual + " 项");
       if (avail.length === 0) errors.push("32 个槽位已满，可删除旧项或切换到「覆盖全部」模式");
@@ -3707,16 +3711,17 @@
       labFormLastCc = String(p.country || "").slice(0, 2).toUpperCase();
     }
     async function readLab() {
-      labLoadError = "";
       labState = await rpc("beacon.status");
       try {
         let r = await rpc("beacon.list");
+        if (!Array.isArray(r.profiles)) throw Error("列表响应无效");
+        labLoadError = "";
         lab = r.profiles;
         labRev = r.rev;
       } catch (e) {
-        lab = [];
-        labRev = labState.rev;
-        labLoadError = e.message || String(e);
+        labRev = undefined;
+        labLoadError = (e.message || String(e)) + "。列表未同步，请重新读取或导入完整列表。";
+        return;
       }
       initLabDraftFromSaved();
       labDirty = false;
@@ -3876,8 +3881,8 @@
     function handleLabBatchInput(el) {
       const k = el.id.slice(5);
       if (el.type === "checkbox") labBatch[k] = el.checked;
-      else if (k === "count") labBatch.count = +el.value;
-      else if (k === "start") labBatch.startNum = +el.value;
+      else if (k === "count") labBatch.count = el.valueAsNumber;
+      else if (k === "start") labBatch.startNum = el.valueAsNumber;
       else if (k === "cc") labBatch.countries = el.value;
       else if (k === "channel") labBatch.channel = +el.value;
       else if (k === "seconds") labBatch.seconds = el.valueAsNumber;
@@ -4024,6 +4029,8 @@
       render();
     }
     async function labAction(k, arg) {
+      if (labRev === undefined && ["save", "copy", "delete", "saveAll", "batchSave", "export", "start", "startAll"].includes(k))
+        throw Error("请先成功读取设备列表，或导入完整列表进行恢复");
       if (k === "ccPreset") {
         labBatch.countries = arg || "";
         if ($("labB-cc")) $("labB-cc").value = labBatch.countries;
@@ -4157,7 +4164,7 @@
         } else if (k === "delete") {
           if (!confirm("删除当前项？")) return;
         } else profiles.push(profile);
-        let r = await rpc("beacon.replace", { profiles, rev: labRev });
+        let r = await rpc("beacon.replace", { profiles, rev: k === "import" ? labRev ?? labState.rev : labRev });
         if (rev === labRev) rev = r.rev;
         selected = profile.id;
         if (k !== "import") {
@@ -4741,6 +4748,8 @@
       $("save").disabled = true;
       $("saveReboot").disabled = true;
       try {
+        if (page === 12 && labIsDirty())
+          throw Error("请先保存或放弃 Beacon 列表修改，再保存系统配置");
         let data = { text: importText || text(changes()), rev };
         if (importText && $("keepSecrets")?.checked) data.keepSecrets = true;
         await rpc(importText ? "validateImport" : "validate", data);
@@ -4807,7 +4816,8 @@
         return;
       }
       if (a === "go") {
-        if (page === 12 && +k !== 12 && labIsDirty() && !confirm("Beacon 配置槽有未保存的修改，离开将放弃草稿，是否继续？"))
+        if (page === 12 && +k === 12) { $("side").classList.remove("open"); return; }
+        if (page === 12 && labIsDirty() && !confirm("Beacon 配置槽有未保存的修改，离开将放弃草稿，是否继续？"))
           return;
         if (+k === 12 && caps.beacon) await readLab();
         page = +k;

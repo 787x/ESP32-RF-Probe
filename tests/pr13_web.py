@@ -48,6 +48,42 @@ def main():
             else:
                 assert result is True, (key, result)
 
+        js("""() => {
+            page = 12;
+            document.body.insertAdjacentHTML("beforeend", '<div id="side"></div>');
+            window.originalRpc = rpc;
+        }""")
+        page.fill("#lab-note", "pending")
+        js("act('go:12')")
+        assert page.input_value("#lab-note") == "pending"
+        js("""document.body.insertAdjacentHTML("beforeend",
+            '<button id="save"></button><button id="saveReboot"></button><div id="diff"></div>')""")
+        before = js("calls.length")
+        js("commitSave(false)")
+        assert "Beacon" in page.inner_text("#diff") and js("calls.length") == before
+        assert page.input_value("#lab-note") == "pending"
+        js("""() => {
+            rpc = async (k,a) => {
+                if (k === 'beacon.list') throw Error('timeout');
+                return originalRpc(k,a);
+            };
+            return readLab().then(render);
+        }""")
+        assert js("labLoadError && labDraft[0].note==='pending'")
+        for key in ("save", "copy", "delete", "saveAll", "batchSave", "start", "startAll"):
+            action(key, blocked=True)
+        js("rpc=originalRpc;readLab().then(render)")
+        assert js("!labLoadError && db.length===2")
+        for field, low, high in [("count", 1, 32), ("start", 0, 999)]:
+            selector = "#labB-" + field
+            for value in ("", str(low-1), "1.5", str(high+1)):
+                page.fill(selector, value)
+                action("batchAdd", blocked=True)
+                action("batchSave", blocked=True)
+            for value in (high, low, 1):
+                page.fill(selector, str(value))
+                assert js("!labBatchPlan().errors.length")
+
         page.fill("#lab-cc", "JP")
         assert page.input_value(".labInSsid >> nth=0") == "JP_Test0"
         action("saveAll")
@@ -107,4 +143,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
