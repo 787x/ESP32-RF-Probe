@@ -4589,11 +4589,17 @@
               ? "请通过 http://localhost:8765 打开本地管理页。"
               : "首次授权请选择目标设备。若浏览器不支持，请使用 tools/probe.py。";
     }
-    $("method").value = ["localhost", "127.0.0.1", ""].includes(
+    const isLocalHost = ["localhost", "127.0.0.1", "::1", "[::1]", ""].includes(
       location.hostname,
-    )
-      ? "usb"
-      : "http";
+    );
+    const isGitHubPages = location.hostname.endsWith(".github.io");
+    const isStaticHost = !location.protocol.startsWith("http") || isGitHubPages;
+    if (isGitHubPages) {
+      for (const opt of [...$("method").options]) {
+        if (opt.value === "http" || opt.value === "bridge") opt.remove();
+      }
+    }
+    $("method").value = isLocalHost || isStaticHost ? "usb" : "http";
     $("method").onchange = hint;
     const keyStoreId = () => "probe_key:" + location.origin;
     function savedKey() {
@@ -5456,11 +5462,7 @@
     }, 2500);
     render();
     (async () => {
-      if (
-        !location.protocol.startsWith("http") ||
-        ["localhost", "127.0.0.1", ""].includes(location.hostname)
-      )
-        return;
+      if (isLocalHost || isStaticHost) return;
       let k = savedKey();
       if (k && (await connectWith("http", k, true))) {
         toast("已使用本机记住的密钥自动连接");
