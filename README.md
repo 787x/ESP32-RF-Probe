@@ -19,7 +19,7 @@ ESP32-C5 无线监测、离线记录与射频实验平台。面向 16 MiB Flash�
 | 需要做什么 | 入口 |
 |---|---|
 | 首装、OTA、镜像校验或恢复旧版本 | [发布说明与校验值](docs/RELEASE_NOTES.md) |
-| USB、BLE、Wi-Fi 管理、配网和监测 | [使用指南](docs/USER_GUIDE.md) · [自包含页面](components/probe/index.html) |
+| USB、BLE、Wi-Fi 管理、配网和监测 | [使用指南](docs/USER_GUIDE.md) · [在线 Web 管理台 (GitHub Pages)](https://787x.github.io/ESP32-RF-Probe/) · [自包含页面](components/probe/index.html) |
 | 导出、断点续传与持久归档 | [操作指南](docs/USER_GUIDE.md#离线记录上报与历史) · [归档配置](docs/PR4_USAGE.md) |
 | 历史压缩、HR4 块存储与端侧分析 | [PR9 压缩](docs/PR9_COMPRESSION.md) · [PR10 存储](docs/PR10_STORAGE.md) · [PR11 分析](docs/PR11_ANALYTICS.md) |
 | 实验配置、状态与资源限制 | [PR5 架构](docs/PR5_ARCHITECTURE.md) · [RP1 协议](docs/PR4_PROTOCOL.md) |
@@ -47,7 +47,7 @@ python tools/local_ui.py --usb COM6
 
 `package_release.py` 会同时生成发布包 `rf-probe-c5-<version>.zip` 与单文件全新合并固件 `rf-probe-c5-<version>-merged.bin`。
 
-本机桥接运行时独占串口（访问 `http://127.0.0.1:8765` 并选择桥接）；也可直接用 Chrome/Edge 打开 [index.html](components/probe/index.html) 选择 Web Serial 直连串口。接入外部路由器前建议修改默认热点密码并复制保存管理密钥。PSRAM 缓存断电丢失；读取历史不会自动删除或确认归档。
+本机桥接运行时独占串口（访问 `http://127.0.0.1:8765` 并选择桥接）；也可直接访问在线版 [GitHub Pages Web 管理台](https://787x.github.io/ESP32-RF-Probe/)（支持桌面 Chrome/Edge 通过 USB Web Serial 或 BLE Web Bluetooth 直连设备，无需本地运行服务），或本地打开 [index.html](components/probe/index.html)。接入外部路由器前建议修改默认热点密码并复制保存管理密钥。PSRAM 缓存断电丢失；读取历史不会自动删除或确认归档。
 
 ## 既有版本资料
 
