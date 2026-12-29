@@ -487,6 +487,10 @@ static esp_err_t sync_batch(const target_cfg_t *t, target_rt_t *rt, history_stat
         }
         if (rc == H_GAP) {
             rt->gap = cursor.after;
+            if (!t->ack_mode) {
+                rt->query = cursor.after;
+                continue;
+            }
             result = ESP_ERR_NOT_FOUND;
             break;
         }
@@ -632,7 +636,8 @@ esp_err_t report_execute(int target_index, cJSON *out) {
 }
 
 void report_tick(void) {
-    if (!config_operational() || ota_mutating_blocked() || !online || restart_at || io_busy())
+    if (!config_operational() || ota_mutating_blocked() || !network_ready_for_home() ||
+        restart_at || io_busy())
         return;
     if (targets_load())
         return;
