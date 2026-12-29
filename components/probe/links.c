@@ -860,7 +860,7 @@ esp_err_t management_start(void) {
     }
     usb_driver_installed = true;
     if (xTaskCreate(serial_task, "usb-rpc", 3584, NULL, 4, &serial_handle) != pdPASS ||
-        xTaskCreate(io_worker, "io-rpc", 6144, NULL, 2, &io_handle) != pdPASS ||
+        xTaskCreate(io_worker, "io-rpc", 9216, NULL, 2, &io_handle) != pdPASS ||
         xTaskCreate(executor, "rpc", 9216, NULL, 3, &rpc_handle) != pdPASS) {
         cleanup_management();
         return ESP_ERR_NO_MEM;
